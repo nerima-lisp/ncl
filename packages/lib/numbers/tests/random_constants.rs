@@ -15,7 +15,7 @@ fn setup() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_numbers::register(&runtime).unwrap();
+    ncl_lib_numbers::register(&runtime, &mut ctx).unwrap();
     (runtime, ctx)
 }
 
@@ -188,7 +188,7 @@ fn registration_survives_gc_stress_and_strict_forwarding() {
     ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);
 
-    ncl_lib_numbers::register(&runtime).unwrap();
+    ncl_lib_numbers::register(&runtime, &mut ctx).unwrap();
 
     let random_state = common_lisp_symbol(&runtime, &mut ctx, "*RANDOM-STATE*");
     let state = symbol_value(&ctx, random_state).unwrap();

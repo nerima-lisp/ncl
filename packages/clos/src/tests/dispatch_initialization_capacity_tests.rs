@@ -41,7 +41,7 @@ fn initialization_specializers_recover_from_each_failed_allocation() -> Result<(
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut failures = 0;
     let mut recovered = false;
     // Each call leaves room for more conses than the last, so that the call
@@ -97,7 +97,7 @@ fn a_class_definition_recovers_from_heap_exhaustion() -> Result<(), ObjectError>
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let name = scope.intern(&runtime, "NCL", "CAPACITY-CLASS")?;
     let mut words = Vec::new();

@@ -89,7 +89,7 @@ fn an_unfinished_generic_definition_leaves_the_name_undefined() -> Result<(), Ob
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let parameter = scope.intern(&runtime, "NCL", "X")?;
     let define = scope.intern(&runtime, COMMON_LISP, "%CLOS-DEFINE-GENERIC")?;
@@ -146,7 +146,7 @@ fn method_combination_expansion_recovers_after_capacity_exhaustion() -> Result<(
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let define = scope.intern(&runtime, COMMON_LISP, "DEFINE-METHOD-COMBINATION")?;
     let name = scope.intern(&runtime, "NCL", "CAPACITY-COMBINATION")?;
@@ -178,7 +178,7 @@ fn shared_initialization_specializers_recover_after_capacity_exhaustion() -> Res
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     check_capacity_recovery(&mut ctx, &runtime, &[], |ctx, _| {
         let value = {
             let mut scope = Scope::new(ctx);
@@ -195,7 +195,7 @@ fn generic_method_forms_recover_after_capacity_exhaustion() -> Result<(), Object
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let name = scope.intern(&runtime, "NCL", "CAPACITY-GENERIC")?;
     let method = scope.intern(&runtime, "KEYWORD", "METHOD")?;

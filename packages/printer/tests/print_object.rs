@@ -157,7 +157,7 @@ fn readably_printing_a_function_fails() {
         .unwrap();
     ncl_object::set_symbol_value(&mut ctx, readably, Word::TRUE).unwrap();
     let prin1 = function(&runtime, &mut ctx, "PRIN1");
-    ncl_conditions::register(&runtime).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
     let object = runtime.function(&mut ctx, "COMMON-LISP", "PRIN1").unwrap();
     assert_eq!(
         runtime.call_builtin(&mut ctx, prin1, &[object]),

@@ -11,7 +11,7 @@ fn expand(source: &str) -> Result<Expr, FrontError> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_reader::register(&runtime).unwrap_or_else(|error| panic!("reader: {error:?}"));
+    ncl_reader::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("reader: {error:?}"));
     let mut options = ReadOptions::standard(&mut ctx, &runtime)
         .unwrap_or_else(|error| panic!("options: {error:?}"));
     options

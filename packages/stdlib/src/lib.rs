@@ -45,9 +45,13 @@ pub const REGISTRATION_ORDER: &[&str] = &[
 ///
 /// Returns the first [`ObjectError`] reported by a crate registration.
 pub fn register_all(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
+    ctx.without_nested_registration(|ctx| register_all_inner(ctx, runtime))
+}
+
+fn register_all_inner(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
     ncl_lib_arrays::register_layouts(runtime)?;
-    ncl_types::register(runtime)?;
-    ncl_types::builtins::register(runtime)?;
+    ncl_types::register(runtime, ctx)?;
+    ncl_types::builtins::register(runtime, ctx)?;
     // Pre-intern the standard Common Lisp symbols (special operators,
     // constants, etc.) into `COMMON-LISP` before anything else runs. Without
     // this, the first *unqualified* reference to e.g. `PROGN` or `IF` inside
@@ -55,26 +59,26 @@ pub fn register_all(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Ob
     // locally-homed symbol instead, so the front end's package-sensitive
     // special-form dispatch (`SymbolRef.package == "COMMON-LISP"`) never
     // matches and the form is (mis)compiled as an ordinary function call.
-    ncl_compiler_front::register(runtime)?;
-    ncl_reader::register(runtime)?;
+    ncl_compiler_front::register(runtime, ctx)?;
+    ncl_reader::register(runtime, ctx)?;
     ncl_printer::register(ctx, runtime)?;
-    ncl_conditions::register(runtime)?;
-    ncl_clos::register(runtime)?;
-    ncl_lib_numbers::register(runtime)?;
+    ncl_conditions::register(runtime, ctx)?;
+    ncl_clos::register(runtime, ctx)?;
+    ncl_lib_numbers::register(runtime, ctx)?;
     register_core(runtime, ctx)?;
-    ncl_lib_sequences::register(runtime)?;
-    ncl_lib_strings::register(runtime)?;
-    ncl_lib_arrays::register(runtime)?;
-    ncl_lib_hash_tables::register(runtime)?;
-    ncl_lib_macros::register(runtime)?;
+    ncl_lib_sequences::register(runtime, ctx)?;
+    ncl_lib_strings::register(runtime, ctx)?;
+    ncl_lib_arrays::register(runtime, ctx)?;
+    ncl_lib_hash_tables::register(runtime, ctx)?;
+    ncl_lib_macros::register(runtime, ctx)?;
     ncl_lib_streams::register_with_context(runtime, ctx)?;
     ncl_clos::register_stream_generic_functions(ctx, runtime)?;
     ncl_lib_pathnames::register(ctx, runtime).and_then(|()| open::register(ctx, runtime))?;
     ncl_lib_packages::register_with_gc_sb_ext_symbols(ctx, runtime)?;
-    ncl_lib_format::register(runtime)?;
-    ncl_threads::register(runtime)?;
-    ncl_ffi::register(runtime)?;
-    ncl_image::register(runtime)?;
+    ncl_lib_format::register(runtime, ctx)?;
+    ncl_threads::register(runtime, ctx)?;
+    ncl_ffi::register(runtime, ctx)?;
+    ncl_image::register(runtime, ctx)?;
     register_core_native_addresses(runtime)?;
     Ok(())
 }

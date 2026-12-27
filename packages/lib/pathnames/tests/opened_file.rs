@@ -90,8 +90,8 @@ fn later_operations_find_the_opened_file() -> Result<(), Failure> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_clos::register(&runtime)?;
-    ncl_conditions::register(&runtime)?;
+    ncl_clos::register(&runtime, &mut ctx)?;
+    ncl_conditions::register(&runtime, &mut ctx)?;
     ncl_lib_pathnames::register(&mut ctx, &runtime)?;
 
     let root = std::env::temp_dir().join(format!("ncl-opened-file-{}", std::process::id()));

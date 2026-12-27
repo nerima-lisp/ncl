@@ -76,8 +76,8 @@ fn elements_come_from_the_part_of_the_storage_the_header_selects() -> TestResult
     let mut context = ThreadContext::new();
     let ctx = &mut context;
     ctx.register(&runtime)?;
-    ncl_lib_numbers::register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_numbers::register(&runtime, ctx)?;
+    ncl_lib_sequences::register(&runtime, ctx)?;
     for element_type in [
         ArrayElementType::T,
         ArrayElementType::Fixnum,
@@ -108,8 +108,8 @@ fn a_header_over_a_specialized_array_selects_its_part() -> TestResult {
     let mut context = ThreadContext::new();
     let ctx = &mut context;
     ctx.register(&runtime)?;
-    ncl_lib_numbers::register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_numbers::register(&runtime, ctx)?;
+    ncl_lib_sequences::register(&runtime, ctx)?;
     let numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(Word::fixnum);
     for element_type in [
         ArrayElementType::Fixnum,

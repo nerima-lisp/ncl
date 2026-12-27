@@ -102,7 +102,7 @@ fn hash_builtins_cover_lifecycle_and_multiple_values() -> Result<(), ObjectError
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_hash_tables::register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
 
     let table = call(&runtime, &mut ctx, "MAKE-HASH-TABLE", &[])?;
     assert_eq!(
@@ -175,7 +175,7 @@ fn hash_builtins_retain_heap_words_under_gc_stress() -> Result<(), ObjectError> 
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_hash_tables::register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
     let mut table = HashTable::new(&mut ctx, &runtime, HashTest::Eql, Weakness::None)?.as_word();
     let table_token = push_root(&mut ctx, &mut table);
     let mut key = make_string(&mut ctx, &runtime, &['K', 'E', 'Y'])?;
@@ -210,7 +210,7 @@ fn hash_table_test_reports_equalp_and_weakness_semantics() -> Result<(), ObjectE
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_hash_tables::register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
 
     let mut table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::Key)?.as_word();
     let table_token = push_root(&mut ctx, &mut table);
@@ -305,7 +305,7 @@ fn maphash_accepts_function_designators_and_rejects_other_values() -> Result<(),
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_hash_tables::register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
     let table = call(&runtime, &mut ctx, "MAKE-HASH-TABLE", &[])?;
 
     assert_eq!(

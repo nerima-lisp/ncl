@@ -53,9 +53,9 @@ fn registration_steps_report_an_unregistered_context() {
 #[test]
 fn registration_reports_a_locked_package() {
     let runtime = Runtime::new().unwrap();
-    register(&runtime).unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
+    register(&runtime, &mut ctx).unwrap();
     let package = runtime.ensure_package(&mut ctx, "NCL-THREADS").unwrap();
     Package::from_word(package)
         .set_locked(&mut ctx, true)
@@ -66,7 +66,7 @@ fn registration_reports_a_locked_package() {
         kind: SymbolKind::Function,
     };
 
-    assert_eq!(register(&runtime), Err(ObjectError::TypeError));
+    assert_eq!(register(&runtime, &mut ctx), Err(ObjectError::TypeError));
     assert_eq!(
         register_row(&runtime, &mut ctx, &row),
         Err(ObjectError::TypeError)

@@ -75,9 +75,9 @@ fn collection_parks_two_concurrently_allocating_threads() {
     let _watchdog = spawn_watchdog("collection_parks_two_concurrently_allocating_threads");
     let _test_guard = TEST_LOCK.lock().unwrap();
     let runtime = Arc::new(Runtime::new().unwrap());
-    ncl_threads::register(&runtime).unwrap();
     let mut main_ctx = ThreadContext::new();
     main_ctx.register(&runtime).unwrap();
+    ncl_threads::register(&runtime, &mut main_ctx).unwrap();
 
     WORKERS_STARTED.store(0, Ordering::SeqCst);
     STOP.store(false, Ordering::SeqCst);
@@ -111,9 +111,9 @@ fn a_collection_releases_words_held_by_another_thread() {
     let _watchdog = spawn_watchdog("a_collection_releases_words_held_by_another_thread");
     let _test_guard = TEST_LOCK.lock().unwrap();
     let runtime = Arc::new(Runtime::new().unwrap());
-    ncl_threads::register(&runtime).unwrap();
     let mut main_ctx = ThreadContext::new();
     main_ctx.register(&runtime).unwrap();
+    ncl_threads::register(&runtime, &mut main_ctx).unwrap();
 
     WORKERS_STARTED.store(0, Ordering::SeqCst);
     STOP.store(false, Ordering::SeqCst);

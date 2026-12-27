@@ -8,7 +8,7 @@ fn setup() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_reader::register(&runtime).unwrap();
+    ncl_reader::register(&runtime, &mut ctx).unwrap();
     (runtime, ctx)
 }
 

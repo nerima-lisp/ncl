@@ -6,7 +6,7 @@ fn a_malformed_redefinition_leaves_the_class_unchanged() -> Result<(), ObjectErr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let name = scope.intern(&runtime, "NCL", "MALFORMED-REDEFINITION")?;
     let name = scope.get(name).as_word();
@@ -37,7 +37,7 @@ fn a_class_definition_needs_a_name_superclasses_and_well_formed_slots() -> Resul
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let name = scope.intern(&runtime, "NCL", "INCOMPLETE-DEFINITION")?;
     let unnamed = scope.root_many(&[Local::from_word(Word::fixnum(1))]);

@@ -11,7 +11,7 @@ fn method_form_installs_the_current_method_function() -> Result<(), ObjectError>
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    crate::register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let closure = ncl_object::make_closure(
         &mut ctx,
         &runtime,

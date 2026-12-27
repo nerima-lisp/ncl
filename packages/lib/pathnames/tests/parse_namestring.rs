@@ -12,8 +12,8 @@ fn runtime_and_context() -> (Runtime, ThreadContext) {
     let runtime = checked(Runtime::new());
     let mut ctx = ThreadContext::new();
     checked(ctx.register(&runtime));
-    checked(ncl_clos::register(&runtime));
-    checked(ncl_conditions::register(&runtime));
+    checked(ncl_clos::register(&runtime, &mut ctx));
+    checked(ncl_conditions::register(&runtime, &mut ctx));
     checked(ncl_lib_pathnames::register(&mut ctx, &runtime));
     ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);

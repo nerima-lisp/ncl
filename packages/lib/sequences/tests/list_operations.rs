@@ -9,7 +9,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let functions = [
         "ACONS",
         "APPEND",
@@ -3173,7 +3173,7 @@ fn remove_matches_option_names_only_in_the_keyword_package() {
 #[test]
 fn selection_rejects_non_symbol_keyword_arguments_as_program_error() {
     let (runtime, mut ctx, functions) = setup();
-    ncl_conditions::register(&runtime).unwrap_or_else(|error| panic!("conditions: {error:?}"));
+    ncl_conditions::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("conditions: {error:?}"));
     let mut root_tokens = Vec::new();
     let mut sequence = call(
         &runtime,

@@ -92,7 +92,7 @@ fn int_sap_rejects_negative_and_non_integer() {
 #[test]
 fn sap_difference_encodes_fixnums_and_signed_bignums() {
     let (runtime, mut ctx) = fixture();
-    ncl_ffi::register(&runtime).unwrap();
+    ncl_ffi::register(&runtime, &mut ctx).unwrap();
 
     assert_eq!(
         call_builtin(
@@ -129,7 +129,7 @@ fn assert_bignum(ctx: &ThreadContext, value: Word, negative: bool, limbs: &[u32]
 #[test]
 fn registered_sap_builtins_convert_and_access_tracked_memory() {
     let (runtime, mut ctx) = fixture();
-    ncl_ffi::register(&runtime).unwrap();
+    ncl_ffi::register(&runtime, &mut ctx).unwrap();
     let address = ncl_ffi::allocate_system_memory(2).unwrap();
     let address_word = address.to_word(&mut ctx, &runtime).unwrap();
 
@@ -197,7 +197,7 @@ fn registered_sap_builtins_convert_and_access_tracked_memory() {
 #[test]
 fn registered_sap_integer_accessors_cover_boundaries_and_word_aliases() {
     let (runtime, mut ctx) = fixture();
-    ncl_ffi::register(&runtime).unwrap();
+    ncl_ffi::register(&runtime, &mut ctx).unwrap();
     let address = ncl_ffi::allocate_system_memory(56).unwrap();
     let mut address_word = address.to_word(&mut ctx, &runtime).unwrap();
 
@@ -303,7 +303,7 @@ fn registered_sap_integer_accessors_cover_boundaries_and_word_aliases() {
 #[test]
 fn registered_sap_float_accessors_round_trip_single_and_double_values() {
     let (runtime, mut ctx) = fixture();
-    ncl_ffi::register(&runtime).unwrap();
+    ncl_ffi::register(&runtime, &mut ctx).unwrap();
     let address = ncl_ffi::allocate_system_memory(16).unwrap();
     let mut address_word = address.to_word(&mut ctx, &runtime).unwrap();
 
@@ -357,7 +357,7 @@ fn registered_sap_float_accessors_round_trip_single_and_double_values() {
 #[test]
 fn sap_accessors_report_alignment_and_bounds_without_partial_writes() {
     let (runtime, mut ctx) = fixture();
-    ncl_ffi::register(&runtime).unwrap();
+    ncl_ffi::register(&runtime, &mut ctx).unwrap();
     let address = ncl_ffi::allocate_system_memory(6).unwrap();
     let address_word = address.to_word(&mut ctx, &runtime).unwrap();
 
@@ -447,7 +447,7 @@ fn sap_accessors_report_alignment_and_bounds_without_partial_writes() {
 #[test]
 fn registered_sap_place_expanders_preserve_operands_and_accessor_forms() {
     let (runtime, mut ctx) = fixture();
-    ncl_ffi::register(&runtime).unwrap();
+    ncl_ffi::register(&runtime, &mut ctx).unwrap();
     let ffi_package = runtime.ensure_package(&mut ctx, "NCL-FFI").unwrap();
     let ffi_package = ncl_object::Package::from_word(ffi_package);
     let base_form = Word::fixnum(0x1234);
@@ -544,7 +544,7 @@ fn tracked_sap_memory_round_trips_and_rejects_expired_addresses() {
 #[test]
 fn registered_sap_pointer_values_round_trip_full_width_addresses() {
     let (runtime, mut ctx) = fixture();
-    ncl_ffi::register(&runtime).unwrap();
+    ncl_ffi::register(&runtime, &mut ctx).unwrap();
     let storage = ncl_ffi::allocate_system_memory(16).unwrap();
     let storage_word = storage.to_word(&mut ctx, &runtime).unwrap();
     let pointer = SystemAreaPointer::new(usize::MAX);

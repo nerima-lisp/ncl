@@ -15,8 +15,8 @@ fn setup() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_conditions::register(&runtime).unwrap();
-    ncl_lib_numbers::register(&runtime).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
+    ncl_lib_numbers::register(&runtime, &mut ctx).unwrap();
     (runtime, ctx)
 }
 
@@ -138,7 +138,7 @@ fn an_overflow_condition_needs_its_class_and_heap_space() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_numbers::register(&runtime).unwrap();
+    ncl_lib_numbers::register(&runtime, &mut ctx).unwrap();
     let result = try_call(&runtime, &mut ctx, "EXP", &[Word::fixnum(1000)]);
     assert_eq!(result, Err(ObjectError::Layout));
 }

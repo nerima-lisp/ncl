@@ -13,7 +13,7 @@ fn symbol_cells_and_plist_round_trip() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    register(&runtime).unwrap();
+    register(&runtime, &mut ctx).unwrap();
     let symbol = Package::from_word(runtime.ensure_package(&mut ctx, "N25-SYMBOL").unwrap())
         .intern(&mut ctx, &runtime, "X")
         .unwrap()
@@ -43,7 +43,7 @@ fn fmakunbound_removes_the_macro_definition() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let symbol = Package::from_word(runtime.ensure_package(&mut ctx, "FMAKUNBOUND-MACRO")?)
         .intern(&mut ctx, &runtime, "M")?
         .0;
@@ -66,7 +66,7 @@ fn make_symbol_builtin_creates_uninterned_symbol_and_checks_designator() -> Resu
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let function = FunctionObject::try_from(
         runtime
             .function(&mut ctx, "COMMON-LISP", "MAKE-SYMBOL")
@@ -92,7 +92,7 @@ fn copy_symbol_preserves_cells_only_when_requested() -> Result<(), ObjectError> 
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let name = make_string(&mut ctx, &runtime, &['C', 'O', 'P', 'Y'])?;
     let source = make_symbol(&mut ctx, &runtime, name)?;
     let value_pair = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(19), Word::NIL)?;

@@ -115,7 +115,7 @@ pub fn register_with_gc_sb_ext_symbols(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
 ) -> Result<(), ObjectError> {
-    super::register(runtime)?;
+    super::register(runtime, ctx)?;
     if runtime
         .function(ctx, BuiltinPackage::NclGc.as_str(), "GC")
         .is_some()

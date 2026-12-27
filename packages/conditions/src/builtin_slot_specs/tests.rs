@@ -51,9 +51,9 @@ fn install_reports_a_missing_type_error_class() -> Result<(), ObjectError> {
 #[test]
 fn install_preserves_slot_keywords_under_gc_stress() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let class = runtime
         .class(&mut ctx, "TYPE-ERROR")
         .ok_or(ObjectError::Layout)?;

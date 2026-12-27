@@ -343,9 +343,9 @@ fn malformed_key_and_aux_specs_return_type_errors() -> Result<(), ObjectError> {
 #[test]
 fn registered_incf_adapter_preserves_the_place_and_delta() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
 
     let operator = symbol(&mut ctx, &runtime, "INCF")?;
     let variable = symbol(&mut ctx, &runtime, "COUNTER")?;
@@ -463,9 +463,9 @@ fn compiler_macro_adapter_handles_valid_and_invalid_definitions() -> Result<(), 
 #[test]
 fn get_setf_expansion_builtin_returns_all_five_expansion_values() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
 
     let car = symbol(&mut ctx, &runtime, "CAR")?;
     let target = symbol(&mut ctx, &runtime, "TARGET")?;

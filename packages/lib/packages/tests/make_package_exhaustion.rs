@@ -23,7 +23,7 @@ fn attempt(count: usize) -> Result<Result<Word, ObjectError>, ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_packages::register(&runtime)?;
+    ncl_lib_packages::register(&runtime, &mut ctx)?;
 
     let mut args = [Word::NIL; 7];
     let tokens = args

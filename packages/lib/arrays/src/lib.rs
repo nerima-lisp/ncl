@@ -84,8 +84,7 @@ pub fn register_layouts(runtime: &Runtime) -> Result<(), ObjectError> {
 /// # Errors
 ///
 /// Returns the registration error if a builtin cannot be installed.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
-    arrays::register(runtime, &mut ctx)
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
+    arrays::register(runtime, ctx)
 }

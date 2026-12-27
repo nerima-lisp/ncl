@@ -47,7 +47,7 @@ fn standard_io_call_arguments(
 fn standard_io_syntax_expansion_binds_standard_values() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     ctx.register(&runtime)?;
 
     let mut body = symbol(&mut ctx, &runtime, "BODY")?;
@@ -270,9 +270,9 @@ fn standard_io_expansion(
         dynamic_space_size: 64 * 1024 * 1024,
         ..ncl_sys::HeapConfig::default()
     })?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
 
     let operator = symbol(&mut ctx, &runtime, "WITH-STANDARD-IO-SYNTAX")?;
     let body = symbol(&mut ctx, &runtime, "BODY")?;
@@ -412,9 +412,9 @@ fn define_setf_expander_propagates_heap_capacity_failures() -> Result<(), Object
             dynamic_space_size: 64 * 1024 * 1024,
             ..ncl_sys::HeapConfig::default()
         })?;
-        register(&runtime)?;
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
+        register(&runtime, &mut ctx)?;
         let operator = symbol(&mut ctx, &runtime, "DEFINE-SETF-EXPANDER")?;
         let name = symbol(&mut ctx, &runtime, "CAPACITY-PLACE")?;
         let form = list(&mut ctx, &runtime, &[operator, name, Word::NIL])?;

@@ -12,7 +12,7 @@ fn make_symbol_fails_for_a_non_string_and_on_an_exhausted_heap() -> Result<(), O
     let runtime = Runtime::with_config(config)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_packages::register(&runtime)?;
+    ncl_lib_packages::register(&runtime, &mut ctx)?;
 
     let mut function = runtime
         .function(&mut ctx, "COMMON-LISP", "MAKE-SYMBOL")

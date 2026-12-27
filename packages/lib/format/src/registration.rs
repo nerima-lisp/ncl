@@ -41,11 +41,10 @@ const ARGUMENT: Parameter = Parameter {
 ///
 /// Returns an object error when the builtin cannot be installed or FORMAT's
 /// destination/control arguments are invalid.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     runtime.register_builtin(
-        &mut ctx,
+        ctx,
         BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("FORMAT")),
         BuiltinImplementation::adapted(
             Builtin {
@@ -57,7 +56,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ),
     )?;
     runtime.register_builtin(
-        &mut ctx,
+        ctx,
         BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new("%FORMATTER")),
         BuiltinImplementation::adapted(
             Builtin {

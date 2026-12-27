@@ -9,7 +9,7 @@ fn a_call_without_a_function_or_an_argument_list_is_a_type_error() -> Result<(),
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_macros::register(&runtime)?;
+    ncl_lib_macros::register(&runtime, &mut ctx)?;
 
     for (name, arguments) in [
         ("FUNCALL", &[][..]),

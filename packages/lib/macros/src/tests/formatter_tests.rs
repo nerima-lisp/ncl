@@ -4,9 +4,9 @@ use ncl_object::{HeapRootedWord, car, make_string};
 #[test] // CLHS FORMATTER
 fn formatter_expands_to_a_function_form_calling_the_runtime_half() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let operator = symbol(&mut ctx, &runtime, "FORMATTER")?;
     let operator = HeapRootedWord::new(&ctx, operator)?;
     let control = make_string(&mut ctx, &runtime, &['~', 'A'])?;
@@ -31,9 +31,9 @@ fn formatter_expands_to_a_function_form_calling_the_runtime_half() -> Result<(),
 #[test] // CLHS FORMATTER: the operand is one literal control string
 fn formatter_rejects_malformed_forms() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let callback = callback_for("FORMATTER").ok_or(ObjectError::UndefinedFunction)?;
     let operator = symbol(&mut ctx, &runtime, "FORMATTER")?;
     let operator = HeapRootedWord::new(&ctx, operator)?;

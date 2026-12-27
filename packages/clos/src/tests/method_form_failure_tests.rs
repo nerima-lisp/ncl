@@ -71,7 +71,7 @@ fn make_method_expands_to_a_function_of_the_method_arguments() -> Result<(), Obj
         let runtime = Runtime::new()?;
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
-        crate::register(&runtime)?;
+        crate::register(&runtime, &mut ctx)?;
         let make_method = symbol(&mut ctx, &runtime, "MAKE-METHOD")?;
         let body = Word::fixnum(7);
         let form = list(&mut ctx, &runtime, &[make_method, body])?;
@@ -99,7 +99,7 @@ fn make_method_rejects_other_numbers_of_forms() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    crate::register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let make_method = symbol(&mut ctx, &runtime, "MAKE-METHOD")?;
     let form = Word::fixnum(7);
     for words in [vec![make_method], vec![make_method, form, form]] {
@@ -123,7 +123,7 @@ fn call_method_reports_each_failed_allocation() -> Result<(), ObjectError> {
         let runtime = Runtime::new()?;
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
-        crate::register(&runtime)?;
+        crate::register(&runtime, &mut ctx)?;
         let invoke = runtime
             .function(&mut ctx, "NCL-MOP", "%CLOS-INVOKE-METHOD")
             .ok_or(ObjectError::UndefinedFunction)?;

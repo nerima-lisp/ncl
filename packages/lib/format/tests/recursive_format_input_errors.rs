@@ -13,7 +13,7 @@ fn context() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().expect("runtime");
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).expect("register context");
-    ncl_lib_format::register(&runtime).expect("register FORMAT");
+    ncl_lib_format::register(&runtime, &mut ctx).expect("register FORMAT");
     (runtime, ctx)
 }
 

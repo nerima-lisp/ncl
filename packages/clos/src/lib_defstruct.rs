@@ -42,7 +42,7 @@ mod defstruct_tests {
         let runtime = Runtime::new()?;
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
-        register(&runtime)?;
+        register(&runtime, &mut ctx)?;
         make_current_package(&mut ctx, &runtime, "COMMON-LISP-USER")?;
         let package = runtime
             .find_package(&ctx, "COMMON-LISP-USER")

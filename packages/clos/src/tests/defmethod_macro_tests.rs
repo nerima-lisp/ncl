@@ -87,7 +87,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut context = ThreadContext::new();
     context.register(&runtime)?;
-    super::register(&runtime)?;
+    super::register(&runtime, &mut context)?;
     Ok((runtime, context))
 }
 
@@ -601,7 +601,7 @@ fn the_method_expander_rejects_a_missing_or_atomic_form() -> Result<(), ObjectEr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     for arguments in [&[][..], &[Word::fixnum(1)][..]] {
         assert!(
             defmethod_macro_builtin(

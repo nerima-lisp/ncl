@@ -11,9 +11,9 @@ fn compiler_macro_expansion_propagates_heap_exhaustion() -> Result<(), ObjectErr
             dynamic_space_size: 64 * 1024 * 1024,
             ..ncl_sys::HeapConfig::default()
         })?;
-        register(&runtime)?;
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
+        register(&runtime, &mut ctx)?;
         let operator = symbol(&mut ctx, &runtime, "DEFINE-COMPILER-MACRO")?;
         let name = symbol(&mut ctx, &runtime, "CAPACITY-COMPILER-MACRO")?;
         let whole = symbol(&mut ctx, &runtime, "&WHOLE")?;
@@ -68,9 +68,9 @@ fn condition_report_expansion_propagates_heap_exhaustion() -> Result<(), ObjectE
             dynamic_space_size: 64 * 1024 * 1024,
             ..ncl_sys::HeapConfig::default()
         })?;
-        register(&runtime)?;
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
+        register(&runtime, &mut ctx)?;
         let operator = symbol(&mut ctx, &runtime, "DEFINE-CONDITION")?;
         let name = symbol(&mut ctx, &runtime, "CAPACITY-CONDITION")?;
         let report = symbol(&mut ctx, &runtime, "KEYWORD::REPORT")?;

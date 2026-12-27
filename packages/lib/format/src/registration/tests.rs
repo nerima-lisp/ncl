@@ -179,7 +179,7 @@ fn format_error_variants_map_condition_class_and_slots() -> Result<(), ObjectErr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_conditions::register(&runtime)?;
+    ncl_conditions::register(&runtime, &mut ctx)?;
 
     let arguments = [Word::fixnum(23)];
     let stream = Word::fixnum(99);

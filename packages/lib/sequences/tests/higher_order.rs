@@ -90,7 +90,7 @@ fn setup() -> Result<(Runtime, ThreadContext, Functions), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let functions = Functions {
         sum: register_function(&runtime, &mut ctx, SUM_IDENTIFIER, TWO_FIXNUMS, 2, sum)?,
         positive: register_function(

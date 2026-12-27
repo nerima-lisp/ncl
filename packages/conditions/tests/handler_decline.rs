@@ -57,7 +57,7 @@ fn setup() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_conditions::register(&runtime).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
     ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
     ctx.set_condition_handler_invoker(scripted_handler);
     CALLS.with_borrow_mut(Vec::clear);

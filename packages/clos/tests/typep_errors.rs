@@ -20,7 +20,7 @@ fn improper_specifiers_match_nothing_and_value_types_are_refused() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
     let typep =
         FunctionObject::try_from(runtime.function(&mut ctx, "COMMON-LISP", "TYPEP").unwrap())
             .unwrap();

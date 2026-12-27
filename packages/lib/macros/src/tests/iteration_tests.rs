@@ -35,9 +35,9 @@ fn expand_without_arguments(
 #[test]
 fn destructuring_bind_expands_to_a_let_star_of_checked_accesses() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let operator = symbol(&mut ctx, &runtime, "DESTRUCTURING-BIND")?;
     let x = symbol(&mut ctx, &runtime, "X")?;
     let lambda_list = list(&mut ctx, &runtime, &[x])?;
@@ -55,9 +55,9 @@ fn destructuring_bind_expands_to_a_let_star_of_checked_accesses() -> Result<(), 
 #[test]
 fn iteration_macros_validate_specs_and_build_blocks() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let x = symbol(&mut ctx, &runtime, "X")?;
     let dolist = symbol(&mut ctx, &runtime, "DOLIST")?;
     let bad = list(&mut ctx, &runtime, &[dolist, x])?;
@@ -166,9 +166,9 @@ fn assert_declaration_placement(
 #[test]
 fn iteration_macros_move_only_leading_declarations_before_tagbody() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
 
     assert_declaration_placement(&mut ctx, &runtime, "DOLIST", "LET")?;
     assert_declaration_placement(&mut ctx, &runtime, "DOTIMES", "LET")?;
@@ -180,9 +180,9 @@ fn iteration_macros_move_only_leading_declarations_before_tagbody() -> Result<()
 #[test]
 fn dotimes_keeps_declarations_after_a_leading_string_in_tagbody() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
 
     let dotimes = symbol(&mut ctx, &runtime, "DOTIMES")?;
     let variable = symbol(&mut ctx, &runtime, "X")?;
@@ -213,9 +213,9 @@ fn dotimes_keeps_declarations_after_a_leading_string_in_tagbody() -> Result<(), 
 #[test]
 fn iteration_macro_input_errors_and_optional_results_are_covered() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let x = symbol(&mut ctx, &runtime, "X")?;
 
     for name in ["DOLIST", "DOTIMES"] {
@@ -298,9 +298,9 @@ fn iteration_macro_input_errors_and_optional_results_are_covered() -> Result<(),
 #[test]
 fn do_symbols_macros_expand_with_declarations_and_blocks() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
 
     let variable = symbol(&mut ctx, &runtime, "SYMBOL")?;
     let declare = symbol(&mut ctx, &runtime, "DECLARE")?;
@@ -366,9 +366,9 @@ fn do_symbols_macros_expand_with_declarations_and_blocks() -> Result<(), ObjectE
 #[test]
 fn with_package_iterator_expands_to_a_let_over_a_local_function() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let operator = symbol(&mut ctx, &runtime, "WITH-PACKAGE-ITERATOR")?;
     let next = symbol(&mut ctx, &runtime, "NEXT")?;
     let packages = symbol(&mut ctx, &runtime, "PACKAGES")?;

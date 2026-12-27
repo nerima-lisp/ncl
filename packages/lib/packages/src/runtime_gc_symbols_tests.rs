@@ -173,7 +173,7 @@ fn full_registration_propagates_locked_gc_package() -> Result<(), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     ncl_object::register(&mut ctx, &runtime)?;
-    super::super::register(&runtime)?;
+    super::super::register(&runtime, &mut ctx)?;
     let package = runtime.ensure_package(&mut ctx, "NCL-GC")?;
     super::Package::from_word(package).set_locked(&mut ctx, true)?;
     assert_eq!(

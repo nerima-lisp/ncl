@@ -125,9 +125,9 @@ fn set_definition(
 #[test]
 fn defined_expander_passes_all_five_values_through_place() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let operator = symbol(&mut ctx, &runtime, "CUSTOM-PLACE")?;
     let target = symbol(&mut ctx, &runtime, "TARGET")?;
     let temporary = symbol(&mut ctx, &runtime, "TEMPORARY")?;
@@ -146,9 +146,9 @@ fn defined_expander_passes_all_five_values_through_place() -> Result<(), ObjectE
 #[test]
 fn defsetf_cons_property_is_not_a_function_expander() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let operator = symbol(&mut ctx, &runtime, "DEFSETF-PLACE")?;
     let property = list(&mut ctx, &runtime, &[Word::fixnum(1)])?;
     set_definition(&mut ctx, &runtime, operator, property)?;
@@ -162,9 +162,9 @@ fn defsetf_cons_property_is_not_a_function_expander() -> Result<(), ObjectError>
 #[test]
 fn property_lookup_errors_propagate_from_both_place_paths() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let invalid_operator = Word::fixnum(7);
     assert!(matches!(
         defsetf::defined_expander_place(&mut ctx, &runtime, Word::NIL, invalid_operator, Word::NIL),
@@ -180,9 +180,9 @@ fn property_lookup_errors_propagate_from_both_place_paths() -> Result<(), Object
 #[test]
 fn defined_expander_rejects_non_list_components() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let operator = symbol(&mut ctx, &runtime, "INVALID-PLACE")?;
     install(&mut ctx, &runtime, operator, invalid_list_value)?;
     for index in 0..3 {
@@ -198,9 +198,9 @@ fn defined_expander_rejects_non_list_components() -> Result<(), ObjectError> {
 #[test]
 fn defined_expander_propagates_callback_failure() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let operator = symbol(&mut ctx, &runtime, "FAILING-PLACE")?;
     install(&mut ctx, &runtime, operator, failing_expander)?;
     let input = list(&mut ctx, &runtime, &[operator])?;
@@ -214,9 +214,9 @@ fn defined_expander_propagates_callback_failure() -> Result<(), ObjectError> {
 #[test]
 fn malformed_defsetf_definitions_are_rejected() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let operator = symbol(&mut ctx, &runtime, "BAD-DEFSETF")?;
     let updater = symbol(&mut ctx, &runtime, "UPDATER")?;
     let place_parameter = symbol(&mut ctx, &runtime, "PLACE-PARAMETER")?;
@@ -259,9 +259,9 @@ fn variable_list(
 #[test]
 fn long_defsetf_passes_the_stores_before_the_temporaries() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     ctx.set_strict_forwarding(true);
     let operator = symbol(&mut ctx, &runtime, "LONG-PLACE")?;
     let operator = HeapRootedWord::new(&ctx, operator)?;
@@ -307,9 +307,9 @@ fn long_defsetf_passes_the_stores_before_the_temporaries() -> Result<(), ObjectE
 #[test]
 fn defined_expander_rejects_four_values() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let operator = symbol(&mut ctx, &runtime, "SHORT-PLACE")?;
     let target = symbol(&mut ctx, &runtime, "TARGET")?;
     install(&mut ctx, &runtime, operator, four_values)?;

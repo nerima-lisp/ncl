@@ -7,7 +7,7 @@ fn fixture() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    crate::register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     Ok((runtime, ctx))
 }
 

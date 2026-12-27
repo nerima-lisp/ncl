@@ -52,7 +52,7 @@ fn remove_preserves_bit_vector_type() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let bits = ncl_object::make_specialized_array(
         &mut ctx,
         &runtime,
@@ -68,7 +68,7 @@ fn concatenate_bit_vectors() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let kind = symbol(&mut ctx, &runtime, "COMMON-LISP", "BIT-VECTOR")?;
     let bits = ncl_object::make_specialized_array(
         &mut ctx,
@@ -85,7 +85,7 @@ fn replace_honors_start1() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let start1 = symbol(&mut ctx, &runtime, "KEYWORD", "START1")?;
     let destination =
         ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 0, 1].map(Word::fixnum))?;
@@ -112,7 +112,7 @@ fn active_and_empty_bit_vectors() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let bits = ncl_arrays::make_array(
         &mut ctx,
         &runtime,
@@ -192,7 +192,7 @@ fn replace_honors_both_ranges_and_overlap() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let keys = ["START1", "END1", "START2", "END2"]
         .into_iter()
         .map(|name| symbol(&mut ctx, &runtime, "KEYWORD", name))
@@ -275,7 +275,7 @@ fn replace_rejects_invalid_bounds_and_accepts_empty_range() -> Result<(), Object
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let vector =
         ncl_object::make_simple_vector(&mut ctx, &runtime, &[0, 1, 2, 3, 4].map(Word::fixnum))?;
     ncl_object::with_roots(&mut ctx, &[vector], |ctx, roots| {
@@ -311,7 +311,7 @@ fn registered_sequence_operations_preserve_bit_vectors() -> Result<(), ObjectErr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let bits = ncl_object::make_specialized_array(
         &mut ctx,
         &runtime,

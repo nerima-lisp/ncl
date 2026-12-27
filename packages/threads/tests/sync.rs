@@ -19,9 +19,9 @@ struct Fixture {
 
 fn fixture() -> Fixture {
     let runtime = Runtime::new().unwrap();
-    ncl_threads::register(&runtime).unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
+    ncl_threads::register(&runtime, &mut ctx).unwrap();
     Fixture { ctx, runtime }
 }
 

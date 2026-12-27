@@ -5,7 +5,7 @@ fn defstruct_flat_options_control_generated_definitions() -> Result<(), ObjectEr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     make_current_package(&mut ctx, &runtime, "NCL")?;
     let mut scope = Scope::new(&mut ctx);
     let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;

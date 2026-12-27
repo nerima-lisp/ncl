@@ -12,7 +12,7 @@ fn a_missing_required_argument_is_a_type_error() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
 
     for (name, required) in [
         ("%CLOS-DEFINE-CLASS", 3),
@@ -51,7 +51,7 @@ fn a_specialized_vector_of_another_element_type_is_a_simple_array() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
     let mut vector =
         make_specialized_array(&mut ctx, &runtime, ArrayElementType::Signed, &[]).unwrap();
     let token = ncl_object::push_root(&mut ctx, &mut vector);
@@ -87,7 +87,7 @@ fn slot_access_through_a_malformed_class_is_an_error() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
 
     for words in [0, EFFECTIVE_SLOTS + 2] {
         let filler = vec![Word::fixnum(1); words];
@@ -119,7 +119,7 @@ fn an_initfunction_needs_a_well_formed_slot_list() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
     let package = runtime.find_package(&ctx, "COMMON-LISP").unwrap();
     let package = Package::from_word(package);
     let mut name = package

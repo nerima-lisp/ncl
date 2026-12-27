@@ -18,9 +18,9 @@ fn destructuring_bind_expansion(
 #[test]
 fn key_expansion_recurses_past_a_nonmatching_keyword() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
 
     let key_marker = symbol(&mut ctx, &runtime, "&KEY")?;
     let wanted = symbol(&mut ctx, &runtime, "WANTED")?;

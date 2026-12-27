@@ -11,7 +11,8 @@ fn strings_registration_covers_every_owned_symbol() {
     context
         .register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_strings::register(&runtime).unwrap_or_else(|error| panic!("strings: {error:?}"));
+    ncl_lib_strings::register(&runtime, &mut context)
+        .unwrap_or_else(|error| panic!("strings: {error:?}"));
 
     let mut rows = 0;
     for line in TABLE.lines().skip(1) {

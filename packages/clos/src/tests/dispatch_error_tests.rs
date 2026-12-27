@@ -5,7 +5,7 @@ fn dispatch_method_match_rejects_malformed_specializers() -> Result<(), ObjectEr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let variable = scope.intern(&runtime, "NCL", "DISPATCH-ARG")?;
     let eql = scope.intern(&runtime, COMMON_LISP, "EQL")?;

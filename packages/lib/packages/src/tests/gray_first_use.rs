@@ -46,7 +46,7 @@ fn start_with(port: CollectingPort) -> Result<(Runtime, ThreadContext), ObjectEr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     runtime.ensure_package(&mut ctx, "NCL-GRAY")?;
     runtime.ensure_package(&mut ctx, "GRAY-USER")?;
     runtime.set_load_port(Box::new(port));
@@ -419,7 +419,7 @@ fn a_failed_evaluation_fails_the_operation_and_the_next_call_tries_again() -> Re
         let (runtime, mut ctx) = start_with(CollectingPort {
             fail_next: AtomicBool::new(true),
         })?;
-        crate::register(&runtime)?;
+        crate::register(&runtime, &mut ctx)?;
 
         assert_eq!(
             apply(&mut ctx, &runtime, home, operation, arguments),
@@ -493,7 +493,7 @@ fn rejected_arguments_leave_the_definitions_unloaded() -> Result<(), ObjectError
         ("NCL-EXT", "PACKAGE-LOCKED-P", &[Nil][..]),
     ] {
         let (runtime, mut ctx) = start()?;
-        crate::register(&runtime)?;
+        crate::register(&runtime, &mut ctx)?;
 
         assert!(
             apply(&mut ctx, &runtime, home, operation, arguments).is_err(),
@@ -528,7 +528,7 @@ fn deleting_a_deleted_package_returns_nil() -> Result<(), ObjectError> {
 #[test]
 fn a_locked_package_rejects_a_shadowing_import() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = start()?;
-    crate::register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     apply(
         &mut ctx,
         &runtime,

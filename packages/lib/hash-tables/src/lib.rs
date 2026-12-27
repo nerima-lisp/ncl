@@ -76,9 +76,8 @@ pub(crate) fn register_one_ncl(
 /// # Errors
 ///
 /// Returns the registration error if a builtin cannot be installed.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
-    hash_tables::register(runtime, &mut ctx)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
+    hash_tables::register(runtime, ctx)?;
     Ok(())
 }

@@ -13,7 +13,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let functions = ["EQUAL", "EQUALP"]
         .into_iter()
         .map(|name| {

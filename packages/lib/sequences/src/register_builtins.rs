@@ -274,9 +274,8 @@ define_composed_builtin!(
 /// # Errors
 ///
 /// Returns an object error when a builtin cannot be registered.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     for (name, function, required) in [
         ("ATOM", atom_builtin as ncl_object::RustBuiltin, ONE_OBJECT),
         ("CONSP", cons_p_builtin, ONE_OBJECT),
@@ -339,7 +338,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ("CDDDDR", cddddr_builtin, LIST_PARAMETERS),
     ] {
         runtime.register_builtin(
-            ctx_ref(&mut ctx),
+            ctx_ref(ctx),
             BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
             BuiltinImplementation::direct(direct_descriptor(required), function),
         )?;
@@ -354,11 +353,11 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ("NCONC", nconc_builtin, rest),
         ("MAKE-LIST", make_list::make_list, make_list::DESCRIPTOR),
     ] {
-        register_adapted(runtime, &mut ctx, name, descriptor, function)?;
+        register_adapted(runtime, ctx, name, descriptor, function)?;
     }
     register_adapted(
         runtime,
-        &mut ctx,
+        ctx,
         "LIST*",
         Builtin {
             lambda_list: LambdaList::with_rest(ONE_OBJECT, REST),
@@ -368,7 +367,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     )?;
     register_adapted(
         runtime,
-        &mut ctx,
+        ctx,
         "CONCATENATE",
         Builtin {
             lambda_list: LambdaList::with_rest(&[DESTINATION_TYPE], REST),
@@ -386,18 +385,18 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ("NREVERSE", nreverse_builtin, &[SEQUENCE][..]), // check-added-lines: allow(index) slice type
         ("ELT", elt_builtin, &[SEQUENCE, INDEX][..]), // check-added-lines: allow(index) slice type
     ] {
-        register_direct(runtime, &mut ctx, name, direct_descriptor(params), function)?;
+        register_direct(runtime, ctx, name, direct_descriptor(params), function)?;
     }
     register_direct(
         runtime,
-        &mut ctx,
+        ctx,
         "COPY-SEQ",
         direct_descriptor(&[OBJECT]),
         copy_seq_builtin,
     )?;
     register_adapted(
         runtime,
-        &mut ctx,
+        ctx,
         "SUBSEQ",
         Builtin {
             lambda_list: LambdaList::with_optional(&[SEQUENCE, INDEX], &[INDEX]),
@@ -405,20 +404,20 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         },
         subseq_builtin,
     )?;
-    last_butlast::register(runtime, &mut ctx)?;
-    associations::register(runtime, &mut ctx)?;
-    predicates::register(runtime, &mut ctx)?;
+    last_butlast::register(runtime, ctx)?;
+    associations::register(runtime, ctx)?;
+    predicates::register(runtime, ctx)?;
     for (name, implementation) in [
         ("FILL", domain::filter::fill_implementation()),
         ("REPLACE", domain::filter::replace_implementation()),
     ] {
         runtime.register_builtin(
-            ctx_ref(&mut ctx),
+            ctx_ref(ctx),
             BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
             implementation,
         )?;
     }
-    variadic::register(runtime, &mut ctx)?;
+    variadic::register(runtime, ctx)?;
     Ok(())
 }
 const fn ctx_ref(ctx: &mut ThreadContext) -> &mut ThreadContext {

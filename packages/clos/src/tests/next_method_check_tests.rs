@@ -45,7 +45,7 @@ fn changed_arguments_must_keep_the_applicable_methods() -> Result<(), ObjectErro
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let name = generic(&mut scope, &runtime)?;
     let method = scope.make_string(&runtime, &['m'])?;

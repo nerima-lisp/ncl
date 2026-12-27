@@ -135,7 +135,7 @@ fn ffi_error_signalling_needs_the_condition_hierarchy() {
 #[test]
 fn ffi_error_signals_a_simple_error_when_conditions_are_registered() {
     fixture!(runtime, ctx);
-    ncl_conditions::register(&runtime).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
     let result = signal_ffi_error(&mut ctx, &runtime, "boom");
     assert!(result.is_ok() || matches!(result, Err(FfiError::Condition(_))));
 }

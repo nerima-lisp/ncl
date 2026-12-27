@@ -108,9 +108,9 @@ fn flag_failures_propagate_for_variables_and_macros() -> Result<(), ObjectError>
 #[test]
 fn register_flags_lambda_list_keywords_as_constant() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let package = runtime.ensure_package(&mut ctx, "COMMON-LISP")?;
     let (symbol, _) =
         Package::from_word(package).intern(&mut ctx, &runtime, "LAMBDA-LIST-KEYWORDS")?;

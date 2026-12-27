@@ -267,9 +267,8 @@ const fn descriptor(required: &'static [Parameter], optional: &'static [Paramete
 }
 
 /// Register package introspection and mutation operations backed by the object API.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     let mut registrations = REGISTRATIONS
         .iter()
         .map(|&(name, required, optional, function)| {
@@ -353,7 +352,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ]);
     registrations.try_for_each(|(identifier, implementation)| {
         runtime
-            .register_builtin(&mut ctx, identifier, implementation)
+            .register_builtin(ctx, identifier, implementation)
             .map(|_| ())
     })
 }

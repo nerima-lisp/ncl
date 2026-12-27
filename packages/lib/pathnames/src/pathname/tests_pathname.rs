@@ -13,7 +13,7 @@ fn runtime_and_context() -> (Runtime, ThreadContext) {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("thread: {error:?}"));
-    ncl_clos::register(&runtime).unwrap_or_else(|error| panic!("CLOS: {error:?}"));
+    ncl_clos::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("CLOS: {error:?}"));
     crate::register(&mut ctx, &runtime).unwrap_or_else(|error| panic!("pathnames: {error:?}"));
     (runtime, ctx)
 }

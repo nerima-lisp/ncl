@@ -33,8 +33,8 @@ fn runtime_with_coerce() -> Result<(Runtime, ThreadContext), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     ncl_arrays::register_layouts(&runtime)?;
-    ncl_types::register(&runtime)?;
-    ncl_types::builtins::register(&runtime)?;
+    ncl_types::register(&runtime, &mut ctx)?;
+    ncl_types::builtins::register(&runtime, &mut ctx)?;
     Ok((runtime, ctx))
 }
 

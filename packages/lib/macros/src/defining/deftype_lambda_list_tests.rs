@@ -6,9 +6,9 @@ use crate::form::elements;
 /// must be `((FIRST SECOND) default)` with the current address of every part.
 fn check_defaulting(has_default: bool, is_key: bool) -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     ctx.set_strict_forwarding(true);
     let mut roots = HeapRootedWords::default();
     for name in ["FIRST-NAME", "SECOND-NAME", "DEFAULT-FORM"] {

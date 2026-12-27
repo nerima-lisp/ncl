@@ -31,7 +31,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     runtime.register_lisp_error_converter(record_error);
     Ok((runtime, ctx))
 }

@@ -13,7 +13,7 @@ fn context() -> (Runtime, ThreadContext, FunctionObject) {
     let runtime = Runtime::new().expect("runtime");
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).expect("register context");
-    ncl_lib_format::register(&runtime).expect("register FORMAT");
+    ncl_lib_format::register(&runtime, &mut ctx).expect("register FORMAT");
     let format = runtime
         .function(&mut ctx, "COMMON-LISP", "FORMAT")
         .and_then(|word| FunctionObject::try_from(word).ok())

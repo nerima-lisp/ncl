@@ -5,7 +5,7 @@ fn slot_value_setf_definition_names_the_registered_writer() -> Result<(), Object
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let reader = scope.intern(&runtime, COMMON_LISP, "SLOT-VALUE")?;
     let writer = scope.intern(&runtime, COMMON_LISP, "SLOT-VALUE-SET")?;
@@ -24,7 +24,7 @@ fn defstruct_conc_name_accepts_string_symbol_and_omitted_value() -> Result<(), O
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     make_current_package(&mut ctx, &runtime, "NCL")?;
     let mut scope = Scope::new(&mut ctx);
     let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
@@ -68,7 +68,7 @@ fn creation_and_reinitialization_keep_builtin_base_methods() -> Result<(), Objec
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     for name in ["MAKE-INSTANCE", "REINITIALIZE-INSTANCE"] {
         let mut scope = Scope::new(&mut ctx);
         let symbol = scope.intern(&runtime, COMMON_LISP, name)?;
@@ -99,7 +99,7 @@ fn short_method_combination_validates_options() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let define = scope.intern(&runtime, COMMON_LISP, "DEFINE-METHOD-COMBINATION")?;
     let name = scope.intern(&runtime, "NCL", "TIMES")?;
@@ -161,7 +161,7 @@ fn defclass_accepts_bare_and_list_slot_specifiers() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let defclass = scope.intern(&runtime, COMMON_LISP, "DEFCLASS")?;
     let name = scope.intern(&runtime, "NCL", "BARE-SLOTS-TEST")?;
@@ -201,7 +201,7 @@ fn defgeneric_accepts_declare_option() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let defgeneric = scope.intern(&runtime, COMMON_LISP, "DEFGENERIC")?;
     let name = scope.intern(&runtime, "NCL", "DECLARED-GENERIC-TEST")?;
@@ -245,7 +245,7 @@ fn dispatch_rejects_malformed_eql_and_missing_arguments() -> Result<(), ObjectEr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let eql = scope.intern(&runtime, COMMON_LISP, "EQL")?;
     let eql_word = scope.get(eql).as_word();
@@ -301,7 +301,7 @@ fn generic_and_combination_reject_malformed_options() -> Result<(), ObjectError>
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let name = scope.intern(&runtime, "NCL", "BAD-OPTIONS")?;
     let invalid = scope.root(Local::from_word(Word::fixnum(1)));
@@ -337,7 +337,7 @@ fn defstruct_nested_include_applies_slot_override() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     make_current_package(&mut ctx, &runtime, "NCL")?;
     let mut scope = Scope::new(&mut ctx);
     let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
@@ -398,7 +398,7 @@ fn generic_rejects_improper_option_list() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let name = scope.intern(&runtime, "NCL", "IMPROPER-OPTIONS")?;
     let option_key = scope.intern(&runtime, "KEYWORD", "METHOD")?;
@@ -416,7 +416,7 @@ fn long_method_combination_rejects_invalid_groups_and_clauses() -> Result<(), Ob
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let define = scope.intern(&runtime, COMMON_LISP, "DEFINE-METHOD-COMBINATION")?;
     let name = scope.intern(&runtime, "NCL", "BAD-GROUPS")?;

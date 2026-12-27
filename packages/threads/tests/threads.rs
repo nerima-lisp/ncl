@@ -157,9 +157,9 @@ fn all_ids_is_sorted_and_contains_spawned_threads() {
 #[test]
 fn make_thread_records_name_function_and_state() {
     let runtime = runtime();
-    ncl_threads::register(&runtime).unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
+    ncl_threads::register(&runtime, &mut ctx).unwrap();
 
     let thread = ncl_threads::make_thread(&mut ctx, &runtime, "worker", Word::TRUE).unwrap();
     assert_eq!(
@@ -188,9 +188,9 @@ fn make_thread_records_name_function_and_state() {
 #[test]
 fn current_thread_is_the_main_thread() {
     let runtime = runtime();
-    ncl_threads::register(&runtime).unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
+    ncl_threads::register(&runtime, &mut ctx).unwrap();
 
     let main = ncl_threads::current_thread(&mut ctx, &runtime).unwrap();
     assert_eq!(ncl_threads::main_thread_p(&ctx, main).unwrap(), Word::TRUE);

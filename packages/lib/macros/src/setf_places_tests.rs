@@ -17,7 +17,7 @@ fn registry_with_builtins(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<
     // expansion form itself; only the place-expander registration (this
     // crate's `register`) and symbol interning are required here.
     ctx.register(runtime)?;
-    crate::register(runtime)?;
+    crate::register(runtime, ctx)?;
     Ok(())
 }
 

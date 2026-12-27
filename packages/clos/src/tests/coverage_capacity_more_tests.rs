@@ -5,7 +5,7 @@ fn short_combination_recovers_after_capacity_exhaustion() -> Result<(), ObjectEr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let define = scope.intern(&runtime, COMMON_LISP, "DEFINE-METHOD-COMBINATION")?;
     let name = scope.intern(&runtime, "NCL", "CAPACITY-SHORT")?;

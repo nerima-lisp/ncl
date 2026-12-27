@@ -73,22 +73,21 @@ const ROWS: &[Row] = &[
 ///
 /// Returns an object-layer error when package creation, interning, or
 /// registration fails.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     for row in ROWS {
         let (symbol, _status) = runtime
-            .ensure_package(&mut ctx, row.package)
-            .and_then(|package| Package::from_word(package).intern(&mut ctx, runtime, row.name))?;
+            .ensure_package(ctx, row.package)
+            .and_then(|package| Package::from_word(package).intern(ctx, runtime, row.name))?;
         match row.kind {
             // `*POSIX-ARGV*` is the only variable this crate owns.
-            Kind::Variable => bind_command_line(runtime, &mut ctx, symbol)?,
+            Kind::Variable => bind_command_line(runtime, ctx, symbol)?,
             Kind::Function => {
-                runtime.define_function(&mut ctx, row.package, row.name, Word::UNBOUND)?;
+                runtime.define_function(ctx, row.package, row.name, Word::UNBOUND)?;
             }
             Kind::ClassAndFunction => {
-                runtime.define_function(&mut ctx, row.package, row.name, Word::UNBOUND)?;
-                runtime.define_class(&mut ctx, row.name, Word::fixnum(1))?;
+                runtime.define_function(ctx, row.package, row.name, Word::UNBOUND)?;
+                runtime.define_class(ctx, row.name, Word::fixnum(1))?;
             }
         }
     }

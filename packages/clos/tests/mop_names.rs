@@ -13,7 +13,7 @@ fn setup() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
     (runtime, ctx)
 }
 
@@ -67,5 +67,5 @@ fn registration_reports_a_locked_package() {
     let (runtime, mut ctx) = setup();
     let package = Package::from_word(runtime.find_package(&ctx, "NCL-MOP").unwrap());
     package.set_locked(&mut ctx, true).unwrap();
-    assert!(ncl_clos::register(&runtime).is_err());
+    assert!(ncl_clos::register(&runtime, &mut ctx).is_err());
 }

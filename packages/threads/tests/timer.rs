@@ -27,9 +27,9 @@ fn timer_guard() -> MutexGuard<'static, ()> {
 fn fixture() -> Fixture {
     let guard = timer_guard();
     let runtime = Runtime::new().unwrap();
-    ncl_threads::register(&runtime).unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
+    ncl_threads::register(&runtime, &mut ctx).unwrap();
     Fixture {
         ctx,
         runtime,
@@ -221,7 +221,7 @@ fn the_deadline_condition_requires_the_condition_system() {
         ncl_threads::deadline_timeout_condition(ctx, runtime),
         Err(ThreadError::MissingClass)
     ));
-    ncl_conditions::register(runtime).unwrap();
+    ncl_conditions::register(runtime, ctx).unwrap();
     let condition = ncl_threads::deadline_timeout_condition(ctx, runtime).unwrap();
     assert_ne!(condition, Word::NIL);
 }

@@ -17,8 +17,8 @@ impl Lisp {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
         ncl_arrays::register_layouts(&runtime)?;
-        ncl_types::register(&runtime)?;
-        ncl_types::builtins::register(&runtime)?;
+        ncl_types::register(&runtime, &mut ctx)?;
+        ncl_types::builtins::register(&runtime, &mut ctx)?;
         Ok(Self { runtime, ctx })
     }
 

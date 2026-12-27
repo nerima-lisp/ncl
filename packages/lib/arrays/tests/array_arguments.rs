@@ -46,7 +46,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     ncl_lib_arrays::register_layouts(&runtime)?;
-    ncl_lib_arrays::register(&runtime)?;
+    ncl_lib_arrays::register(&runtime, &mut ctx)?;
     runtime.register_lisp_error_converter(describe_error);
     Ok((runtime, ctx))
 }

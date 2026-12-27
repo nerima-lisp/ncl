@@ -10,7 +10,7 @@ fn expand(source: &str) -> Expr {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_reader::register(&runtime).unwrap_or_else(|error| panic!("reader: {error:?}"));
+    ncl_reader::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("reader: {error:?}"));
     let options = ReadOptions::standard(&mut ctx, &runtime)
         .unwrap_or_else(|error| panic!("options: {error:?}"));
     let form = read_from_string(&mut ctx, &runtime, source, &options)

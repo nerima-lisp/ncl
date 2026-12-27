@@ -32,9 +32,9 @@ fn build(
 
 fn fixture() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     ctx.set_strict_forwarding(true);
     Ok((runtime, ctx))
 }

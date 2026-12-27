@@ -58,7 +58,7 @@ fn number_errors_map_every_variant_to_its_condition_and_slots() -> Result<(), Bo
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_conditions::register(&runtime)?;
+    ncl_conditions::register(&runtime, &mut ctx)?;
 
     assert_arithmetic_mapping(
         &mut ctx,

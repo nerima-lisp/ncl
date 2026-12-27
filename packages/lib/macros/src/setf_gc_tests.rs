@@ -6,9 +6,9 @@ use ncl_object::{Runtime, ThreadContext};
 /// unrooted temporary is moved or reclaimed whatever the native stack holds.
 fn expand_under_precise_gc(accessor: &str, arguments: &[&str]) -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     ctx.set_strict_forwarding(true);
     let registry = PlaceRegistry::new(&runtime);
     let mut words = ncl_object::HeapRootedWords::default();
@@ -66,9 +66,9 @@ fn mentions(ctx: &ThreadContext, form: Word, wanted: Word) -> Result<bool, Objec
 #[test]
 fn pushnew_keeps_its_temporaries_current_across_allocations() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     ctx.set_strict_forwarding(true);
     let registry = PlaceRegistry::new(&runtime);
     let mut roots = ncl_object::HeapRootedWords::default();
@@ -112,9 +112,9 @@ fn young_store_place(
 #[test]
 fn setf_of_the_keeps_its_store_variable_current() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     ctx.set_strict_forwarding(true);
     let registry = PlaceRegistry::new(&runtime);
     let mut roots = ncl_object::HeapRootedWords::default();

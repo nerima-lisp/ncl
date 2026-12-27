@@ -97,8 +97,8 @@ fn find_returns_the_moved_element_under_gc_stress_and_strict_forwarding() -> Tes
     let mut context = ThreadContext::new();
     let ctx = &mut context;
     ctx.register(&runtime)?;
-    ncl_lib_numbers::register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_numbers::register(&runtime, ctx)?;
+    ncl_lib_sequences::register(&runtime, ctx)?;
     let function = runtime.register_builtin(
         ctx,
         ALLOCATING_CAR,

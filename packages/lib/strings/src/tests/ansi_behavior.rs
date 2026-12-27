@@ -24,7 +24,7 @@ fn fresh() -> (Runtime, ThreadContext) {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    crate::register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    crate::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
     runtime.register_lisp_error_converter(record);
     (runtime, ctx)
 }
@@ -436,7 +436,7 @@ fn registration_keeps_an_earlier_class_descriptor() {
     runtime
         .define_class(&mut ctx, "CHARACTER", descriptor)
         .unwrap_or_else(|error| panic!("class: {error:?}"));
-    crate::register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    crate::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
     assert_eq!(runtime.class(&mut ctx, "CHARACTER"), Some(descriptor));
 }
 

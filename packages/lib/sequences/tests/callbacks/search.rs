@@ -6,7 +6,7 @@ fn search_and_mismatch_preserve_allocating_key_results_across_gc() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let (functions, test, key) = callback_setup(&runtime, &mut ctx);
     let mut test = test;
     let test_root = ncl_object::push_root(&mut ctx, &mut test);

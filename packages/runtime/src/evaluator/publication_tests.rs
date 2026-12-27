@@ -3,6 +3,45 @@ use ncl_object::{make_code_object, make_simple_fun, make_string, make_symbol, sy
 use ncl_sys::{CodeError, CodeObjectMetadata, SafepointMap, activate_code_registry, seal_code};
 
 #[test]
+fn pending_undefined_function_condition_is_retained_until_cleared()
+-> Result<(), crate::RuntimeError> {
+    let mut runtime = crate::Runtime::new()?;
+    let condition = ncl_object::make_cons(
+        &mut runtime.context,
+        &runtime.object,
+        Word::fixnum(42),
+        Word::NIL,
+    )?;
+    let root = ncl_object::HeapRootedWord::new(&runtime.context, condition)?;
+    runtime
+        .access
+        .evaluator
+        .set_pending_undefined_function_condition(root);
+    runtime.context.collect(true)?;
+    let retained = runtime
+        .access
+        .evaluator
+        .pending_undefined_function_condition();
+    assert!(retained.is_some());
+    assert_eq!(
+        ncl_object::car(&runtime.context, retained.unwrap_or(Word::NIL))?,
+        Word::fixnum(42)
+    );
+    runtime
+        .access
+        .evaluator
+        .clear_pending_undefined_function_condition();
+    assert_eq!(
+        runtime
+            .access
+            .evaluator
+            .pending_undefined_function_condition(),
+        None
+    );
+    Ok(())
+}
+
+#[test]
 fn successful_multi_code_publication_publishes_code_and_activates_registry()
 -> Result<(), crate::RuntimeError> {
     let mut runtime = crate::Runtime::new()?;

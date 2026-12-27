@@ -29,6 +29,9 @@ fn thread_access_invokes_with_the_explicit_function_object() -> Result<(), CodeE
     let (returned_function, _) =
         access.invoke_entry_with_function(&code, 0, function_object, 0, [0; 4], 0);
     assert_eq!(returned_function, function_object);
+    let (returned_function, _) =
+        access.invoke_entry_with_function_address(code.address(), function_object, 0, [0; 4], 0);
+    assert_eq!(returned_function, function_object);
     Ok(())
 }
 

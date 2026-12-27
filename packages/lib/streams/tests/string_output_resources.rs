@@ -59,7 +59,7 @@ fn fresh_line_after_newline_has_bounded_temporary_allocation() {
     let make_output = function(&runtime, &mut ctx, "MAKE-STRING-OUTPUT-STREAM");
     let write_string = function(&runtime, &mut ctx, "WRITE-STRING");
     let fresh_line = function(&runtime, &mut ctx, "FRESH-LINE");
-    for length in [4096_usize, 16_384, 32_768] {
+    for length in [8_064_usize, 16_256, 32_640] {
         let mut stream = runtime.call_builtin(&mut ctx, make_output, &[]).unwrap();
         let root = push_root(&mut ctx, &mut stream);
         let mut chars = vec!['x'; length];

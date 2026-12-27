@@ -27,8 +27,8 @@ use accessors::{
 };
 pub use error::PathnameError;
 use filesystem::{
-    delete_empty_directory_builtin, delete_file_builtin, directory_builtin,
-    file_write_date_builtin, probe_file_builtin, symbolic_link_p_builtin, truename_builtin,
+    delete_directory_tree_builtin, delete_file_builtin, directory_builtin, file_write_date_builtin,
+    probe_file_builtin, truename_builtin,
 };
 pub use named_file::opened_file;
 use pathname::{
@@ -60,18 +60,12 @@ const HOST: &[Parameter] = &[Parameter {
     name: BuiltinName::new("HOST"),
     ty: ParameterType::Any,
 }];
-const EXTENSION_BUILTINS: [(BuiltinPackage, &str, u8, ncl_object::RustBuiltin); 2] = [
+const EXTENSION_BUILTINS: [(BuiltinPackage, &str, u8, ncl_object::RustBuiltin); 1] = [
     (
         BuiltinPackage::NclExt,
-        "DELETE-EMPTY-DIRECTORY",
+        "DELETE-DIRECTORY-TREE",
         1,
-        delete_empty_directory_builtin,
-    ),
-    (
-        BuiltinPackage::NclExt,
-        "SYMBOLIC-LINK-P",
-        1,
-        symbolic_link_p_builtin,
+        delete_directory_tree_builtin,
     ),
 ];
 

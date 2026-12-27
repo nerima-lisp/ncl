@@ -301,6 +301,7 @@ class Unsupported(unittest.TestCase):
             os.symlink(target, root_link, target_is_directory=True)
             delete_root = tree / "delete-root"
             delete_root.mkdir()
+            (delete_root / "a*b?c").write_text("inside")
             child_link = delete_root / "child-link"
             os.symlink(target, child_link, target_is_directory=True)
             root_name = quoted(str(root_link))
@@ -319,6 +320,31 @@ class Unsupported(unittest.TestCase):
             self.assertFalse(root_link.is_symlink())
             self.assertFalse(delete_root.exists())
             self.assertEqual(keep.read_text(), "untouched")
+
+    def test_cl_fad_delete_missing_and_regular_file(self):
+        with tempfile.TemporaryDirectory() as tree:
+            tree = pathlib.Path(tree)
+            asdf, registry = load.unpack(
+                pathlib.Path(CACHE).resolve(), load.manifest(), tree)
+            missing = quoted(str(tree / "missing"))
+            regular = tree / "regular"
+            regular.write_text("keep")
+            file_name = quoted(str(regular))
+            form = (
+                f"(and (null (cl-fad:delete-directory-and-files {missing} "
+                f":if-does-not-exist :ignore)) "
+                f"(handler-case (progn (cl-fad:delete-directory-and-files {missing}) nil) "
+                f"(file-error () t)) "
+                f"(handler-case (progn (cl-fad:delete-directory-and-files {file_name} "
+                f":if-does-not-exist :ignore) nil) (file-error () t)))")
+            body = f'(print (if (eval (read-from-string {quoted(form)})) "YES" "NO"))'
+            prelude = (f"(load {load.lisp_string(asdf)}) "
+                       '(funcall (find-symbol "LOAD-SYSTEM" "ASDF") :cl-fad)')
+            result, output = load.evaluate(
+                pathlib.Path(NCL).resolve(), f"(progn {prelude} {body})", registry, 300)
+            self.assertEqual(result["status"], "passed", result["detail"])
+            self.assertIn('"YES"', output)
+            self.assertEqual(regular.read_text(), "keep")
 
     def test_trivial_gray_streams(self):
         self.check("trivial-gray-streams")

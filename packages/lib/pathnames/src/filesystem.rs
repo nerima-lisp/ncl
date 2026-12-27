@@ -189,12 +189,12 @@ pub fn delete_file_builtin(
     }
 }
 
-/// Test the named entry itself without following a symbolic link.
+/// Delete a directory tree without following a symbolic link at its root.
 ///
 /// # Errors
 ///
-/// Signals a file error for I/O failures other than a missing path.
-pub fn symbolic_link_p_builtin(
+/// Returns a file error when deletion fails.
+pub fn delete_directory_tree_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
@@ -202,31 +202,7 @@ pub fn symbolic_link_p_builtin(
 ) -> Result<Word, ObjectError> {
     let path = resolve_file(ctx, runtime, args)?;
     let path: PathBuf = path.components().collect();
-    match std::fs::symlink_metadata(path) {
-        Ok(metadata) => Ok(if metadata.file_type().is_symlink() {
-            Word::TRUE
-        } else {
-            Word::NIL
-        }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Word::NIL),
-        Err(error) => Err(io_error(ctx, &error, args.required(0)?)),
-    }
-}
-
-/// Delete an existing empty directory without following a symbolic link.
-///
-/// # Errors
-///
-/// Returns a file error when the pathname is missing, is not a directory, names a symbolic link,
-/// or the directory is not empty.
-pub fn delete_empty_directory_builtin(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let path = resolve_file(ctx, runtime, args)?;
-    match std::fs::remove_dir(path) {
+    match std::fs::remove_dir_all(path) {
         Ok(()) => Ok(Word::TRUE),
         Err(error) => Err(io_error(ctx, &error, args.required(0)?)),
     }

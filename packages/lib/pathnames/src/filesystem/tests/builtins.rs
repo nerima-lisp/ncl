@@ -2,8 +2,8 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::super::{
-    Runtime, delete_empty_directory_builtin, delete_file_builtin, directory_builtin,
-    expand_pattern, file_write_date_builtin, symbolic_link_p_builtin, truename_builtin,
+    Runtime, delete_directory_tree_builtin, delete_file_builtin, directory_builtin, expand_pattern,
+    file_write_date_builtin, truename_builtin,
 };
 use super::{TestDirectory, runtime_and_context};
 use crate::accessors::pathname_directory_builtin;
@@ -246,7 +246,7 @@ fn delete_file_removes_the_path_and_file_write_date_rejects_it() {
     );
 }
 
-fn call_delete_empty(
+fn call_delete_tree(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     path: &Path,
@@ -255,7 +255,7 @@ fn call_delete_empty(
     let pathname = crate::pathname::pathname_from_path(scope.context_mut(), runtime, path)?;
     let pathname = scope.root::<Word>(Local::from_word(pathname));
     let args = [scope.get(pathname).as_word()];
-    delete_empty_directory_builtin(
+    delete_directory_tree_builtin(
         scope.context_mut(),
         runtime,
         &BuiltinArgs::new(&args),
@@ -273,112 +273,48 @@ fn assert_file_error(ctx: &mut ThreadContext, result: Result<Word, ncl_object::O
     ));
 }
 
-#[test]
-fn delete_empty_directory_removes_only_an_empty_directory() -> Result<(), std::io::Error> {
-    let root = TestDirectory::new()?;
-    let empty = root.0.join("empty");
-    let populated = root.0.join("populated");
-    let file = root.0.join("file");
-    std::fs::create_dir(&empty)?;
-    std::fs::create_dir(&populated)?;
-    std::fs::write(populated.join("child"), "keep")?;
-    std::fs::write(&file, "keep")?;
-
-    let (runtime, mut ctx) = runtime_and_context();
-    assert_eq!(
-        call_delete_empty(&runtime, &mut ctx, &empty),
-        Ok(Word::TRUE)
-    );
-    assert!(!empty.exists());
-
-    let result = call_delete_empty(&runtime, &mut ctx, &populated);
-    assert_file_error(&mut ctx, result);
-    assert!(populated.is_dir());
-    assert!(populated.join("child").is_file());
-
-    let result = call_delete_empty(&runtime, &mut ctx, &file);
-    assert_file_error(&mut ctx, result);
-    assert!(file.is_file());
-
-    let result = call_delete_empty(&runtime, &mut ctx, &root.0.join("missing"));
-    assert_file_error(&mut ctx, result);
-    Ok(())
-}
-
 #[cfg(unix)]
 #[test]
-fn delete_empty_directory_does_not_follow_a_directory_symlink() -> Result<(), std::io::Error> {
+fn delete_tree_preserves_symlink_targets_and_reports_errors() -> Result<(), std::io::Error> {
     let root = TestDirectory::new()?;
     let outside = TestDirectory::new()?;
-    let outside_file = outside.0.join("keep");
-    let link = root.0.join("outside");
-    std::fs::write(&outside_file, "keep")?;
-    std::os::unix::fs::symlink(&outside.0, &link)?;
-
+    let keep = outside.0.join("keep");
+    std::fs::write(&keep, "keep")?;
+    let parent = root.0.join("parent");
+    std::fs::create_dir(&parent)?;
+    let ancestor = root.0.join("ancestor");
+    std::os::unix::fs::symlink(&parent, &ancestor)?;
+    let tree = ancestor.join("tree");
+    std::fs::create_dir(&tree)?;
+    std::fs::write(tree.join("a*b?c"), "inside")?;
+    std::os::unix::fs::symlink(&outside.0, tree.join("child-link"))?;
     let (runtime, mut ctx) = runtime_and_context();
-    let result = call_delete_empty(&runtime, &mut ctx, &link);
-    assert_file_error(&mut ctx, result);
-    assert!(std::fs::symlink_metadata(&link)?.file_type().is_symlink());
-    assert!(outside_file.is_file());
-    Ok(())
-}
+    assert_eq!(
+        call_delete_tree(&runtime, &mut ctx, &tree),
+        Ok(Word::TRUE)
+    );
+    assert!(!parent.join("tree").exists());
+    assert_eq!(std::fs::read_to_string(&keep)?, "keep");
 
-fn call_symbolic_link_p(
-    runtime: &Runtime,
-    ctx: &mut ThreadContext,
-    path: &Path,
-) -> Result<Word, ncl_object::ObjectError> {
-    let mut scope = Scope::new(ctx);
-    let pathname = crate::pathname::pathname_from_path(scope.context_mut(), runtime, path)?;
-    let pathname = scope.root::<Word>(Local::from_word(pathname));
-    let args = [scope.get(pathname).as_word()];
-    symbolic_link_p_builtin(
-        scope.context_mut(),
-        runtime,
-        &BuiltinArgs::new(&args),
-        &mut MultipleValues::new(),
-    )
-}
+    for slash in [false, true] {
+        let link = root.0.join("root-link");
+        std::os::unix::fs::symlink(&outside.0, &link)?;
+        let path = if slash { link.join("") } else { link.clone() };
+        assert_eq!(
+            call_delete_tree(&runtime, &mut ctx, &path),
+            Ok(Word::TRUE)
+        );
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        assert_eq!(std::fs::read_to_string(&keep)?, "keep");
+    }
 
-#[cfg(unix)]
-#[test]
-fn symbolic_link_p_checks_the_entry_and_reports_errors() -> Result<(), std::io::Error> {
-    let root = TestDirectory::new()?;
-    let directory = root.0.join("directory");
     let file = root.0.join("file");
-    let link = root.0.join("link");
-    let broken = root.0.join("broken");
-    std::fs::create_dir(&directory)?;
-    std::fs::write(&file, "contents")?;
-    std::os::unix::fs::symlink(&directory, &link)?;
-    std::os::unix::fs::symlink(root.0.join("missing-target"), &broken)?;
-
-    let (runtime, mut ctx) = runtime_and_context();
-    assert_eq!(
-        call_symbolic_link_p(&runtime, &mut ctx, &link),
-        Ok(Word::TRUE)
-    );
-    assert_eq!(
-        call_symbolic_link_p(&runtime, &mut ctx, &link.join("")),
-        Ok(Word::TRUE)
-    );
-    assert_eq!(
-        call_symbolic_link_p(&runtime, &mut ctx, &broken),
-        Ok(Word::TRUE)
-    );
-    assert_eq!(
-        call_symbolic_link_p(&runtime, &mut ctx, &directory),
-        Ok(Word::NIL)
-    );
-    assert_eq!(
-        call_symbolic_link_p(&runtime, &mut ctx, &file),
-        Ok(Word::NIL)
-    );
-    assert_eq!(
-        call_symbolic_link_p(&runtime, &mut ctx, &root.0.join("missing")),
-        Ok(Word::NIL)
-    );
-    let result = call_symbolic_link_p(&runtime, &mut ctx, &file.join("child"));
-    assert_file_error(&mut ctx, result);
+    std::fs::write(&file, "file")?;
+    for path in [file.clone(), root.0.join("missing")] {
+        let result = call_delete_tree(&runtime, &mut ctx, &path);
+        assert_file_error(&mut ctx, result);
+        assert_eq!(std::fs::read_to_string(&keep)?, "keep");
+    }
+    assert_eq!(std::fs::read_to_string(file)?, "file");
     Ok(())
 }

@@ -45,32 +45,18 @@
 -        :dotcl)
 +        :dotcl ncl)
    (error "FILE-EXISTS-P not implemented"))
-@@ -296,3 +296,27 @@
+@@ -296,3 +296,13 @@
 -  #-(or :allegro :sbcl :ccl-has-delete-directory)
 +  #+ncl
 +  (let ((root (merge-pathnames (pathname-as-directory dirname))))
 +    (unless (member if-does-not-exist '(:error :ignore))
 +      (error "IF-DOES-NOT-EXIST must be one of :ERROR or :IGNORE."))
-+    (cond
-+      ((ncl-ext:symbolic-link-p root)
-+       (delete-file (pathname-as-file root)))
-+      ((null (file-exists-p root))
-+       (ecase if-does-not-exist
-+         (:error (error "~S is not a directory" dirname))
-+         (:ignore nil)))
-+      (t
-+       (labels ((delete-entry (path)
-+                  (cond
-+                    ((ncl-ext:symbolic-link-p path)
-+                     (delete-file (pathname-as-file path)))
-+                    ((null (file-exists-p path))
-+                     (error "File ~S does not exist." path))
-+                    ((directory-pathname-p path)
-+                     (dolist (child (list-directory path))
-+                       (delete-entry child))
-+                     (ncl-ext:delete-empty-directory path))
-+                    (t (delete-file path)))))
-+         (delete-entry root)))))
++    (handler-case (ncl-ext:delete-directory-tree root)
++      (file-error (condition)
++        (if (and (eq if-does-not-exist :ignore)
++                 (null (file-exists-p dirname)))
++            nil
++            (error condition)))))
 +  #-(or :allegro :sbcl :ccl-has-delete-directory ncl)
    (walk-directory dirname
                    (lambda (file)

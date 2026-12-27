@@ -179,6 +179,15 @@ fn dispatch_uncached_initialization<'ctx>(
     let applicable = lib_dispatch_selection::applicable_entries(scope, runtime, name, arguments, &entries)?;
     let groups = lib_dispatch_selection::collect_applicable_methods(scope, runtime, combination, MethodCombination::Standard, order, applicable)?;
     if groups.primary.is_empty() { return Ok(None); }
+    if let [function] = groups.primary.as_slice()
+        && groups.before.is_empty()
+        && groups.after.is_empty()
+        && groups.around.is_empty()
+        && runtime.function(scope.context_mut(), NCL_MOP, default_name) == Some(*function)
+    {
+        let selected = SelectedCall::Method { function: *function, next: Word::NIL, builtin: true };
+        return invoke_initialization_selection(scope, runtime, selected, arguments, default_name, values).map(Some);
+    }
     let before = root_words(scope, &groups.before);
     let primary = methods_with_generic_name(scope, &groups.primary, name);
     let after = root_words(scope, &groups.after);

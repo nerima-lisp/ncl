@@ -70,13 +70,16 @@ impl StandardGeneric {
 }
 
 macro_rules! ordinary_generic_entry {
-    ($function:ident, $name:literal) => {
+    ($function:ident, $name:literal, $default:literal) => {
         fn $function(
             ctx: &mut ThreadContext,
             runtime: &Runtime,
             args: &BuiltinArgs<'_>,
             values: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
+            if let Some(result) = dispatch_cached_initialization(ctx, runtime, $name, $default, args, values)? {
+                return Ok(result);
+            }
             lib_method_combination_registration::dispatch_standard_generic_function(
                 ctx, runtime, $name, args, values,
             )
@@ -155,11 +158,11 @@ fn call_internal_initialization(
     (descriptor.callback)(scope.context_mut(), runtime, &BuiltinArgs::new(&words), values).map(Some)
 }
 
-ordinary_generic_entry!(add_method_generic, "ADD-METHOD");
-ordinary_generic_entry!(remove_method_generic, "REMOVE-METHOD");
-ordinary_generic_entry!(compute_applicable_methods_generic, "COMPUTE-APPLICABLE-METHODS");
-ordinary_generic_entry!(make_instances_obsolete_generic, "MAKE-INSTANCES-OBSOLETE");
-ordinary_generic_entry!(method_qualifiers_generic, "METHOD-QUALIFIERS");
+ordinary_generic_entry!(add_method_generic, "ADD-METHOD", "%ADD-METHOD-DEFAULT");
+ordinary_generic_entry!(remove_method_generic, "REMOVE-METHOD", "%REMOVE-METHOD-DEFAULT");
+ordinary_generic_entry!(compute_applicable_methods_generic, "COMPUTE-APPLICABLE-METHODS", "%COMPUTE-APPLICABLE-METHODS-DEFAULT");
+ordinary_generic_entry!(make_instances_obsolete_generic, "MAKE-INSTANCES-OBSOLETE", "%MAKE-INSTANCES-OBSOLETE-DEFAULT");
+ordinary_generic_entry!(method_qualifiers_generic, "METHOD-QUALIFIERS", "%METHOD-QUALIFIERS-DEFAULT");
 fn find_method_generic(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

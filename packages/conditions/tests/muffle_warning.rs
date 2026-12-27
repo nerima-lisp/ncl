@@ -51,7 +51,7 @@ fn warn_under(scenario: &str) -> bool {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_conditions::register(&runtime).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
     ctx.set_strict_forwarding(true);
     ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
     ctx.set_condition_handler_invoker(handler);

@@ -27,7 +27,7 @@ fn registration_covers_the_owned_symbols() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    register(&runtime).unwrap();
+    register(&runtime, &mut ctx).unwrap();
     assert_eq!(owned_symbol_count(), 152);
 
     // A special operator and a lambda-list keyword from COMMON-LISP.
@@ -51,7 +51,7 @@ fn limits_are_initialized() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    register(&runtime).unwrap();
+    register(&runtime, &mut ctx).unwrap();
     for (name, expected) in [
         ("CALL-ARGUMENTS-LIMIT", 2000),
         ("LAMBDA-PARAMETERS-LIMIT", 256),
@@ -63,7 +63,7 @@ fn limits_are_initialized() {
             symbol_value(&ctx, limit).unwrap().as_fixnum(),
             Some(expected)
         );
-        register(&runtime).unwrap();
+        register(&runtime, &mut ctx).unwrap();
         assert_eq!(
             symbol_value(&ctx, limit).unwrap().as_fixnum(),
             Some(expected)
@@ -74,6 +74,8 @@ fn limits_are_initialized() {
 #[test]
 fn registration_is_idempotent() {
     let runtime = Runtime::new().unwrap();
-    register(&runtime).unwrap();
-    register(&runtime).unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    register(&runtime, &mut ctx).unwrap();
+    register(&runtime, &mut ctx).unwrap();
 }

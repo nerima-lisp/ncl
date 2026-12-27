@@ -4,9 +4,9 @@ use ncl_object::{HeapRootedWord, HeapRootedWords, ObjectError, Runtime, ThreadCo
 
 fn fixture() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     Ok((runtime, ctx))
 }
 

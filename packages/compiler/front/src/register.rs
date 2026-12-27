@@ -35,13 +35,12 @@ const LAMBDA_LIST_KEYWORDS: [&str; 8] = [
 ///
 /// Returns an object-layer error when a package cannot be created or a symbol
 /// cannot be interned or flagged.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     for owned in OWNED_SYMBOLS {
-        let package = runtime.ensure_package(&mut ctx, owned.package)?;
-        let (symbol, _) = Package::from_word(package).intern(&mut ctx, runtime, owned.name)?;
-        apply_kinds(&mut ctx, runtime, symbol, owned)?;
+        let package = runtime.ensure_package(ctx, owned.package)?;
+        let (symbol, _) = Package::from_word(package).intern(ctx, runtime, owned.name)?;
+        apply_kinds(ctx, runtime, symbol, owned)?;
     }
     Ok(())
 }

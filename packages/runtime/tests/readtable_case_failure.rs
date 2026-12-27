@@ -9,7 +9,7 @@ fn reader_registration_propagates_late_allocation_failure() -> Result<(), Object
         ctx.register(&runtime)?;
         ctx.thread_access()
             .set_fail_allocation_after_for_test(count)?;
-        let result = ncl_reader::register(&runtime);
+        let result = ncl_reader::register(&runtime, &mut ctx);
         ctx.thread_access()
             .set_fail_allocation_after_for_test(usize::MAX)?;
         let copy = runtime
@@ -37,7 +37,7 @@ fn readtable_case_registration_propagates_allocation_failure() -> Result<(), Obj
         ctx.register(&runtime)?;
         ctx.thread_access()
             .set_fail_allocation_after_for_test(count)?;
-        let result = ncl_reader::register(&runtime);
+        let result = ncl_reader::register(&runtime, &mut ctx);
         ctx.thread_access()
             .set_fail_allocation_after_for_test(usize::MAX)?;
         let reader = runtime
@@ -62,7 +62,7 @@ fn getter_propagates_keyword_allocation_failure() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_reader::register(&runtime)?;
+    ncl_reader::register(&runtime, &mut ctx)?;
     let table =
         ncl_reader::standard_readtable(&mut ctx, &runtime).unwrap_or_else(|e| panic!("{e:?}"));
     let table = ncl_object::HeapRootedWord::new(&ctx, table.object().as_word())?;

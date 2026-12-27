@@ -31,7 +31,7 @@ fn cerror_reads_its_condition_and_restart_again_after_allocating() -> Result<(),
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_conditions::register(&runtime)?;
+    ncl_conditions::register(&runtime, &mut ctx)?;
     ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
     ctx.set_condition_handler_invoker(declining_handler);
     let class =

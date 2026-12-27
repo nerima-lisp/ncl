@@ -17,9 +17,9 @@ fn expand(
 fn with_open_file_expansion_builds_normal_and_abort_close_forms()
 -> std::result::Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
 
     let macro_name = symbol(&mut ctx, &runtime, "WITH-OPEN-FILE")?;
     let variable = symbol(&mut ctx, &runtime, "STREAM")?;
@@ -95,9 +95,9 @@ fn with_open_file_expansion_builds_normal_and_abort_close_forms()
 #[test]
 fn with_open_file_rejects_malformed_specification() -> std::result::Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
 
     let macro_name = symbol(&mut ctx, &runtime, "WITH-OPEN-FILE")?;
     let variable = symbol(&mut ctx, &runtime, "STREAM")?;
@@ -119,9 +119,9 @@ fn with_open_file_rejects_malformed_specification() -> std::result::Result<(), O
 #[test]
 fn with_open_stream_rejects_malformed_specifications() -> std::result::Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let name = symbol(&mut ctx, &runtime, "WITH-OPEN-STREAM")?;
     let variable = symbol(&mut ctx, &runtime, "STREAM")?;
     for spec in [
@@ -143,9 +143,9 @@ fn with_open_stream_rejects_malformed_specifications() -> std::result::Result<()
 fn with_open_stream_preserves_declarations_and_closes_binding()
 -> std::result::Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let name = symbol(&mut ctx, &runtime, "WITH-OPEN-STREAM")?;
     let variable = symbol(&mut ctx, &runtime, "STREAM")?;
     let expression = symbol(&mut ctx, &runtime, "SOURCE")?;
@@ -177,9 +177,9 @@ fn file_stream_expansions_propagate_allocation_failures() -> std::result::Result
         let mut completed = false;
         for count in 0..256 {
             let runtime = Runtime::new()?;
-            register(&runtime)?;
             let mut ctx = ThreadContext::new();
             ctx.register(&runtime)?;
+            register(&runtime, &mut ctx)?;
             let operator = symbol(&mut ctx, &runtime, name)?;
             let variable = symbol(&mut ctx, &runtime, "STREAM")?;
             let declare = symbol(&mut ctx, &runtime, "DECLARE")?;
@@ -219,9 +219,9 @@ fn file_stream_expansions_propagate_allocation_failures() -> std::result::Result
 #[test]
 fn with_open_stream_expansion_survives_gc_stress() -> std::result::Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let name = symbol(&mut ctx, &runtime, "WITH-OPEN-STREAM")?;
     let variable = symbol(&mut ctx, &runtime, "STREAM")?;
     let spec = list(&mut ctx, &runtime, &[variable, Word::NIL])?;

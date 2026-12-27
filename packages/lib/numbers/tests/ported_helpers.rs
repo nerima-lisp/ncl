@@ -43,7 +43,7 @@ fn call(
 #[test]
 fn binary64_helpers_keep_explicit_boundaries() {
     let (runtime, mut ctx) = setup();
-    ncl_lib_numbers::register(&runtime).unwrap();
+    ncl_lib_numbers::register(&runtime, &mut ctx).unwrap();
     let mut value = make_double(&mut ctx, &runtime, 1.5).unwrap().into();
     let token = ncl_object::push_root(&mut ctx, &mut value);
     let mut values = MultipleValues::new();
@@ -85,7 +85,7 @@ fn binary64_helpers_keep_explicit_boundaries() {
 #[test]
 fn binary64_allocations_survive_gc_stress_and_strict_forwarding() {
     let (runtime, mut ctx) = setup();
-    ncl_lib_numbers::register(&runtime).unwrap();
+    ncl_lib_numbers::register(&runtime, &mut ctx).unwrap();
     let mut value = make_double(&mut ctx, &runtime, 1.5).unwrap().into();
     ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);
@@ -110,7 +110,7 @@ fn binary64_allocations_survive_gc_stress_and_strict_forwarding() {
 #[test]
 fn complex_helpers_return_zero_imaginary_and_conjugate() {
     let (runtime, mut ctx) = setup();
-    ncl_lib_numbers::register(&runtime).unwrap();
+    ncl_lib_numbers::register(&runtime, &mut ctx).unwrap();
     let mut real = make_double(&mut ctx, &runtime, 2.0).unwrap().into();
     let real_root = ncl_object::push_root(&mut ctx, &mut real);
     let mut imag = make_double(&mut ctx, &runtime, 3.0).unwrap().into();

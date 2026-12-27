@@ -6,7 +6,7 @@ fn default_methods_reject_missing_arguments() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     for words in [&[Word::NIL][..], &[Word::NIL, Word::NIL][..]] {
         let result = slot_unbound_default_method_builtin(
             &mut ctx,

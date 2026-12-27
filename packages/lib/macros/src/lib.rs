@@ -364,17 +364,16 @@ fn callback_for(name: &str) -> Option<ncl_object::RustBuiltin> {
 }
 
 /// Register the symbols owned by this crate.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
-    definition_support::register_runtime_support(&mut ctx, runtime)?;
-    setf_places::register(&mut ctx, runtime)?;
-    system_macros::register(&mut ctx, runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
+    definition_support::register_runtime_support(ctx, runtime)?;
+    setf_places::register(ctx, runtime)?;
+    system_macros::register(ctx, runtime)?;
     for &name in OWNED_MACROS {
-        let symbol = Package::from_word(runtime.ensure_package(&mut ctx, CL)?)
-            .intern(&mut ctx, runtime, name)?
+        let symbol = Package::from_word(runtime.ensure_package(ctx, CL)?)
+            .intern(ctx, runtime, name)?
             .0;
-        set_symbol_macro(&mut ctx, symbol, true)?;
+        set_symbol_macro(ctx, symbol, true)?;
     }
     for &name in MACROS {
         let Some(callback) = callback_for(name) else {
@@ -393,14 +392,14 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             },
         );
         let function = runtime.register_builtin(
-            &mut ctx,
+            ctx,
             BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
             implementation,
         )?;
         let _ = function;
     }
     runtime.register_builtin(
-        &mut ctx,
+        ctx,
         BuiltinIdentifier::new(
             BuiltinPackage::CommonLisp,
             BuiltinName::new("GET-SETF-EXPANSION"),
@@ -414,14 +413,14 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             |args| Ok(args.as_slice().to_vec()),
         ),
     )?;
-    functions::register(runtime, &mut ctx)?;
-    function_call::register(&mut ctx, runtime)?;
-    macroexpand::register(&mut ctx, runtime)?;
-    let variable = Package::from_word(runtime.ensure_package(&mut ctx, CL)?)
-        .intern(&mut ctx, runtime, "*MACROEXPAND-HOOK*")?
+    functions::register(runtime, ctx)?;
+    function_call::register(ctx, runtime)?;
+    macroexpand::register(ctx, runtime)?;
+    let variable = Package::from_word(runtime.ensure_package(ctx, CL)?)
+        .intern(ctx, runtime, "*MACROEXPAND-HOOK*")?
         .0;
-    set_symbol_special(&mut ctx, variable, true)?;
-    ncl_object::set_symbol_value(&mut ctx, variable, Word::NIL)?;
+    set_symbol_special(ctx, variable, true)?;
+    ncl_object::set_symbol_value(ctx, variable, Word::NIL)?;
     Ok(())
 }
 

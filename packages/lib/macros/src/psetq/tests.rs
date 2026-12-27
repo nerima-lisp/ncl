@@ -7,9 +7,9 @@ use ncl_object::{
 #[test]
 fn psetq_preserves_variables_and_values_under_gc_stress() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let operator = symbol(&mut ctx, &runtime, "PSETQ")?;
     let variable_a = symbol(&mut ctx, &runtime, "VARIABLE-A")?;
     let variable_a = HeapRootedWord::new(&ctx, variable_a)?;

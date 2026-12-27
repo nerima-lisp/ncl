@@ -6,7 +6,7 @@ fn wire_superclasses_handles_root_classes_and_missing_names() -> Result<(), Obje
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    crate::register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let condition = runtime
         .class(&mut ctx, "CONDITION")
         .ok_or(ObjectError::Layout)?;
@@ -34,7 +34,7 @@ fn wire_superclasses_preserves_single_and_multiple_parents_under_gc_stress()
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    crate::register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let condition = runtime
         .class(&mut ctx, "CONDITION")
         .ok_or(ObjectError::Layout)?;

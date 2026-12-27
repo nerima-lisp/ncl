@@ -51,8 +51,8 @@ fn start() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_conditions::register(&runtime)?;
-    ncl_lib_packages::register(&runtime)?;
+    ncl_conditions::register(&runtime, &mut ctx)?;
+    ncl_lib_packages::register(&runtime, &mut ctx)?;
     ctx.set_evaluator_runtime(NonNull::<()>::dangling().as_ptr());
     ctx.set_condition_handler_invoker(respond);
     Ok((runtime, ctx))

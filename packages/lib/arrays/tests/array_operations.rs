@@ -12,7 +12,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     ncl_lib_arrays::register_layouts(&runtime)?;
-    ncl_lib_arrays::register(&runtime)?;
+    ncl_lib_arrays::register(&runtime, &mut ctx)?;
     Ok((runtime, ctx))
 }
 
@@ -2109,7 +2109,7 @@ fn class_and_compound_element_types_upgrade_and_reject_nested_deftypes() -> Resu
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     ncl_lib_arrays::register_layouts(&runtime)?;
-    ncl_lib_arrays::register(&runtime)?;
+    ncl_lib_arrays::register(&runtime, &mut ctx)?;
 
     let class_name = make_string(
         &mut ctx,

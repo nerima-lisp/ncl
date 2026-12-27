@@ -288,7 +288,7 @@ fn membership_preserves_search_item_across_key_gc() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let mut key_fn = allocating_identity_function(&mut ctx, &runtime)?;
     let function_root = ncl_object::push_root(&mut ctx, &mut key_fn);
     let mut key = keyword(&mut ctx, &runtime, "KEY")?;
@@ -315,7 +315,7 @@ fn predicate_list_searches_keep_cursors_during_key_gc() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let mut roots = Vec::new();
     let mut key_fn = allocating_identity_function(&mut ctx, &runtime)?;
     roots.push(ncl_object::push_root(&mut ctx, &mut key_fn));
@@ -349,7 +349,7 @@ fn association_and_membership_key_only_sequence_elements() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let mut roots = Vec::new();
     let mut first = list(&mut ctx, &runtime, &[Word::fixnum(1)])?;
     roots.push(ncl_object::push_root(&mut ctx, &mut first));
@@ -413,7 +413,7 @@ fn predicate_list_searches_return_the_first_matching_entry() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let mut roots = Vec::new();
     let mut predicate = runtime
         .function(&mut ctx, "COMMON-LISP", "LISTP")
@@ -466,7 +466,7 @@ fn predicate_list_searches_parse_key_and_keyword_controls() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let mut roots = Vec::new();
     let mut predicate = runtime
         .function(&mut ctx, "COMMON-LISP", "CONSP")
@@ -552,7 +552,7 @@ fn tree_equal_compares_structure_and_atomic_leaves() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let mut roots = Vec::new();
     let mut left = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::fixnum(3))?;
     roots.push(ncl_object::push_root(&mut ctx, &mut left));
@@ -656,7 +656,7 @@ fn tree_equal_roots_pending_branches_during_callback_gc() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let mut roots = Vec::new();
     let mut left_tail =
         ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(3), Word::fixnum(4))?;
@@ -700,7 +700,7 @@ fn tree_equal_handles_deep_finite_trees() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let mut left = Word::NIL;
     let left_root = ncl_object::push_root(&mut ctx, &mut left);
     let mut right = Word::NIL;
@@ -723,7 +723,7 @@ fn destructive_set_operations_reuse_cons_cells() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     for (name, expected) in [
         ("NINTERSECTION", vec![2]),
         ("NSET-DIFFERENCE", vec![1, 3]),
@@ -767,7 +767,7 @@ fn destructive_set_options_preserve_argument_order_and_errors() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let mut roots = Vec::new();
     let mut less = register_predicate(&runtime, &mut ctx, LESS_IDENTIFIER, less_predicate)?;
     roots.push(ncl_object::push_root(&mut ctx, &mut less));
@@ -865,7 +865,7 @@ fn destructive_set_operations_handle_shared_input_cells() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let mut roots = Vec::new();
     let mut test = keyword(&mut ctx, &runtime, "TEST")?;
     roots.push(ncl_object::push_root(&mut ctx, &mut test));
@@ -952,7 +952,7 @@ fn list_search_and_set_keywords_respect_position_and_first_occurrence() -> TestR
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let mut roots = Vec::new();
     let mut key = keyword(&mut ctx, &runtime, "KEY")?;
     roots.push(ncl_object::push_root(&mut ctx, &mut key));
@@ -1009,7 +1009,7 @@ fn registered_sort_writes_vectors_and_stable_sort_keeps_equal_keys_in_order() ->
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let less = register_predicate(&runtime, &mut ctx, LESS_IDENTIFIER, less_predicate)?;
 
     let values = [3, 1, 2].map(Word::fixnum);
@@ -1058,7 +1058,7 @@ fn registered_sort_terminates_when_the_predicate_accepts_equal_elements() -> Tes
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let greater_equal = register_predicate(
         &runtime,
         &mut ctx,
@@ -1076,7 +1076,7 @@ fn registered_set_operations_obey_test_key_and_test_not_options() -> TestResult 
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let greater_equal = register_predicate(
         &runtime,
         &mut ctx,
@@ -1167,7 +1167,7 @@ fn registered_union_passes_list_one_element_before_list_two_element_to_test() ->
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let greater = register_predicate(&runtime, &mut ctx, GREATER_IDENTIFIER, greater_predicate)?;
     let test = keyword(&mut ctx, &runtime, "TEST")?;
     let left = list(&mut ctx, &runtime, &[Word::fixnum(3)])?;
@@ -1183,7 +1183,7 @@ fn registered_set_membership_does_not_test_a_candidate_against_itself() -> TestR
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let greater = register_predicate(&runtime, &mut ctx, GREATER_IDENTIFIER, greater_predicate)?;
     let test = keyword(&mut ctx, &runtime, "TEST")?;
 
@@ -1214,7 +1214,7 @@ fn registered_order_set_options_reject_incomplete_calls() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let values = list(&mut ctx, &runtime, &[Word::fixnum(1)])?;
     let key = keyword(&mut ctx, &runtime, "KEY")?;
 
@@ -1234,7 +1234,7 @@ fn registered_set_operations_propagate_key_and_predicate_errors() -> TestResult 
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let less = register_predicate(&runtime, &mut ctx, LESS_IDENTIFIER, less_predicate)?;
     let key_option = keyword(&mut ctx, &runtime, "KEY")?;
     let test = keyword(&mut ctx, &runtime, "TEST")?;
@@ -1295,7 +1295,7 @@ fn registered_sort_propagates_sequence_key_and_predicate_errors() -> TestResult 
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let less = register_predicate(&runtime, &mut ctx, LESS_IDENTIFIER, less_predicate)?;
     let key_option = keyword(&mut ctx, &runtime, "KEY")?;
     let key = car_function(&mut ctx, &runtime)?;
@@ -1325,7 +1325,7 @@ fn pairlis_keeps_remaining_lists_across_allocation_gc() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let numbers = |first: i64| (first..first + 4).map(Word::fixnum).collect::<Vec<_>>();
     let mut keys = list(&mut ctx, &runtime, &numbers(1))?;
     let keys_root = ncl_object::push_root(&mut ctx, &mut keys);

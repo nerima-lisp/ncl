@@ -9,7 +9,7 @@ fn setup() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
     (runtime, ctx)
 }
 
@@ -43,10 +43,10 @@ fn registration_replaces_type_class_placeholders_with_class_objects() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_types::register(&runtime).unwrap();
+    ncl_types::register(&runtime, &mut ctx).unwrap();
     assert_eq!(runtime.class(&mut ctx, "INTEGER"), Some(Word::fixnum(1)));
 
-    ncl_clos::register(&runtime).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
     let integer = runtime.class(&mut ctx, "INTEGER").unwrap();
     assert_eq!(ncl_object::simple_vector_length(&ctx, integer), Ok(8));
     let class_of = function(&runtime, &mut ctx, "CLASS-OF");
@@ -149,9 +149,9 @@ fn standard_classes_have_registered_metaobjects_and_supported_precedence() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_types::register(&runtime).unwrap();
-    ncl_conditions::register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_types::register(&runtime, &mut ctx).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
 
     let class_of = function(&runtime, &mut ctx, "CLASS-OF");
     let built_in_class = runtime.class(&mut ctx, "BUILT-IN-CLASS").unwrap();
@@ -245,9 +245,9 @@ fn standard_class_precedence_lists_follow_c3() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_types::register(&runtime).unwrap();
-    ncl_conditions::register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_types::register(&runtime, &mut ctx).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
 
     let precedence = FunctionObject::try_from(
         runtime
@@ -341,9 +341,9 @@ fn figure_4_8_classes_installed_by_core_layers_have_metaobjects() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_types::register(&runtime).unwrap();
-    ncl_conditions::register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_types::register(&runtime, &mut ctx).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
 
     let classes = [
         "ARITHMETIC-ERROR",
@@ -447,10 +447,10 @@ fn class_of_and_typep_recognize_file_streams() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_types::register(&runtime).unwrap();
-    ncl_types::builtins::register(&runtime).unwrap();
-    ncl_conditions::register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_types::register(&runtime, &mut ctx).unwrap();
+    ncl_types::builtins::register(&runtime, &mut ctx).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
     ncl_lib_streams::register(&runtime).unwrap();
 
     let open = function(&runtime, &mut ctx, "OPEN");
@@ -509,9 +509,9 @@ fn typep_class_objects_compound_specs_and_nil_empty_type_agree() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_types::register(&runtime).unwrap();
-    ncl_conditions::register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_types::register(&runtime, &mut ctx).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
 
     let typep = function(&runtime, &mut ctx, "TYPEP");
     let integer = runtime.class(&mut ctx, "INTEGER").unwrap();
@@ -573,10 +573,10 @@ fn subtypep_uses_registered_class_descriptors_and_keeps_nil_empty() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_types::register(&runtime).unwrap();
-    ncl_types::builtins::register(&runtime).unwrap();
-    ncl_conditions::register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_types::register(&runtime, &mut ctx).unwrap();
+    ncl_types::builtins::register(&runtime, &mut ctx).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
 
     let subtypep = function(&runtime, &mut ctx, "SUBTYPEP");
     let integer = runtime.class(&mut ctx, "INTEGER").unwrap();

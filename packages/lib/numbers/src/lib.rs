@@ -242,12 +242,11 @@ const LISTENER_VARIABLES: [&str; 10] = ["*", "**", "***", "+", "++", "+++", "-",
     clippy::too_many_lines,
     reason = "the registration function defines the complete numeric builtin table"
 )]
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     install_set(
         runtime,
-        &mut ctx,
+        ctx,
         &[
             ("NUMBERP", 1, true, arithmetic::typed_numberp),
             ("INTEGERP", 1, true, arithmetic::typed_integerp),
@@ -304,10 +303,10 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             ("IMAGPART", 1, true, complex::typed_imagpart),
         ],
     )?;
-    install_rational_float(runtime, &mut ctx)?;
+    install_rational_float(runtime, ctx)?;
     install_optional_set(
         runtime,
-        &mut ctx,
+        ctx,
         &[
             ("LOG", transcendental::typed_log),
             ("ATAN", transcendental::typed_atan),
@@ -316,7 +315,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     )?;
     install_optional_set(
         runtime,
-        &mut ctx,
+        ctx,
         &[
             ("FLOOR", rounding::typed_floor),
             ("CEILING", rounding::typed_ceiling),
@@ -330,7 +329,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     )?;
     install_set(
         runtime,
-        &mut ctx,
+        ctx,
         &[
             ("LOGAND", 0, false, bitops::typed_logand),
             ("LOGIOR", 0, false, bitops::typed_logior),
@@ -359,12 +358,12 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             ("BOOLE", 3, true, bitops::typed_boole),
         ],
     )?;
-    constants::register(&mut ctx, runtime)?;
-    random::register(&mut ctx, runtime)?;
+    constants::register(ctx, runtime)?;
+    random::register(ctx, runtime)?;
     let mut package = runtime
-        .find_package(&ctx, "COMMON-LISP")
+        .find_package(ctx, "COMMON-LISP")
         .ok_or(ObjectError::PackageConflict)?;
-    with_root(&mut ctx, &mut package, |ctx, package| {
+    with_root(ctx, &mut package, |ctx, package| {
         for name in LISTENER_VARIABLES {
             let (symbol, _) = Package::from_word(*package).intern(ctx, runtime, name)?;
             set_symbol_special(ctx, symbol, true)?;

@@ -29,8 +29,8 @@ fn coerce_rounds_a_ratio_with_huge_parts_to_a_double() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_types::register(&runtime).unwrap();
-    ncl_types::builtins::register(&runtime).unwrap();
+    ncl_types::register(&runtime, &mut ctx).unwrap();
+    ncl_types::builtins::register(&runtime, &mut ctx).unwrap();
     let ratio = huge_three_halves(&mut ctx, &runtime);
     let package = runtime.ensure_package(&mut ctx, "COMMON-LISP").unwrap();
     let (double_float, _) = Package::from_word(package)

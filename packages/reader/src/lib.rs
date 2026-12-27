@@ -137,24 +137,23 @@ fn set_common_lisp_variable_value(
 ///
 /// # Errors
 /// Returns an object-layer failure when a package or symbol cannot be created.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     for &(package, name, kind) in OWNED_SYMBOLS {
         let package_word = runtime
-            .find_package(&ctx, package)
+            .find_package(ctx, package)
             .ok_or(ObjectError::Layout)?;
-        let (symbol, _) = Package::from_word(package_word).intern(&mut ctx, runtime, name)?;
+        let (symbol, _) = Package::from_word(package_word).intern(ctx, runtime, name)?;
         match kind {
-            SymbolKind::Variable => ncl_object::set_symbol_special(&mut ctx, symbol, true)?,
+            SymbolKind::Variable => ncl_object::set_symbol_special(ctx, symbol, true)?,
             SymbolKind::Function | SymbolKind::Class => {}
         }
     }
-    let mut standard_readtable = readtable::standard_readtable_object(&mut ctx, runtime)?
+    let mut standard_readtable = readtable::standard_readtable_object(ctx, runtime)?
         .object()
         .as_word();
     with_root(
-        &mut ctx,
+        ctx,
         &mut standard_readtable,
         |ctx, standard_readtable| {
             let mut common_lisp = runtime
@@ -170,15 +169,15 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         },
     )?;
     set_common_lisp_variable_value(
-        &mut ctx,
+        ctx,
         runtime,
         "*READ-BASE*",
         ncl_object::Word::fixnum(10),
     )?;
     let mut common_lisp = runtime
-        .find_package(&ctx, "COMMON-LISP")
+        .find_package(ctx, "COMMON-LISP")
         .ok_or(ObjectError::Layout)?;
-    with_root(&mut ctx, &mut common_lisp, |ctx, common_lisp| {
+    with_root(ctx, &mut common_lisp, |ctx, common_lisp| {
         let (mut default_float_format, _) =
             Package::from_word(common_lisp.get()).intern(ctx, runtime, "SINGLE-FLOAT")?;
         with_root(
@@ -198,12 +197,12 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             set_common_lisp_variable_value(ctx, runtime, "*READ-EVAL*", truth.get())
         })
     })?;
-    set_common_lisp_variable_value(&mut ctx, runtime, "*READ-SUPPRESS*", ncl_object::Word::NIL)?;
-    copy_readtable_builtin::register(&mut ctx, runtime)?;
-    read_from_string_builtin::register(&mut ctx, runtime)
-        .and_then(|()| readtable_case_builtin::register(&mut ctx, runtime))
-        .and_then(|()| read_builtin::register(&mut ctx, runtime))
-        .and_then(|()| macro_builtin::register(&mut ctx, runtime))
-        .and_then(|()| standard_macro_builtin::register(&mut ctx, runtime))
-        .and_then(|()| parse_integer_builtin::register(&mut ctx, runtime))
+    set_common_lisp_variable_value(ctx, runtime, "*READ-SUPPRESS*", ncl_object::Word::NIL)?;
+    copy_readtable_builtin::register(ctx, runtime)?;
+    read_from_string_builtin::register(ctx, runtime)
+        .and_then(|()| readtable_case_builtin::register(ctx, runtime))
+        .and_then(|()| read_builtin::register(ctx, runtime))
+        .and_then(|()| macro_builtin::register(ctx, runtime))
+        .and_then(|()| standard_macro_builtin::register(ctx, runtime))
+        .and_then(|()| parse_integer_builtin::register(ctx, runtime))
 }

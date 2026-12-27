@@ -228,7 +228,7 @@ mod tests {
     }
 
     fn function(runtime: &Runtime, ctx: &mut ThreadContext, name: &str) -> Word {
-        crate::register(runtime).must("builtins");
+        crate::register(runtime, ctx).must("builtins");
         runtime.function(ctx, "COMMON-LISP", name).must(name)
     }
 

@@ -5,7 +5,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     make_current_package(&mut ctx, &runtime, "NCL")?;
     Ok((runtime, ctx))
 }

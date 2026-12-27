@@ -143,7 +143,7 @@ impl Fixture {
         let runtime = Runtime::new()?;
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
-        ncl_lib_sequences::register(&runtime)?;
+        ncl_lib_sequences::register(&runtime, &mut ctx)?;
         Ok(Self { runtime, ctx })
     }
 

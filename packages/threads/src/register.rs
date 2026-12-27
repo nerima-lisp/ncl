@@ -38,14 +38,13 @@ const CLASSES: &[(&str, &str)] = &[
 /// # Errors
 /// Returns an object-layer error when allocation, interning, or registration
 /// fails.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     for row in rows() {
-        register_row(runtime, &mut ctx, row)?;
+        register_row(runtime, ctx, row)?;
     }
-    mutex::install(runtime, &mut ctx)?;
-    install_classes(runtime, &mut ctx)
+    mutex::install(runtime, ctx)?;
+    install_classes(runtime, ctx)
 }
 
 fn register_row(

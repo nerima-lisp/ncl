@@ -30,7 +30,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     ncl_lib_arrays::register_layouts(&runtime)?;
-    ncl_lib_arrays::register(&runtime)?;
+    ncl_lib_arrays::register(&runtime, &mut ctx)?;
     Ok((runtime, ctx))
 }
 

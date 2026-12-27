@@ -30,8 +30,8 @@ fn unregistered() -> Result<(Runtime, ThreadContext), ObjectError> {
 }
 
 fn registered() -> Result<(Runtime, ThreadContext), ObjectError> {
-    let (runtime, ctx) = unregistered()?;
-    register(&runtime)?;
+    let (runtime, mut ctx) = unregistered()?;
+    register(&runtime, &mut ctx)?;
     Ok((runtime, ctx))
 }
 

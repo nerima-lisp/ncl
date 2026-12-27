@@ -214,7 +214,7 @@ fn invert_case_looks_at_the_whole_token() {
 fn read_from_string_accepts_non_simple_strings() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = context(&runtime);
-    ncl_reader::register(&runtime).unwrap();
+    ncl_reader::register(&runtime, &mut ctx).unwrap();
     let user = runtime.find_package(&ctx, "COMMON-LISP-USER").unwrap();
     let common_lisp = runtime.find_package(&ctx, "COMMON-LISP").unwrap();
     let (package_variable, _) = Package::from_word(common_lisp)

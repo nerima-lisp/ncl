@@ -105,29 +105,28 @@ fn identity_adapter(args: &BuiltinArgs<'_>) -> Vec<Word> {
     clippy::too_many_lines,
     reason = "the function declares the complete string builtin registration table"
 )]
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
 
     // Preserve real CLOS descriptors registered earlier, while retaining a
     // placeholder when this crate is registered without CLOS.
     for name in ["CHARACTER", "STRING"] {
-        let existing = runtime.class(&mut ctx, name);
+        let existing = runtime.class(ctx, name);
         if !matches!(
             existing,
             Some(class) if class != Word::UNBOUND // check-added-lines: allow(unbound) registry placeholder
                 && class != Word::fixnum(1)
         ) {
-            runtime.define_class(&mut ctx, name, Word::fixnum(1))?;
+            runtime.define_class(ctx, name, Word::fixnum(1))?;
         }
     }
     let common_lisp = runtime
-        .find_package(&ctx, "COMMON-LISP")
+        .find_package(ctx, "COMMON-LISP")
         .ok_or(ObjectError::PackageConflict)?;
     let (char_code_limit, _) =
-        Package::from_word(common_lisp).intern(&mut ctx, runtime, "CHAR-CODE-LIMIT")?;
-    set_symbol_value(&mut ctx, char_code_limit, Word::fixnum(0x11_0000))?;
-    set_symbol_constant(&mut ctx, char_code_limit, true)?;
+        Package::from_word(common_lisp).intern(ctx, runtime, "CHAR-CODE-LIMIT")?;
+    set_symbol_value(ctx, char_code_limit, Word::fixnum(0x11_0000))?;
+    set_symbol_constant(ctx, char_code_limit, true)?;
     macro_rules! register {
         ($name:literal, $params:expr, $function:ident) => {
             let descriptor = descriptor($params);
@@ -139,7 +138,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
                 })
             };
             runtime.register_builtin(
-                &mut ctx,
+                ctx,
                 BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new($name)),
                 implementation,
             )?;
@@ -154,7 +153,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     register!("CHAR", LambdaList::fixed(&[STRING, INDEX]), char_builtin);
     register!("SCHAR", LambdaList::fixed(&[STRING, INDEX]), schar_builtin);
     runtime.register_builtin(
-        &mut ctx,
+        ctx,
         BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new("CHAR-SET")),
         BuiltinImplementation::direct(
             descriptor(LambdaList::fixed(&[STRING, INDEX, CHARACTER])),
@@ -414,7 +413,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ($name:literal, $function:ident) => {
             let descriptor = descriptor(LambdaList::fixed(&[STRING]));
             runtime.register_builtin(
-                &mut ctx,
+                ctx,
                 BuiltinIdentifier::new(BuiltinPackage::NclUnicode, BuiltinName::new($name)),
                 BuiltinImplementation::direct(descriptor, $function),
             )?;
@@ -431,7 +430,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     register_unicode!("UTF8-TO-STRING", utf8_to_string_builtin);
     register_unicode!("GRAPHEME-BOUNDARIES", grapheme_boundaries_builtin);
     runtime.register_builtin(
-        &mut ctx,
+        ctx,
         BuiltinIdentifier::new(
             BuiltinPackage::NclUnicode,
             BuiltinName::new("GENERAL-CATEGORY"),

@@ -15,7 +15,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ncl_object::ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_conditions::register(&runtime)?;
+    ncl_conditions::register(&runtime, &mut ctx)?;
     Ok((runtime, ctx))
 }
 

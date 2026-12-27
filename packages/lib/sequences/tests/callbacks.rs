@@ -118,7 +118,7 @@ fn set_operations_cover_overlapping_and_missing_members() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let (functions, _, _) = callback_setup(&runtime, &mut ctx);
     let one = Word::fixnum(1);
     let two = Word::fixnum(2);
@@ -168,7 +168,7 @@ fn set_operations_reject_non_sequences_in_either_argument() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
     for name in ["INTERSECTION", "SUBSETP"] {
         let mut word = runtime
             .function(&mut ctx, "COMMON-LISP", name)
@@ -192,7 +192,7 @@ fn reduce_empty_sequence_calls_function_without_arguments() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let (functions, _, _) = callback_setup(&runtime, &mut ctx);
     let mut list = runtime
         .function(&mut ctx, "COMMON-LISP", "LIST")
@@ -213,7 +213,7 @@ fn sequence_mapping_callbacks_survive_gc_stress() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let (functions, test_keyword, key_keyword) = callback_setup(&runtime, &mut ctx);
     let values = [Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)];
     let mut one = call(&runtime, &mut ctx, &functions, "LIST", &[values[0]]);
@@ -290,7 +290,7 @@ fn sequence_search_callbacks_survive_gc_stress() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let (functions, test_keyword, key_keyword) = callback_setup(&runtime, &mut ctx);
     let values = [Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)];
     let mut one = call(&runtime, &mut ctx, &functions, "LIST", &[values[0]]);
@@ -361,7 +361,7 @@ fn sequence_set_callbacks_survive_gc_stress() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let (functions, test_keyword, key_keyword) = callback_setup(&runtime, &mut ctx);
     let values = [Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)];
     let mut one = call(&runtime, &mut ctx, &functions, "LIST", &[values[0]]);

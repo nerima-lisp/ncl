@@ -324,9 +324,8 @@ const fn local_nicknames_descriptor() -> Builtin {
 ///
 /// # Errors
 /// Returns an object-layer error if builtin registration fails.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     let descriptor = descriptor();
     for (name, function) in [
         (
@@ -337,7 +336,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ("UNLOCK-PACKAGE", unlock_package as ncl_object::RustBuiltin),
     ] {
         runtime.register_builtin(
-            &mut ctx,
+            ctx,
             BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new(name)),
             BuiltinImplementation::direct(descriptor, function),
         )?;
@@ -360,13 +359,13 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ),
     ] {
         runtime.register_builtin(
-            &mut ctx,
+            ctx,
             BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new(name)),
             BuiltinImplementation::direct(descriptor, function),
         )?;
     }
-    introspection::register(runtime)?;
-    symbols::register(runtime)?;
+    introspection::register(runtime, ctx)?;
+    symbols::register(runtime, ctx)?;
     Ok(())
 }
 

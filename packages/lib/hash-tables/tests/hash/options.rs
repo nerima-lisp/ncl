@@ -93,7 +93,7 @@ fn make_hash_table_accepts_size_and_rehash_options() -> Result<(), ObjectError> 
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_hash_tables::register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
 
     let size_key = keyword(&runtime, &mut ctx, "SIZE")?;
     let rehash_size_key = keyword(&runtime, &mut ctx, "REHASH-SIZE")?;
@@ -180,7 +180,7 @@ fn make_hash_table_accepts_function_test_designator() -> Result<(), ObjectError>
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_hash_tables::register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
 
     let test_key = keyword(&runtime, &mut ctx, "TEST")?;
     let common_lisp = runtime
@@ -216,7 +216,7 @@ fn make_hash_table_rejects_invalid_size_and_rehash_options() -> Result<(), Objec
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_hash_tables::register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
     let size_key = keyword(&runtime, &mut ctx, "SIZE")?;
     let rehash_size_key = keyword(&runtime, &mut ctx, "REHASH-SIZE")?;
     let threshold_key = keyword(&runtime, &mut ctx, "REHASH-THRESHOLD")?;
@@ -248,7 +248,7 @@ fn hash_table_options_survive_gc_stress_and_strict_forwarding() -> Result<(), Ob
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_hash_tables::register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
 
     let mut size_key = keyword(&runtime, &mut ctx, "SIZE")?;
     let size_key_token = push_root(&mut ctx, &mut size_key);

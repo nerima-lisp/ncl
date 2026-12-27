@@ -25,8 +25,8 @@ fn without_pathnames() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_clos::register(&runtime)?;
-    ncl_conditions::register(&runtime)?;
+    ncl_clos::register(&runtime, &mut ctx)?;
+    ncl_conditions::register(&runtime, &mut ctx)?;
     Ok((runtime, ctx))
 }
 

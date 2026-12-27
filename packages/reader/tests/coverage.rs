@@ -13,7 +13,7 @@ fn registers_every_owned_symbol() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_reader::register(&runtime).unwrap();
+    ncl_reader::register(&runtime, &mut ctx).unwrap();
     let table = include_str!("../ownership.tsv");
     let rows = ncl_ownership::rows_for_crate_from_str(table, "ncl-reader", 1).unwrap();
     let implemented_table = table
@@ -61,7 +61,7 @@ fn registration_survives_gc_and_does_not_install_unbound_builtins() {
     ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);
 
-    ncl_reader::register(&runtime).unwrap();
+    ncl_reader::register(&runtime, &mut ctx).unwrap();
 
     for name in [
         "COPY-READTABLE",

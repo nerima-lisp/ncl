@@ -93,7 +93,7 @@ fn array_contents_with_damaged_metadata_are_reported() -> Result<(), ReadError> 
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_reader::register(&runtime)?;
+    ncl_reader::register(&runtime, &mut ctx)?;
     ncl_lib_streams::register_with_context(&runtime, &mut ctx)?;
     let options = ReadOptions::standard(&mut ctx, &runtime)?;
     let root = HeapRootedWord::new(&ctx, options.readtable().object().as_word())?;

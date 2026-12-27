@@ -5,7 +5,7 @@ fn setup() -> (Runtime, ThreadContext, Word) {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    crate::register(&runtime).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    crate::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let predicate = runtime
         .function(&mut ctx, "COMMON-LISP", "CONSP")
         .unwrap_or_else(|| panic!("missing CONSP"));

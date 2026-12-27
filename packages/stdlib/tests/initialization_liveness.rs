@@ -17,7 +17,9 @@ fn registration_with_constrained_heap_finishes() -> Result<(), Box<dyn std::erro
             .register(&runtime)
             .and_then(|()| ncl_stdlib::register_all(&mut ctx, &runtime));
         return match result {
-            Ok(()) | Err(ObjectError::Storage(_)) => Ok(()),
+            Ok(()) | Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
+                Ok(())
+            }
             Err(error) => Err(format!("unexpected registration result: {error:?}").into()),
         };
     }

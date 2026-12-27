@@ -121,7 +121,7 @@ fn string_builtins_cover_comparison_case_trim_and_construction() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    crate::register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    crate::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
 
     let hello = ncl_object::make_string(&mut ctx, &runtime, &['H', 'i'])
         .unwrap_or_else(|error| panic!("string: {error:?}"));
@@ -167,7 +167,7 @@ fn character_and_mutating_string_builtins_cover_boundaries() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    crate::register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    crate::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
 
     let source = ncl_object::make_string(&mut ctx, &runtime, &['a', 'b'])
         .unwrap_or_else(|error| panic!("string: {error:?}"));
@@ -368,7 +368,7 @@ fn string_allocations_survive_gc_stress_and_strict_forwarding() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    crate::register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    crate::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
     ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);
     let made = call(&runtime, &mut ctx, "MAKE-STRING", &[Word::fixnum(4)]);
@@ -399,7 +399,7 @@ fn case_conversion_builtins_survive_gc_stress_with_ranges() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    crate::register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    crate::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
     let mut scope = ncl_object::Scope::new(&mut ctx);
     let start = keyword(scope.context_mut(), &runtime, "START");
     let start = scope.root::<Word>(ncl_object::Local::from_word(start));

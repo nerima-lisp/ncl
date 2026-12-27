@@ -7,7 +7,7 @@ fn character_names_and_string_designators_cover_remaining_cases() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    crate::register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    crate::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
 
     for (character, name) in [
         ('\0', "Nul"),
@@ -89,7 +89,7 @@ fn character_name_functions_reject_other_objects_and_unknown_names() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    crate::register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    crate::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
 
     for name in ["", "a", "Nosuch", "EXCLAMATION MARK", "é"] {
         let name_word =

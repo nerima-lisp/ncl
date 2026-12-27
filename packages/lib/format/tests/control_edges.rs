@@ -311,7 +311,7 @@ fn case_conversion_propagates_body_errors() {
 #[test] // CLHS 22.3.7.6
 fn recursive_function_control_requires_its_argument_list() {
     let (runtime, mut ctx) = context();
-    ncl_lib_format::register(&runtime).expect("FORMAT");
+    ncl_lib_format::register(&runtime, &mut ctx).expect("FORMAT");
     let formatter = runtime
         .function(&mut ctx, "COMMON-LISP", "FORMAT")
         .expect("FORMAT function");
@@ -360,7 +360,7 @@ fn recursive_string_control_executes_nested_and_escape_paths() {
 #[test] // CLHS 22.3.7.6
 fn recursive_function_control_maps_a_missing_stream_constructor() {
     let (runtime, mut ctx) = context();
-    ncl_lib_format::register(&runtime).expect("FORMAT");
+    ncl_lib_format::register(&runtime, &mut ctx).expect("FORMAT");
     let formatter = runtime
         .function(&mut ctx, "COMMON-LISP", "FORMAT")
         .expect("FORMAT function");
@@ -416,7 +416,7 @@ fn recursive_function_control_maps_an_undefined_function_designator() {
 fn recursive_function_output_errors_keep_the_recursive_directive_location() {
     let (runtime, mut ctx) = context();
     ncl_lib_streams::register(&runtime).expect("streams");
-    ncl_lib_format::register(&runtime).expect("FORMAT");
+    ncl_lib_format::register(&runtime, &mut ctx).expect("FORMAT");
     let formatter = runtime
         .function(&mut ctx, "COMMON-LISP", "FORMAT")
         .expect("FORMAT function");

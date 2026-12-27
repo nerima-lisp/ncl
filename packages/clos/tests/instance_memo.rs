@@ -39,7 +39,7 @@ fn a_value_is_remembered_unless_a_method_names_one_object_or_is_malformed()
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_clos::register(&runtime)?;
+    ncl_clos::register(&runtime, &mut ctx)?;
     let nil = Word::NIL;
     let class = ncl_clos::make_class(&mut ctx, &runtime, nil, nil, nil, nil)?;
     let mut scope = Scope::new(&mut ctx);

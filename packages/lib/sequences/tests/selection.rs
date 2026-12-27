@@ -27,7 +27,7 @@ fn remove_duplicates_preserves_vector_and_string_results() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let vector = ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 2, 1].map(Word::fixnum))?;
     ncl_object::with_roots(&mut ctx, &[vector], |ctx, roots| {
         let result = call(&runtime, ctx, "REMOVE-DUPLICATES", &[roots[0].get()])?;
@@ -58,7 +58,7 @@ fn remove_and_substitute_preserve_vector_and_string_types() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let vector = ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 2, 1].map(Word::fixnum))?;
     ncl_object::with_roots(&mut ctx, &[vector], |ctx, roots| {
         let result = call(&runtime, ctx, "REMOVE", &[Word::fixnum(1), roots[0].get()])?;
@@ -120,7 +120,7 @@ fn fill_and_replace_update_lists_and_strings() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let values = [1, 2, 3].map(Word::fixnum);
     let target = list(&mut ctx, &runtime, &values)?;
     ncl_object::with_roots(&mut ctx, &[target], |ctx, roots| {
@@ -193,7 +193,7 @@ fn fill_vector_respects_start_and_end_and_rejects_bad_bounds() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let vector =
         ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 2, 3, 4].map(Word::fixnum))?;
     ncl_object::with_roots(&mut ctx, &[vector], |ctx, roots| {
@@ -285,7 +285,7 @@ fn selection_operations_propagate_predicate_errors() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let predicate = runtime.register_builtin(
         &mut ctx,
         SELECTION_TEST_IDENTIFIER,
@@ -365,7 +365,7 @@ fn replace_and_fill_reject_malformed_sources_and_ranges() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let dotted = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::fixnum(2))?;
     ncl_object::with_roots(&mut ctx, &[dotted], |ctx, lists| {
         let vector = ncl_object::make_simple_vector(ctx, &runtime, &[3, 4].map(Word::fixnum))?;
@@ -433,7 +433,7 @@ fn selection_rejects_non_sequences_and_dotted_lists() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let dotted = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::fixnum(2))?;
     ncl_object::with_roots(&mut ctx, &[dotted], |ctx, roots| {
         for use_list in [true, false] {
@@ -550,7 +550,7 @@ fn registered_remove_obeys_nil_and_negative_count() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
 
     let count = keyword(&mut ctx, &runtime, "COUNT")?;
     let values = [2, 1, 2].map(Word::fixnum);
@@ -579,7 +579,7 @@ fn registered_position_obeys_nil_end_and_explicit_from_end_range() -> TestResult
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
 
     let end = keyword(&mut ctx, &runtime, "END")?;
     let sequence = list(&mut ctx, &runtime, &[1, 2, 3].map(Word::fixnum))?;
@@ -622,7 +622,7 @@ fn registered_remove_passes_object_before_sequence_element() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let predicate = runtime.register_builtin(
         &mut ctx,
         SELECTION_TEST_IDENTIFIER,
@@ -662,7 +662,7 @@ fn registered_position_uses_test_not_predicate() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let predicate = runtime.register_builtin(
         &mut ctx,
         SELECTION_TEST_IDENTIFIER,
@@ -694,7 +694,7 @@ fn registered_zero_count_preserves_substitution_and_validates_bounds() -> TestRe
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
 
     let count = keyword(&mut ctx, &runtime, "COUNT")?;
     let values = [1, 2, 2].map(Word::fixnum);
@@ -737,7 +737,7 @@ fn registered_from_end_count_removes_the_last_match() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
 
     let from_end = keyword(&mut ctx, &runtime, "FROM-END")?;
     let count = keyword(&mut ctx, &runtime, "COUNT")?;
@@ -765,7 +765,7 @@ fn registered_selection_handles_empty_vectors_and_list_vector_string_inputs() ->
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
 
     let values = [1, 2, 3].map(Word::fixnum);
     let sequence = list(&mut ctx, &runtime, &values)?;
@@ -820,7 +820,7 @@ fn registered_key_maps_list_elements_before_matching() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let predicate = runtime.register_builtin(
         &mut ctx,
         SELECTION_TEST_IDENTIFIER,
@@ -875,7 +875,7 @@ fn registered_remove_duplicates_respects_direction_and_range() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
 
     let start = keyword(&mut ctx, &runtime, "START")?;
     let end = keyword(&mut ctx, &runtime, "END")?;
@@ -975,7 +975,7 @@ mod search_mismatch_public_api {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
-        ncl_lib_sequences::register(&runtime)
+        ncl_lib_sequences::register(&runtime, &mut ctx)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
         (runtime, ctx)
     }
@@ -987,7 +987,7 @@ mod search_mismatch_public_api {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
-        ncl_lib_sequences::register(&runtime)
+        ncl_lib_sequences::register(&runtime, &mut ctx)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
 
         let pattern = list(&mut ctx, &runtime, &[2, 3].map(Word::fixnum));
@@ -1028,7 +1028,7 @@ mod search_mismatch_public_api {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
-        ncl_lib_sequences::register(&runtime)
+        ncl_lib_sequences::register(&runtime, &mut ctx)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
         let predicate = runtime
             .register_builtin(
@@ -1065,7 +1065,7 @@ mod search_mismatch_public_api {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
-        ncl_lib_sequences::register(&runtime)
+        ncl_lib_sequences::register(&runtime, &mut ctx)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
         let key = runtime
             .register_builtin(
@@ -1135,7 +1135,7 @@ mod search_mismatch_public_api {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
-        ncl_lib_sequences::register(&runtime)
+        ncl_lib_sequences::register(&runtime, &mut ctx)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
 
         let left = list(&mut ctx, &runtime, &[1, 2, 3, 4].map(Word::fixnum));
@@ -1192,7 +1192,7 @@ mod search_mismatch_public_api {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
-        ncl_lib_sequences::register(&runtime)
+        ncl_lib_sequences::register(&runtime, &mut ctx)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
         let predicate = runtime
             .register_builtin(
@@ -1240,7 +1240,7 @@ mod search_mismatch_public_api {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
-        ncl_lib_sequences::register(&runtime)
+        ncl_lib_sequences::register(&runtime, &mut ctx)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
 
         let left_values = [1, 2].map(|value| {
@@ -1608,7 +1608,7 @@ mod search_mismatch_public_api {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
-        ncl_lib_sequences::register(&runtime)
+        ncl_lib_sequences::register(&runtime, &mut ctx)
             .unwrap_or_else(|error| panic!("test operation failed: {error:?}"));
 
         let values = list(&mut ctx, &runtime, &[1, 2].map(Word::fixnum));

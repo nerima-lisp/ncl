@@ -13,7 +13,7 @@ fn accumulate(kind: r#loop::AccumulatorKind, form: Word) -> r#loop::LoopClause {
 fn loop_clause_expansion_survives_gc_stress_and_strict_forwarding() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     ctx.register(&runtime)?;
     ctx.set_strict_forwarding(true);
 
@@ -123,7 +123,7 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
 
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     ctx.register(&runtime)?;
     ctx.set_strict_forwarding(true);
 
@@ -411,7 +411,7 @@ fn loop_conditional_clause_expansion_survives_gc_stress_and_strict_forwarding()
 -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     ctx.register(&runtime)?;
     ctx.set_strict_forwarding(true);
 

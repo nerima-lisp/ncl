@@ -33,11 +33,10 @@ fn bool_word(value: bool) -> Word {
 /// # Errors
 ///
 /// Propagates package, intern, and registration failures.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     runtime.register_builtin(
-        &mut ctx,
+        ctx,
         BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("KEYWORDP")),
         BuiltinImplementation::direct(
             Builtin {
@@ -48,7 +47,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ),
     )?;
     runtime.register_builtin(
-        &mut ctx,
+        ctx,
         BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("TYPE-OF")),
         BuiltinImplementation::direct(
             Builtin {
@@ -59,7 +58,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ),
     )?;
     runtime.register_builtin(
-        &mut ctx,
+        ctx,
         BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("COERCE")),
         BuiltinImplementation::direct(
             Builtin {
@@ -70,7 +69,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ),
     )?;
     runtime.register_builtin(
-        &mut ctx,
+        ctx,
         BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("SUBTYPEP")),
         BuiltinImplementation::adapted(
             Builtin {
@@ -81,7 +80,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             |args| Ok(args.as_slice().to_vec()),
         ),
     )?;
-    upgraded_complex_part_type::register(runtime, &mut ctx)
+    upgraded_complex_part_type::register(runtime, ctx)
 }
 
 fn intern_common_lisp(

@@ -13,7 +13,7 @@ fn slot_functions_reject_missing_arguments() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let class = make_class(
         &mut ctx,
         &runtime,
@@ -52,7 +52,7 @@ fn an_initfunction_needs_a_slot_of_the_class() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let name = Word::fixnum(1);
     let descriptor =
         ncl_object::make_simple_vector(&mut ctx, &runtime, &[name, Word::NIL, Word::NIL])?;

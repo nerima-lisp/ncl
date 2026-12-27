@@ -5,7 +5,7 @@ fn defgeneric_expansion_recovers_after_capacity_exhaustion() -> Result<(), Objec
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let defgeneric = scope.intern(&runtime, COMMON_LISP, "DEFGENERIC")?;
     let name = scope.intern(&runtime, "NCL", "CAPACITY-GENERIC-EXPANSION")?;
@@ -37,7 +37,7 @@ fn setf_method_expansions_recover_after_capacity_exhaustion() -> Result<(), Obje
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let defgeneric = scope.intern(&runtime, COMMON_LISP, "DEFGENERIC")?;
     let defmethod = scope.intern(&runtime, COMMON_LISP, "DEFMETHOD")?;

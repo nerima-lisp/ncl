@@ -3,9 +3,9 @@ use super::*;
 #[test]
 fn registration_marks_owned_macros_and_installs_function_cells() {
     let runtime = Runtime::new().expect("runtime");
-    register(&runtime).expect("macro registration");
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).expect("context registration");
+    register(&runtime, &mut ctx).expect("macro registration");
     let package = runtime.find_package(&ctx, CL).expect("COMMON-LISP");
     let symbol = Package::from_word(package)
         .intern(&mut ctx, &runtime, "WHEN")

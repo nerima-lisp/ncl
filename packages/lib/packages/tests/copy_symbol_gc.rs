@@ -10,7 +10,7 @@ fn copy_symbol_copies_the_properties_of_a_young_symbol() -> Result<(), ObjectErr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_packages::register(&runtime)?;
+    ncl_lib_packages::register(&runtime, &mut ctx)?;
     let package = runtime.ensure_package(&mut ctx, "GC-COPY-PACKAGE")?;
     let (source, _) = Package::from_word(package).intern(&mut ctx, &runtime, "SOURCE")?;
     let source = HeapRootedWord::new(&ctx, source)?;

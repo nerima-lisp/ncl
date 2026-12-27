@@ -9,7 +9,7 @@ fn gethash_set_returns_the_current_value_while_the_table_grows() -> Result<(), O
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_hash_tables::register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
     let make = runtime
         .function(&mut ctx, "COMMON-LISP", "MAKE-HASH-TABLE")
         .ok_or(ObjectError::UndefinedFunction)?;

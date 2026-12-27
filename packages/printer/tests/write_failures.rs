@@ -131,7 +131,7 @@ fn define(
 /// A runtime whose stream writes fail once `REMAINING` is used up.
 fn runtime_with_limited_writes() -> (Runtime, ThreadContext) {
     let (runtime, mut ctx) = context();
-    ncl_conditions::register(&runtime).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
     ncl_lib_streams::register(&runtime).unwrap();
     ncl_printer::register(&mut ctx, &runtime).unwrap();
     let writers = ["WRITE-STRING", "WRITE-CHAR"].map(|name| {
@@ -184,7 +184,7 @@ fn characters(ctx: &ThreadContext, string: Word) -> String {
 #[test]
 fn a_sink_failure_at_every_position_stops_the_printer() {
     let (runtime, mut ctx) = context();
-    ncl_conditions::register(&runtime).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
     ncl_lib_streams::register(&runtime).unwrap();
     let one = HeapRootedWord::new(&ctx, Word::fixnum(1)).unwrap();
     let text = make_string(&mut ctx, &runtime, &['a', '"']).unwrap();
@@ -380,7 +380,7 @@ fn is_stream(ctx: &ThreadContext, word: Word) -> bool {
 #[test]
 fn a_restart_without_its_slots_cannot_be_reported() {
     let (runtime, mut ctx) = context();
-    ncl_conditions::register(&runtime).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
     let class = runtime.class(&mut ctx, "RESTART").unwrap();
     let restart = make_instance(&mut ctx, &runtime, class, &[]).unwrap();
     let restart = HeapRootedWord::new(&ctx, restart.as_word()).unwrap();

@@ -55,7 +55,7 @@ fn unregistered() -> Result<(Runtime, ThreadContext), ObjectError> {
 /// A runtime with one active restart named `R`, whose functions are builtins.
 fn with_restart() -> Result<(Runtime, ThreadContext), ConditionError> {
     let (runtime, mut ctx) = unregistered()?;
-    ncl_conditions::register(&runtime)?;
+    ncl_conditions::register(&runtime, &mut ctx)?;
     let function = builtin(&runtime, &mut ctx, CL, "CONTINUE")?.as_word();
     let name = make_string(&mut ctx, &runtime, &['R'])?;
     push_restart(
@@ -271,7 +271,7 @@ fn registration_reports_each_failed_allocation() -> Result<(), ObjectError> {
     for count in 0..ALLOCATION_LIMIT {
         let (runtime, mut ctx) = unregistered()?;
         fail_allocation_after(&mut ctx, count)?;
-        let outcome = ncl_conditions::register(&runtime);
+        let outcome = ncl_conditions::register(&runtime, &mut ctx);
         fail_allocation_after(&mut ctx, usize::MAX)?;
         if outcome.is_ok() {
             assert!(count > 0);
@@ -1032,7 +1032,7 @@ fn pushing_handlers_reports_bad_arguments_and_a_broken_chain() -> Result<(), Con
 #[test]
 fn a_first_handler_that_cannot_be_allocated_leaves_no_chain() -> Result<(), ConditionError> {
     let (runtime, mut ctx) = unregistered()?;
-    ncl_conditions::register(&runtime)?;
+    ncl_conditions::register(&runtime, &mut ctx)?;
     let class = condition_class(&mut ctx, &runtime, "ERROR").ok_or(ObjectError::Layout)?;
     fail_allocation_after(&mut ctx, 0)?;
     let pushed = push_handler(&mut ctx, &runtime, class, Word::NIL);

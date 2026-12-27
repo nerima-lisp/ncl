@@ -6,9 +6,9 @@ fn expand_under_stress(
     operands: impl FnOnce(&mut ThreadContext, &Runtime) -> Result<Vec<Word>, ObjectError>,
 ) -> Result<Vec<String>, ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut words = vec![symbol(&mut ctx, &runtime, name)?];
     words.extend(operands(&mut ctx, &runtime)?);
     let input = list(&mut ctx, &runtime, &words)?;

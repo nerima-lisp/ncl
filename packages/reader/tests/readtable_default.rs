@@ -10,11 +10,11 @@ use ncl_object::{ObjectRef, Package, Runtime, ThreadContext, classify_object, sy
 #[test]
 fn registration_binds_the_standard_readtable() {
     let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
-    ncl_reader::register(&runtime).unwrap_or_else(|error| panic!("reader registration: {error}"));
-
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context registration: {error}"));
+    ncl_reader::register(&runtime, &mut ctx)
+        .unwrap_or_else(|error| panic!("reader registration: {error}"));
     let common_lisp = runtime
         .find_package(&ctx, "COMMON-LISP")
         .unwrap_or_else(|| panic!("COMMON-LISP package is missing"));

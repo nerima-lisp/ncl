@@ -26,7 +26,7 @@ fn current_package_local_nickname_builtin_is_used_by_reader() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    register(&runtime).unwrap();
+    register(&runtime, &mut ctx).unwrap();
 
     let mut current = runtime.ensure_package(&mut ctx, "CURRENT-BUILTIN").unwrap();
     let current_token = ncl_object::push_root(&mut ctx, &mut current);

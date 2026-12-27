@@ -86,7 +86,7 @@ fn the_builtins_make_take_and_release_a_mutex() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    crate::register(&runtime).unwrap();
+    crate::register(&runtime, &mut ctx).unwrap();
     let name = make_string(&mut ctx, &runtime, &['m']).unwrap();
     let plain = call(&mut ctx, &runtime, mutex_make, &[name, Word::NIL]).unwrap();
     let cases: [(RustBuiltin, &[Word], Result<Word, ObjectError>); 7] = [

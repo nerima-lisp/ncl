@@ -15,7 +15,7 @@ fn registration_reports_each_failed_allocation() -> Result<(), ObjectError> {
         ncl_lib_arrays::register_layouts(&runtime)?;
         ctx.thread_access()
             .set_fail_allocation_after_for_test(count)?;
-        let result = ncl_lib_arrays::register(&runtime);
+        let result = ncl_lib_arrays::register(&runtime, &mut ctx);
         ctx.thread_access()
             .set_fail_allocation_after_for_test(usize::MAX)?;
         match result {

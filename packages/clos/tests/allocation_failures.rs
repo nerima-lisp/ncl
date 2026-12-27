@@ -16,7 +16,7 @@ fn define_before_the_superclass(count: usize) -> Result<Word, ObjectError> {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_clos::register(&runtime).unwrap();
+    ncl_clos::register(&runtime, &mut ctx).unwrap();
     let package = runtime.find_package(&ctx, "COMMON-LISP").unwrap();
     let package = Package::from_word(package);
     let mut name = package.intern(&mut ctx, &runtime, "NCL-SWEEP-CLASS")?.0;

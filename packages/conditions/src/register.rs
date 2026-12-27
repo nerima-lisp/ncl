@@ -16,20 +16,19 @@ pub use crate::condition_builtins::{string_text, symbol_text};
 /// # Errors
 /// Returns an object-layer error when allocation, interning, or registration
 /// fails.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     for row in symbols() {
-        register_symbol(runtime, &mut ctx, row)?;
+        register_symbol(runtime, ctx, row)?;
     }
-    install_hierarchy(runtime, &mut ctx)?;
-    crate::restart::register_class(runtime, &mut ctx)?;
+    install_hierarchy(runtime, ctx)?;
+    crate::restart::register_class(runtime, ctx)?;
     runtime.register_lisp_error_converter(crate::condition_from_lisp_error);
-    crate::condition_builtins::register(runtime, &mut ctx)?;
-    crate::restart_builtins::register(runtime, &mut ctx)?;
-    crate::debugger_builtins::register(runtime, &mut ctx)?;
-    crate::define_condition::register(runtime, &mut ctx)?;
-    crate::builtin_slot_specs::install(runtime, &mut ctx)?;
+    crate::condition_builtins::register(runtime, ctx)?;
+    crate::restart_builtins::register(runtime, ctx)?;
+    crate::debugger_builtins::register(runtime, ctx)?;
+    crate::define_condition::register(runtime, ctx)?;
+    crate::builtin_slot_specs::install(runtime, ctx)?;
     Ok(())
 }
 

@@ -12,8 +12,8 @@ fn setup() -> (Runtime, ThreadContext) {
     let runtime = test_value(Runtime::new());
     let mut ctx = ThreadContext::new();
     test_value(ctx.register(&runtime));
-    test_value(ncl_conditions::register(&runtime));
-    test_value(ncl_lib_numbers::register(&runtime));
+    test_value(ncl_conditions::register(&runtime, &mut ctx));
+    test_value(ncl_lib_numbers::register(&runtime, &mut ctx));
     (runtime, ctx)
 }
 

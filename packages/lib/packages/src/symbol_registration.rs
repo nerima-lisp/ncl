@@ -54,26 +54,25 @@ const fn descriptor(required: &'static [Parameter], optional: &'static [Paramete
     }
 }
 
-pub(super) fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     let common = Package::from_word(
         runtime
-            .find_package(&ctx, "COMMON-LISP")
+            .find_package(ctx, "COMMON-LISP")
             .ok_or(ObjectError::Layout)?,
     );
-    let (gensym_counter, _) = common.intern(&mut ctx, runtime, "*GENSYM-COUNTER*")?;
-    set_symbol_special(&mut ctx, gensym_counter, true)?;
-    if symbol_value(&ctx, gensym_counter)? == Word::UNBOUND {
-        set_symbol_value(&mut ctx, gensym_counter, Word::fixnum(0))?;
+    let (gensym_counter, _) = common.intern(ctx, runtime, "*GENSYM-COUNTER*")?;
+    set_symbol_special(ctx, gensym_counter, true)?;
+    if symbol_value(ctx, gensym_counter)? == Word::UNBOUND {
+        set_symbol_value(ctx, gensym_counter, Word::fixnum(0))?;
     }
-    let (current_package, _) = common.intern(&mut ctx, runtime, "*PACKAGE*")?;
-    set_symbol_special(&mut ctx, current_package, true)?;
-    if symbol_value(&ctx, current_package)? == Word::UNBOUND {
+    let (current_package, _) = common.intern(ctx, runtime, "*PACKAGE*")?;
+    set_symbol_special(ctx, current_package, true)?;
+    if symbol_value(ctx, current_package)? == Word::UNBOUND {
         let user = runtime
-            .find_package(&ctx, "COMMON-LISP-USER")
+            .find_package(ctx, "COMMON-LISP-USER")
             .ok_or(ObjectError::Layout)?;
-        set_symbol_value(&mut ctx, current_package, user)?;
+        set_symbol_value(ctx, current_package, user)?;
     }
     let one = LambdaList::fixed(&[SYMBOL]);
     let two = LambdaList::fixed(&[SYMBOL, VALUE]);
@@ -114,13 +113,13 @@ pub(super) fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     ];
     for (name, descriptor, function) in entries {
         runtime.register_builtin(
-            &mut ctx,
+            ctx,
             BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
             BuiltinImplementation::direct(*descriptor, *function),
         )?;
     }
     runtime.register_builtin(
-        &mut ctx,
+        ctx,
         BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("MAKE-SYMBOL")),
         BuiltinImplementation::direct(
             direct(LambdaList::fixed(&[make_symbol::PARAMETER]), 1),
@@ -134,15 +133,15 @@ pub(super) fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     // `UNBOUND-VARIABLE` through the same path `SYMBOL-VALUE` uses.
     runtime
         .register_builtin(
-            &mut ctx,
+            ctx,
             BuiltinIdentifier::new(
                 BuiltinPackage::NclExt,
                 BuiltinName::new("BOUND-SYMBOL-VALUE"),
             ),
             BuiltinImplementation::direct(direct(one, 1), symbol_value_builtin),
         )
-        .and_then(|_| register_setf_symbol_plist(&mut ctx, runtime, two))
-        .and_then(|()| super::special_operator_functions::register(&mut ctx, runtime))
+        .and_then(|_| register_setf_symbol_plist(ctx, runtime, two))
+        .and_then(|()| super::special_operator_functions::register(ctx, runtime))
 }
 
 fn register_setf_symbol_plist(

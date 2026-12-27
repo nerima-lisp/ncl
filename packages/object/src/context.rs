@@ -13,6 +13,21 @@ use ncl_sys::{
 };
 use std::sync::Arc;
 
+#[cfg(debug_assertions)]
+thread_local! {
+    static REGISTRATION_FORBIDDEN: Cell<bool> = const { Cell::new(false) };
+}
+
+#[cfg(debug_assertions)]
+struct RegistrationGuard(bool);
+
+#[cfg(debug_assertions)]
+impl Drop for RegistrationGuard {
+    fn drop(&mut self) {
+        REGISTRATION_FORBIDDEN.with(|forbidden| forbidden.set(self.0));
+    }
+}
+
 impl RuntimeErrorPayloadKind for ObjectError {
     const SOURCE: RuntimeErrorSource = RuntimeErrorSource::Object;
 }
@@ -113,7 +128,18 @@ impl ThreadContext {
     /// # Errors
     ///
     /// Returns the storage condition reported by the heap.
+    ///
+    /// # Panics
+    ///
+    /// In debug builds, panics when registration is forbidden during initialization.
     pub fn register(&mut self, runtime: &Runtime) -> Result<(), ObjectError> {
+        #[cfg(debug_assertions)]
+        REGISTRATION_FORBIDDEN.with(|forbidden| {
+            debug_assert!(
+                !forbidden.get(),
+                "nested context registration during initialization"
+            );
+        });
         ncl_sys::register_thread(&runtime.heap, &mut self.thread).map_err(ObjectError::from)?;
         self.registered = true;
         self.heap = Some(Arc::clone(&runtime.heap));
@@ -125,6 +151,17 @@ impl ThreadContext {
             Some(self.thread.push_root_cell(&self.condition_handler_head));
         self.ensure_standard_packages(runtime)
     }
+
+    /// Run initialization while checking for another context on the same thread.
+    ///
+    /// In debug builds, registering another context inside `f` panics. The check
+    /// is restored even if `f` unwinds.
+    pub fn without_nested_registration<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        #[cfg(debug_assertions)]
+        let _guard =
+            RegistrationGuard(REGISTRATION_FORBIDDEN.with(|forbidden| forbidden.replace(true)));
+        f(self)
+    }
     pub(crate) fn push_heap_root_cell(&self, value: &Cell<Word>) -> Result<RootToken, ObjectError> {
         let Some(heap) = self.heap.as_ref() else {
             return Err(ObjectError::Layout);
@@ -134,7 +171,13 @@ impl ThreadContext {
     pub(crate) const fn heap(&self) -> Option<&Arc<Heap>> {
         self.heap.as_ref()
     }
-    pub(crate) fn ensure_standard_packages(
+    /// Recreate standard packages removed before a registration function runs.
+    ///
+    /// Registration functions call this to restore deleted standard packages.
+    ///
+    /// # Errors
+    /// Returns an object-layer error if package creation or initialization fails.
+    pub fn ensure_standard_packages(
         &mut self,
         runtime: &Runtime,
     ) -> Result<(), ObjectError> {

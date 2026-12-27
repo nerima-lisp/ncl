@@ -7,7 +7,7 @@ fn growing_a_table_without_storage_is_reported() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_hash_tables::register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
     let function = |ctx: &mut ThreadContext, package, name| {
         runtime
             .function(ctx, package, name)

@@ -434,8 +434,8 @@ fn next_gensym_counter(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Str
 }
 
 /// Register Common Lisp symbol builtins.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    symbol_registration::register(runtime)
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    symbol_registration::register(runtime, ctx)
 }
 
 #[cfg(test)]

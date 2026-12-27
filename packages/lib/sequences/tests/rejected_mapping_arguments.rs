@@ -20,7 +20,7 @@ fn mapping_operations_reject_a_value_that_names_no_function() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_sequences::register(&runtime).unwrap();
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap();
     for name in [
         "EVERY", "SOME", "NOTANY", "NOTEVERY", "MAPCAR", "MAPC", "MAPCAN", "MAPLIST", "MAPL",
         "MAPCON",
@@ -37,7 +37,7 @@ fn mapping_operations_reject_a_dotted_list() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_sequences::register(&runtime).unwrap();
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap();
     let reverse = runtime
         .function(&mut ctx, "COMMON-LISP", "REVERSE")
         .unwrap();
@@ -55,7 +55,7 @@ fn mapcar_rejects_a_list_that_becomes_circular_after_any_prefix() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_sequences::register(&runtime).unwrap();
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap();
     let reverse = runtime
         .function(&mut ctx, "COMMON-LISP", "REVERSE")
         .unwrap();
@@ -85,7 +85,7 @@ fn remove_duplicates_rejects_a_start_that_is_not_an_index() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_sequences::register(&runtime).unwrap();
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap();
     let keyword = runtime.ensure_package(&mut ctx, "KEYWORD").unwrap();
     let (start, _) = Package::from_word(keyword)
         .intern(&mut ctx, &runtime, "START")
@@ -106,7 +106,7 @@ fn remove_duplicates_rejects_a_keyword_without_a_value() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_sequences::register(&runtime).unwrap();
+    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap();
     assert!(
         call(
             &runtime,

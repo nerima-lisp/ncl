@@ -13,7 +13,7 @@ fn malformed_environments_are_refused() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    register(&runtime).unwrap();
+    register(&runtime, &mut ctx).unwrap();
     let expand = FunctionObject::try_from(
         runtime
             .function(&mut ctx, "COMMON-LISP", "MACROEXPAND-1")

@@ -14,7 +14,7 @@ fn start() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_packages::register(&runtime)?;
+    ncl_lib_packages::register(&runtime, &mut ctx)?;
     Ok((runtime, ctx))
 }
 

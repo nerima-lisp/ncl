@@ -16,9 +16,9 @@ fn expand(
 #[test]
 fn string_stream_macros_expand_to_stream_builtin_forms() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
 
     let output = symbol(&mut ctx, &runtime, "WITH-OUTPUT-TO-STRING")?;
     let let_symbol = symbol(&mut ctx, &runtime, "LET")?;
@@ -71,9 +71,9 @@ fn string_stream_macros_expand_to_stream_builtin_forms() -> Result<(), ObjectErr
 #[test]
 fn input_stream_macro_rejects_unknown_keywords_as_program_errors() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
 
     let input = symbol(&mut ctx, &runtime, "WITH-INPUT-FROM-STRING")?;
     let stream = symbol(&mut ctx, &runtime, "S")?;
@@ -115,9 +115,9 @@ fn input_stream_macro_rejects_unknown_keywords_as_program_errors() -> Result<(),
 #[test]
 fn input_stream_macro_allows_unknown_keywords_with_allow_other_keys() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
 
     let input = symbol(&mut ctx, &runtime, "WITH-INPUT-FROM-STRING")?;
     let stream = symbol(&mut ctx, &runtime, "S")?;

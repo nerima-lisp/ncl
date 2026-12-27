@@ -19,9 +19,9 @@ fn context() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().expect("runtime");
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).expect("context");
-    ncl_conditions::register(&runtime).expect("conditions");
+    ncl_conditions::register(&runtime, &mut ctx).expect("conditions");
     ncl_lib_streams::register(&runtime).expect("streams");
-    register(&runtime).expect("format");
+    register(&runtime, &mut ctx).expect("format");
     (runtime, ctx)
 }
 

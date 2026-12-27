@@ -11,9 +11,9 @@ fn an_unreadable_body_form_is_an_error() -> Result<(), ObjectError> {
     let foreign_form = list(&mut foreign_ctx, &foreign_runtime, &[Word::fixnum(7)])?;
 
     let runtime = Runtime::new()?;
-    register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let variable = symbol(&mut ctx, &runtime, "S")?;
     let text = make_string(&mut ctx, &runtime, &['a'])?;
     let input = list(&mut ctx, &runtime, &[variable, text])?;

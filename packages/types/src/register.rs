@@ -121,23 +121,22 @@ const FUNCTIONS: &[(&str, &str)] = &[
 /// # Errors
 ///
 /// Propagates package, intern, and registration failures.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
 
     for &(package, name) in SYMBOLS {
         let package = runtime
-            .find_package(&ctx, package)
+            .find_package(ctx, package)
             .ok_or(ObjectError::PackageConflict)?;
-        let _ = Package::from_word(package).intern(&mut ctx, runtime, name)?;
+        let _ = Package::from_word(package).intern(ctx, runtime, name)?;
     }
 
     for &name in CLASSES {
-        runtime.define_class(&mut ctx, name, Word::fixnum(1))?;
+        runtime.define_class(ctx, name, Word::fixnum(1))?;
     }
 
     for &(package, name) in FUNCTIONS {
-        runtime.define_function(&mut ctx, package, name, Word::UNBOUND)?;
+        runtime.define_function(ctx, package, name, Word::UNBOUND)?;
     }
 
     Ok(())

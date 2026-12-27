@@ -10,7 +10,7 @@ fn registration_into_a_locked_extension_package_is_an_error() -> Result<(), Obje
     let package = runtime.ensure_package(&mut ctx, "NCL-EXT")?;
     Package::from_word(package).set_locked(&mut ctx, true)?;
     assert_eq!(
-        ncl_lib_numbers::register(&runtime),
+        ncl_lib_numbers::register(&runtime, &mut ctx),
         Err(ObjectError::TypeError)
     );
     Ok(())

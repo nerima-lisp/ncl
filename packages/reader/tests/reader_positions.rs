@@ -91,7 +91,7 @@ fn registration_restores_the_standard_package() {
             .unwrap()
     );
     assert_eq!(runtime.find_package(&ctx, "COMMON-LISP"), None);
-    ncl_reader::register(&runtime).unwrap();
+    ncl_reader::register(&runtime, &mut ctx).unwrap();
     assert!(runtime.find_package(&ctx, "COMMON-LISP").is_some());
 }
 
@@ -103,7 +103,7 @@ fn read_from_string_reports_a_deleted_common_lisp_package() {
         let runtime = Runtime::new().unwrap();
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime).unwrap();
-        ncl_reader::register(&runtime).unwrap();
+        ncl_reader::register(&runtime, &mut ctx).unwrap();
         let function = runtime
             .function(&mut ctx, "COMMON-LISP", "READ-FROM-STRING")
             .unwrap();
@@ -155,7 +155,7 @@ fn read_from_string_rejects_keyword_arguments_when_keyword_package_is_deleted() 
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_reader::register(&runtime).unwrap();
+    ncl_reader::register(&runtime, &mut ctx).unwrap();
     let function = runtime
         .function(&mut ctx, "COMMON-LISP", "READ-FROM-STRING")
         .unwrap();
@@ -217,7 +217,7 @@ fn read_from_string_builtin_rejects_invalid_live_reader_options() {
         let runtime = Runtime::new().unwrap();
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime).unwrap();
-        ncl_reader::register(&runtime).unwrap();
+        ncl_reader::register(&runtime, &mut ctx).unwrap();
         let common_lisp = runtime.find_package(&ctx, "COMMON-LISP").unwrap();
         let user = runtime.find_package(&ctx, "COMMON-LISP-USER").unwrap();
         let package = Package::from_word(common_lisp);

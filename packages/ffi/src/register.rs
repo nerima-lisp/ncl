@@ -16,21 +16,19 @@ use crate::symbols::{SymbolRow, symbols};
 /// Register every symbol owned by `ncl-ffi`.
 ///
 /// This is the per-crate registration entry point that `ncl-stdlib` calls in
-/// dependency order. It creates an internal context, so callers pass only the
-/// shared runtime.
+/// dependency order.
 ///
 /// # Errors
 /// Returns an object-layer error when allocation, interning, or registration
 /// fails.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
     for row in symbols() {
-        register_symbol(runtime, &mut ctx, row)?;
+        register_symbol(runtime, ctx, row)?;
     }
-    install_classes(runtime, &mut ctx)?;
-    sap::install_sap_builtins(runtime, &mut ctx)
-        .and_then(|()| environment::install(runtime, &mut ctx))?;
+    install_classes(runtime, ctx)?;
+    sap::install_sap_builtins(runtime, ctx)
+        .and_then(|()| environment::install(runtime, ctx))?;
     Ok(())
 }
 

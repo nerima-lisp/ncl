@@ -432,24 +432,23 @@ fn install_typed_class(
 /// # Errors
 ///
 /// Returns the first object allocation, package, or builtin registration error.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
-    register_method_combination_packages(&mut ctx, runtime)?;
-    class_generation_cell(&mut Scope::new(&mut ctx), runtime)?;
-    mop_names::register(&mut ctx, runtime)?;
-    register_classes(&mut ctx, runtime)?;
-    ncl_conditions::wire_condition_root_to_t(&mut ctx, runtime)?;
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    ctx.ensure_standard_packages(runtime)?;
+    register_method_combination_packages(ctx, runtime)?;
+    class_generation_cell(&mut Scope::new(ctx), runtime)?;
+    mop_names::register(ctx, runtime)?;
+    register_classes(ctx, runtime)?;
+    ncl_conditions::wire_condition_root_to_t(ctx, runtime)?;
     for registration in builtin_manifest() {
         runtime.register_builtin(
-            &mut ctx,
+            ctx,
             registration.identifier,
             registration.implementation,
         )?;
     }
-    register_setf_writers(&mut ctx, runtime)?;
-    initialize_defaulted_generic_functions(&mut ctx, runtime)?;
-    lib_standard_generics::initialize(&mut ctx, runtime)?;
-    lib_instance_update::initialize(&mut ctx, runtime)?;
+    register_setf_writers(ctx, runtime)?;
+    initialize_defaulted_generic_functions(ctx, runtime)?;
+    lib_standard_generics::initialize(ctx, runtime)?;
+    lib_instance_update::initialize(ctx, runtime)?;
     Ok(())
 }

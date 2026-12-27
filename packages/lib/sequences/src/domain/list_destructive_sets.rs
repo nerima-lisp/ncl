@@ -173,7 +173,7 @@ mod tests {
         let runtime = Runtime::new().must("runtime");
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime).must("register");
-        crate::register(&runtime).must("builtins");
+        crate::register(&runtime, &mut ctx).must("builtins");
         let car = runtime.function(&mut ctx, "COMMON-LISP", "CAR").must("CAR");
         let first = crate::domain::list_from(&mut ctx, &runtime, &[Word::fixnum(1)]).must("first");
         for kind in [

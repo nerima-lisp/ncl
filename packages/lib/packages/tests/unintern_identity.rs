@@ -19,7 +19,7 @@ fn unintern_ignores_a_symbol_that_only_shares_the_name() -> Result<(), ObjectErr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_packages::register(&runtime)?;
+    ncl_lib_packages::register(&runtime, &mut ctx)?;
     let home = runtime.ensure_package(&mut ctx, "IDENTITY-HOME")?;
     let other = runtime.ensure_package(&mut ctx, "IDENTITY-OTHER")?;
     let (kept, _) = Package::from_word(home).intern(&mut ctx, &runtime, "FOO")?;

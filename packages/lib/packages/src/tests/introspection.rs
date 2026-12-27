@@ -7,7 +7,7 @@ fn introspection_and_mutation_round_trip() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("thread: {error:?}"));
-    register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
     let package = runtime
         .ensure_package(&mut ctx, "N25-INTROSPECTION")
         .unwrap_or_else(|error| panic!("package: {error:?}"));
@@ -58,7 +58,7 @@ fn intern_uses_current_package_when_package_is_omitted() -> Result<(), ObjectErr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let package = runtime.ensure_package(&mut ctx, "N25-INTERN-DEFAULT")?;
     let common = Package::from_word(
         runtime
@@ -87,7 +87,7 @@ fn make_package_builtin_creates_and_rejects_duplicate() -> Result<(), ObjectErro
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let function = FunctionObject::try_from(
         runtime
             .function(&mut ctx, "COMMON-LISP", "MAKE-PACKAGE")
@@ -136,7 +136,7 @@ fn make_package_stores_documentation() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let function = FunctionObject::try_from(
         runtime
             .function(&mut ctx, "COMMON-LISP", "MAKE-PACKAGE")
@@ -171,7 +171,7 @@ fn make_package_validates_option_pairs_and_documentation_type() -> Result<(), Ob
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let function = FunctionObject::try_from(
         runtime
             .function(&mut ctx, "COMMON-LISP", "MAKE-PACKAGE")
@@ -255,7 +255,7 @@ fn shadowing_import_rejects_non_symbol_elements() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let package = runtime.ensure_package(&mut ctx, "N25-SHADOWING-IMPORT-TYPE")?;
     let function = FunctionObject::try_from(
         runtime
@@ -288,7 +288,7 @@ fn package_lists_and_symbol_search_are_registered() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let left = runtime.ensure_package(&mut ctx, "N25-LEFT")?;
     let right = runtime.ensure_package(&mut ctx, "N25-RIGHT")?;
     let left = Package::from_word(left);
@@ -551,7 +551,7 @@ fn use_and_unuse_package_accept_package_list_designators() -> Result<(), ObjectE
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let function = |ctx: &mut ThreadContext, name: &str| {
         FunctionObject::try_from(
             runtime
@@ -645,7 +645,7 @@ fn use_package_rejects_improper_designator_list_before_mutation() -> Result<(), 
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let source = runtime.ensure_package(&mut ctx, "N25-IMPROPER-USE-SOURCE")?;
     let target = runtime.ensure_package(&mut ctx, "N25-IMPROPER-USE-TARGET")?;
     let improper = ncl_object::make_cons(&mut ctx, &runtime, source, Word::fixnum(25))?;
@@ -674,7 +674,7 @@ fn use_package_uses_omitted_current_package_under_gc_stress() -> Result<(), Obje
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let source = runtime.ensure_package(&mut ctx, "N25-GC-USE-PACKAGE")?;
     runtime.ensure_package(&mut ctx, "N25-GC-USE-STRING")?;
     runtime.ensure_package(&mut ctx, "N25-GC-USE-SYMBOL")?;
@@ -734,7 +734,7 @@ fn package_operations_survive_gc_stress() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);
 
@@ -774,7 +774,7 @@ fn package_introspection_lists_survive_gc_stress() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut package = runtime.ensure_package(&mut ctx, "N25-STRESS-INTROSPECTION")?;
     let package_token = ncl_object::push_root(&mut ctx, &mut package);
     let symbol = Package::from_word(package)
@@ -815,7 +815,7 @@ fn package_local_nickname_resolution_survives_gc_stress() -> Result<(), ObjectEr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut owner = runtime.ensure_package(&mut ctx, "N25-STRESS-PLN-OWNER")?;
     let owner_token = ncl_object::push_root(&mut ctx, &mut owner);
     let mut target = runtime.ensure_package(&mut ctx, "N25-STRESS-PLN-TARGET")?;
@@ -849,7 +849,7 @@ fn package_and_string_designators_accept_characters() -> Result<(), ObjectError>
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let package = runtime.ensure_package(&mut ctx, "P")?;
     let target = runtime.ensure_package(&mut ctx, "T")?;
     let function = |ctx: &mut ThreadContext, name: &str| {
@@ -952,7 +952,7 @@ fn make_and_rename_package_accept_character_designators() -> Result<(), ObjectEr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let function = |ctx: &mut ThreadContext, name: &str| {
         FunctionObject::try_from(
             runtime
@@ -1049,7 +1049,7 @@ fn gentemp_requires_string_prefix_and_accepts_package_designators_under_gc_stres
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    crate::register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let mut package = runtime.ensure_package(&mut ctx, "G")?;
     let package_token = ncl_object::push_root(&mut ctx, &mut package);
     let gentemp = FunctionObject::try_from(
@@ -1112,7 +1112,7 @@ fn package_local_nickname_character_designators_survive_gc_stress() -> Result<()
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    crate::register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let mut owner = runtime.ensure_package(&mut ctx, "O")?;
     let owner_token = ncl_object::push_root(&mut ctx, &mut owner);
     let mut target = runtime.ensure_package(&mut ctx, "T")?;

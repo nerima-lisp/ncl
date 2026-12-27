@@ -11,8 +11,8 @@ fn large_floats_convert_to_exact_integers() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_conditions::register(&runtime).unwrap();
-    ncl_lib_numbers::register(&runtime).unwrap();
+    ncl_conditions::register(&runtime, &mut ctx).unwrap();
+    ncl_lib_numbers::register(&runtime, &mut ctx).unwrap();
     let mut double_max = vec![0; 32];
     double_max[30] = 0xffff_f800;
     double_max[31] = 0xffff_ffff;

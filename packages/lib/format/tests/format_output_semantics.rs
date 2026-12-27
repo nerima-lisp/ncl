@@ -27,7 +27,7 @@ fn read_string(ctx: &ThreadContext, value: Word) -> String {
 }
 
 fn format_function(runtime: &Runtime, ctx: &mut ThreadContext) -> FunctionObject {
-    ncl_lib_format::register(runtime).expect("FORMAT registration");
+    ncl_lib_format::register(runtime, ctx).expect("FORMAT registration");
     runtime
         .function(ctx, "COMMON-LISP", "FORMAT")
         .and_then(|word| FunctionObject::try_from(word).ok())

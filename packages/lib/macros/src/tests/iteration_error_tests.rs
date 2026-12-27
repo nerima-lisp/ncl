@@ -3,7 +3,10 @@ use super::*;
 #[test]
 fn iteration_macros_propagate_declaration_symbol_errors() -> Result<()> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
+    let mut registration_ctx = ThreadContext::new();
+    registration_ctx.register(&runtime)?;
+    crate::register(&runtime, &mut registration_ctx)?;
+    drop(registration_ctx);
     let mut ctx = ThreadContext::new();
 
     assert!(leading_declaration_count(&mut ctx, &runtime, std::iter::empty()).is_err());
@@ -20,9 +23,9 @@ fn iteration_macros_propagate_body_car_errors() -> Result<()> {
     let foreign_form = list(&mut foreign_ctx, &foreign_runtime, &[Word::fixnum(7)])?;
 
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let variable = symbol(&mut ctx, &runtime, "ITEM")?;
     let dolist_spec = list(&mut ctx, &runtime, &[variable, Word::NIL])?;
     let dotimes_spec = list(&mut ctx, &runtime, &[variable, Word::fixnum(1)])?;
@@ -42,9 +45,9 @@ fn iteration_macros_propagate_body_car_errors() -> Result<()> {
 #[test]
 fn hash_table_iterator_rejects_malformed_specifications() -> Result<()> {
     let runtime = Runtime::new()?;
-    crate::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    crate::register(&runtime, &mut ctx)?;
     let name = symbol(&mut ctx, &runtime, "NEXT")?;
     let short = list(&mut ctx, &runtime, &[name])?;
     let long = list(&mut ctx, &runtime, &[name, Word::NIL, Word::NIL])?;

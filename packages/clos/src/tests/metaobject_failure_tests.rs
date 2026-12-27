@@ -54,7 +54,7 @@ pub fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     make_current_package(&mut ctx, &runtime, "NCL")?;
     Ok((runtime, ctx))
 }
@@ -456,7 +456,7 @@ fn registration_reports_a_failed_allocation_before_the_classes() -> Result<(), O
         ctx.register(&runtime)?;
         ctx.thread_access()
             .set_fail_allocation_after_for_test(count)?;
-        let result = register(&runtime);
+        let result = register(&runtime, &mut ctx);
         ctx.thread_access()
             .set_fail_allocation_after_for_test(usize::MAX)?;
         assert_eq!(result, Err(EXHAUSTED), "after {count} allocations");

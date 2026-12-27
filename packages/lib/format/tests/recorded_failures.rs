@@ -105,10 +105,10 @@ fn run_in_block(body: RustBuiltin, writes_fail: bool) -> [Result<Word, ObjectErr
     let runtime = Runtime::new().expect("runtime");
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).expect("context");
-    ncl_conditions::register(&runtime).expect("conditions");
+    ncl_conditions::register(&runtime, &mut ctx).expect("conditions");
     ncl_lib_streams::register(&runtime).expect("streams");
     ncl_printer::register(&mut ctx, &runtime).expect("printer");
-    ncl_lib_format::register(&runtime).expect("format");
+    ncl_lib_format::register(&runtime, &mut ctx).expect("format");
     let package = runtime
         .find_package(&ctx, "COMMON-LISP")
         .expect("COMMON-LISP");

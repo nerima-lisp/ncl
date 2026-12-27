@@ -8,7 +8,7 @@ fn read_from_string_propagates_heap_exhaustion_while_reporting_invalid_options()
         let runtime = bounded_runtime();
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime).unwrap();
-        ncl_reader::register(&runtime).unwrap();
+        ncl_reader::register(&runtime, &mut ctx).unwrap();
         let package = runtime.find_package(&ctx, "COMMON-LISP").unwrap();
         for name in [
             "INTEGER",

@@ -16,7 +16,7 @@ fn runtime_with_package() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     make_current_package(&mut ctx, &runtime, "NCL")?;
     Ok((runtime, ctx))
 }
@@ -191,7 +191,7 @@ fn definitions_need_a_package_in_the_current_package_variable() -> Result<(), Ob
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     assert_eq!(
         make_current_package(&mut ctx, &runtime, "NO-SUCH-PACKAGE"),
         Err(ObjectError::TypeError)

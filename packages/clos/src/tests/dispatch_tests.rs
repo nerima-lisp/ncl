@@ -599,7 +599,7 @@
         let runtime = Runtime::new().expect("runtime");
         let mut context = ThreadContext::new();
         context.register(&runtime).expect("context");
-        super::super::register(&runtime).expect("clos registration");
+        super::super::register(&runtime, &mut context).expect("clos registration");
         (runtime, context)
     }
 
@@ -644,7 +644,7 @@
         order: &str,
     ) -> Word {
         if runtime.function(context, COMMON_LISP, "+").is_none() {
-            ncl_lib_numbers::register(runtime).expect("numeric functions");
+            ncl_lib_numbers::register(runtime, context).expect("numeric functions");
         }
         for (name, callback) in [
             ("APPEND", test_append_operator as ncl_object::RustBuiltin),

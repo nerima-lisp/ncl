@@ -12,7 +12,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_hash_tables::register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
     Ok((runtime, ctx))
 }
 

@@ -17,7 +17,7 @@ fn a_broken_test_or_count_is_reported_from_either_side() -> Result<(), ObjectErr
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
     let equalp = runtime
         .function(&mut ctx, "COMMON-LISP", "EQUALP")
         .ok_or(ObjectError::UndefinedFunction)?;

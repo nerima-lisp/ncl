@@ -9,7 +9,7 @@ fn lock_operations_round_trip() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("thread: {error:?}"));
-    register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
     let package = runtime
         .ensure_package(&mut ctx, "N25-LOCK")
         .unwrap_or_else(|error| panic!("package: {error:?}"));
@@ -62,7 +62,7 @@ fn package_local_nickname_builtins_round_trip() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("thread: {error:?}"));
-    register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
     let package = runtime
         .ensure_package(&mut ctx, "N25-PLN-OWNER")
         .unwrap_or_else(|error| panic!("owner: {error:?}"));
@@ -129,7 +129,7 @@ fn package_local_nickname_builtins_reject_locked_package() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("thread: {error:?}"));
-    register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("register: {error:?}"));
     let package = runtime
         .ensure_package(&mut ctx, "N25-PLN-LOCKED")
         .unwrap_or_else(|error| panic!("owner: {error:?}"));

@@ -83,9 +83,11 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
             // `*POSIX-ARGV*` is the only variable this crate owns.
             Kind::Variable => bind_command_line(runtime, ctx, symbol)?,
             Kind::Function => {
+                // check-added-lines: allow(unbound) The function is a placeholder until its implementation is installed.
                 runtime.define_function(ctx, row.package, row.name, Word::UNBOUND)?;
             }
             Kind::ClassAndFunction => {
+                // check-added-lines: allow(unbound) The function is a placeholder until its implementation is installed.
                 runtime.define_function(ctx, row.package, row.name, Word::UNBOUND)?;
                 runtime.define_class(ctx, row.name, Word::fixnum(1))?;
             }

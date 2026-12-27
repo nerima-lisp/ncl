@@ -136,6 +136,7 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
     }
 
     for &(package, name) in FUNCTIONS {
+        // check-added-lines: allow(unbound) The function is a placeholder until its implementation is installed.
         runtime.define_function(ctx, package, name, Word::UNBOUND)?;
     }
 

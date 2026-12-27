@@ -162,6 +162,38 @@ mod payload_tests {
     use crate::{Runtime, RuntimeError};
 
     #[test]
+    fn file_to_rejects_cyclic_creation_forms() -> Result<(), Box<dyn std::error::Error>> {
+        let directory = std::env::temp_dir().join(format!(
+            "ncl-compile-cycle-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory)?;
+        let source = directory.join("source.lisp");
+        let output = directory.join("result.fasl");
+        std::fs::write(
+            &source,
+            "(eval-when (:compile-toplevel :load-toplevel :execute)
+               (defclass fasl-cycle-item () ())
+               (defmethod make-load-form ((item fasl-cycle-item) &optional environment)
+                 (declare (ignore environment))
+                 (values (list 'quote item) nil)))
+             (defparameter *fasl-cycle-item* #.(make-instance 'fasl-cycle-item))",
+        )?;
+        let mut runtime = Runtime::new()?;
+        let result = runtime.with_evaluator_access(|runtime| file_to(runtime, &source, &output));
+        assert!(
+            matches!(result, Err(RuntimeError::Native(message)) if message == "invalid runtime FASL object graph")
+        );
+        assert!(!output.exists());
+        std::fs::remove_file(source)?;
+        std::fs::remove_dir(directory)?;
+        Ok(())
+    }
+
+    #[test]
     fn file_to_rejects_invalid_utf8_and_unwritable_output() -> Result<(), Box<dyn std::error::Error>>
     {
         let directory = std::env::temp_dir().join(format!(

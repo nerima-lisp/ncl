@@ -101,6 +101,13 @@ fn length_checks_list_spines() -> Result<(), ObjectError> {
         call_result(&runtime, &mut ctx, &functions, "LENGTH", &[root.get()]),
         Err(ObjectError::TypeError)
     );
+    let tail = ncl_object::cdr(&ctx, root.get())?;
+    let final_cons = ncl_object::cdr(&ctx, tail)?;
+    ncl_object::rplacd(&mut ctx, final_cons, final_cons)?;
+    assert_eq!(
+        call_result(&runtime, &mut ctx, &functions, "LENGTH", &[root.get()]),
+        Err(ObjectError::TypeError)
+    );
     assert_eq!(
         call_result(&runtime, &mut ctx, &functions, "LENGTH", &[Word::fixnum(4)]),
         Err(ObjectError::TypeError)

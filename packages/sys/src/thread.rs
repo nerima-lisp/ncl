@@ -8,6 +8,7 @@ mod gc_state;
 mod heap;
 mod layout;
 mod native;
+mod owned;
 mod root_token;
 pub mod stack;
 mod tlab;
@@ -20,6 +21,7 @@ pub use control::{
 pub use gc_state::{NativeState, SafepointState};
 use gc_state::{PublishedRootSlot, PublishedThreadGcStateHandle};
 pub use layout::{ThreadLayout, thread_layout};
+pub use owned::OwnedThread;
 pub use root_token::RootToken;
 use tlab::TlabAllocationRecord;
 /// Number of words in the machine-visible multiple-value return area.

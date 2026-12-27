@@ -337,8 +337,8 @@ type Look = fn(u8, &dyn Fn(usize) -> Option<Word>) -> Option<usize>;
 #[test]
 fn chosen_words_are_read_and_stored_only_in_a_header_object() {
     let h = Heap::new(HeapConfig::default());
-    let mut t = Thread::new();
-    let mut unregistered = Thread::new();
+    let mut t = crate::OwnedThread::new(Thread::new());
+    let mut unregistered = crate::OwnedThread::new(Thread::new());
     assert_eq!(h.register_thread(&mut t), Ok(()));
     let object = h
         .alloc(&mut t, TypeTag { widetag: 12 }, 2)

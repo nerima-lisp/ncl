@@ -68,7 +68,7 @@ pub type ConditionHandlerInvoker =
 
 #[derive(Debug)]
 pub struct ThreadContext {
-    pub(crate) thread: Box<Thread>,
+    pub(crate) thread: ncl_sys::OwnedThread,
     pub(crate) registered: bool,
     heap: Option<Arc<Heap>>,
     pub(crate) canonical_symbols: Option<crate::runtime::SharedCanonicalSymbols>,
@@ -98,7 +98,7 @@ impl ThreadContext {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            thread: Box::new(Thread::new()),
+            thread: ncl_sys::OwnedThread::new(Thread::new()),
             registered: false,
             heap: None,
             canonical_symbols: None,
@@ -216,7 +216,7 @@ impl ThreadContext {
     /// Record a pending condition.
     pub const fn set_pending(&mut self, error: ObjectError) {
         RuntimeErrorPayloadCapability {
-            thread: &mut self.thread,
+            thread: self.thread.get_mut(),
             payload: &mut self.pending,
         }
         .record(error);
@@ -224,7 +224,7 @@ impl ThreadContext {
     /// Take the pending condition.
     pub const fn take_pending(&mut self) -> Option<ObjectError> {
         RuntimeErrorPayloadCapability {
-            thread: &mut self.thread,
+            thread: self.thread.get_mut(),
             payload: &mut self.pending,
         }
         .take()
@@ -236,7 +236,7 @@ impl ThreadContext {
     }
     pub const fn set_pending_lisp_error(&mut self, error: LispError) {
         RuntimeErrorPayloadCapability {
-            thread: &mut self.thread,
+            thread: self.thread.get_mut(),
             payload: &mut self.pending_lisp_error,
         }
         .record(error);
@@ -244,7 +244,7 @@ impl ThreadContext {
     /// Take the pending typed Lisp condition, if one was recorded.
     pub const fn take_pending_lisp_error(&mut self) -> Option<LispError> {
         RuntimeErrorPayloadCapability {
-            thread: &mut self.thread,
+            thread: self.thread.get_mut(),
             payload: &mut self.pending_lisp_error,
         }
         .take()
@@ -377,7 +377,7 @@ impl ThreadContext {
     /// );
     /// ```
     pub fn thread_access(&mut self) -> ncl_sys::ThreadAccess<'_> {
-        ncl_sys::ThreadAccess::new(self.thread.as_mut())
+        ncl_sys::ThreadAccess::new(&mut self.thread)
     }
     /// Mark an object as weak with the requested policy.
     ///

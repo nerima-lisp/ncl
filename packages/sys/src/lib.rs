@@ -21,7 +21,6 @@ mod stw;
 mod sync;
 mod thread;
 mod word;
-
 #[cfg(test)]
 mod native_word_tests;
 
@@ -51,9 +50,10 @@ pub use native_error::{NativeError, NativeOperation, OverflowSemantics};
 pub use native_words::{CALL_ARGUMENTS_LIMIT, NativeWordCopyError, copy_native_words};
 pub use sync::{Condvar, Mutex, Semaphore, WaitQueue};
 pub use thread::{
-    AtomicObjectWordCell, ControlFrameKind, MULTIPLE_VALUE_AREA_WORDS, NativeState, RootToken,
-    RuntimeErrorPayloadKind, RuntimeErrorPayloadSlot, RuntimeErrorSource, SafepointState, Thread,
-    ThreadAccess, ThreadLayout, load_object_word_acquire, store_object_word_release, thread_layout,
+    AtomicObjectWordCell, ControlFrameKind, MULTIPLE_VALUE_AREA_WORDS, NativeState, OwnedThread,
+    RootToken, RuntimeErrorPayloadKind, RuntimeErrorPayloadSlot, RuntimeErrorSource,
+    SafepointState, Thread, ThreadAccess, ThreadLayout, load_object_word_acquire,
+    store_object_word_release, thread_layout,
 };
 
 impl Thread {

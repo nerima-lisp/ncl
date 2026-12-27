@@ -22,6 +22,21 @@ mod defstruct_tests {
     }
 
     #[test]
+    fn a_rejection_without_a_condition_returns_an_object_error() -> Result<(), ObjectError> {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        let rejected = ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded);
+        let kept = TypedDefstruct::rejection(&mut ctx, &runtime, rejected);
+        // check-added-lines: allow(panic) test-only assertions
+        assert_eq!(kept, rejected);
+        runtime.register_lisp_error_converter(|_, _, _| Err(ObjectError::Layout));
+        let failed = TypedDefstruct::rejection(&mut ctx, &runtime, rejected);
+        // check-added-lines: allow(panic) test-only assertions
+        assert_eq!(failed, ObjectError::Layout);
+        Ok(())
+    }
+
+    #[test]
     fn the_list_helper_reports_a_context_that_cannot_allocate() {
         let refused = Runtime::new()
             .map(|runtime| list(&mut ThreadContext::new(), &runtime, &[Word::NIL]).is_err());

@@ -19,7 +19,14 @@ pub(super) fn format_error_to_object_error(
     arguments: &[Word],
     stream: Option<Word>,
 ) -> ObjectError {
-    let Some(cause) = format_error_cause(&error.kind) else {
+    // An exhausted size limit is a storage condition, not a FORMAT error.
+    let exhausted = matches!(
+        error.kind,
+        FormatErrorKind::Print(PrintError::Object(ObjectError::Storage(
+            ncl_object::StorageCondition::CapacityExceeded,
+        )))
+    );
+    let Some(cause) = format_error_cause(&error.kind).filter(|_| !exhausted) else {
         return ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded);
     };
     if let Some(mut stream) = stream {
@@ -147,10 +154,6 @@ const fn format_error_cause(error: &FormatErrorKind) -> Option<FormatErrorCause>
         FormatErrorKind::ImproperList
         | FormatErrorKind::NotAList(_)
         | FormatErrorKind::LabelledTail => FormatErrorCause::ImproperList,
-        // An exhausted size limit is a storage condition, not a FORMAT error.
-        FormatErrorKind::Print(PrintError::Object(ObjectError::Storage(
-            ncl_object::StorageCondition::CapacityExceeded,
-        ))) => return None,
         FormatErrorKind::Print(PrintError::Object(error)) => {
             FormatErrorCause::Print(FormatPrintError::Object(*error))
         }

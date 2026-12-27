@@ -74,3 +74,34 @@ fn oversized_requests_signal_storage_conditions() -> Result<(), Box<dyn std::err
     assert_eq!(runtime.format_result(result), "3");
     Ok(())
 }
+
+fn printed(form: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let result = runtime.eval(form)?;
+    Ok(runtime.format_result(result))
+}
+
+/// Every write fits by itself, so only the running total refuses the last one.
+#[test]
+fn output_that_outgrows_the_heap_signals_a_storage_condition()
+-> Result<(), Box<dyn std::error::Error>> {
+    let form = r#"(handler-case (format nil "~16777216%x") (storage-condition () :sc))"#;
+    assert_eq!(printed(form)?, ":SC");
+    Ok(())
+}
+
+#[test]
+fn a_rehash_beyond_the_heap_signals_a_storage_condition() -> Result<(), Box<dyn std::error::Error>>
+{
+    let form = "(handler-case (let ((h (make-hash-table :size 1 :rehash-size 1000000000000))) \
+                (dotimes (i 10) (setf (gethash i h) i))) (storage-condition () :sc))";
+    assert_eq!(printed(form)?, ":SC");
+    Ok(())
+}
+
+#[test]
+fn a_suppressed_bit_vector_is_not_built() -> Result<(), Box<dyn std::error::Error>> {
+    let form = r##"(let ((*read-suppress* t)) (read-from-string "#*101"))"##;
+    assert_eq!(printed(form)?, "NIL");
+    Ok(())
+}

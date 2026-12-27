@@ -111,6 +111,21 @@ struct TypedDefstruct<'a> {
 }
 
 impl<'a> TypedDefstruct<'a> {
+    /// Leave the condition of `error` pending, so that EVAL of a rejected
+    /// DEFSTRUCT signals it and not the SIMPLE-ERROR of a failed expansion.
+    fn rejection(ctx: &mut ThreadContext, runtime: &Runtime, error: ObjectError) -> ObjectError {
+        let Some(converter) = runtime.lisp_error_converter() else {
+            return error;
+        };
+        match converter(ctx, runtime, ncl_object::LispError::Object(error)) {
+            Ok(condition) => {
+                ctx.set_pending_condition(condition);
+                error
+            }
+            Err(failure) => failure,
+        }
+    }
+
     fn expand(
         self,
         scope: &mut ncl_object::Scope<'a>,
@@ -130,8 +145,12 @@ impl<'a> TypedDefstruct<'a> {
         let kind = scope.intern(runtime, COMMON_LISP, kind)?;
         let key = scope.intern(runtime, "NCL", SEQUENCE_LAYOUT_KEY_NAME)?;
         let mut cells = self.inherited_cells(scope, runtime, kind, key)?;
-        let offset = ncl_object::SizeLimit::of(runtime)
-            .admit(self.initial_offset, size_of::<ncl_object::Word>())?;
+        let offset = match ncl_object::SizeLimit::of(runtime)
+            .admit(self.initial_offset, size_of::<ncl_object::Word>())
+        {
+            Ok(offset) => offset,
+            Err(error) => return Err(Self::rejection(scope.context_mut(), runtime, error)),
+        };
         for _ in 0..offset.get() {
             cells.push(scope, ncl_object::Local::from_word(Word::NIL));
         }

@@ -95,19 +95,37 @@ fn dispatch_cached_initialization(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
     cache_policy: DispatchCachePolicy,
-) -> Result<Option<Word>, ObjectError> {
+) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let arguments = root_words(&mut scope, args.as_slice());
     let symbol = scope.intern(runtime, COMMON_LISP, name)?;
-    let words = handle_words(&scope, &arguments);
+    let selected = cached_initialization_call(&mut scope, runtime, symbol, &arguments)?;
+    if let Some(selected) = selected {
+        return invoke_initialization_selection(&mut scope, runtime, selected, &arguments, default_name, values);
+    }
+    if let Some(result) = dispatch_uncached_initialization(&mut scope, runtime, symbol, &arguments, default_name, values, cache_policy)? {
+        return Ok(result);
+    }
+    let argument_list = scope.make_list(runtime, &arguments)?;
+    let words = [scope.get(symbol).as_word(), scope.get(argument_list).as_word()];
+    clos_dispatch_builtin(scope.context_mut(), runtime, &BuiltinArgs::new(&words), values)
+}
+
+fn cached_initialization_call<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    symbol: Handle<'ctx>,
+    arguments: &ncl_object::HandleVec<'ctx>,
+) -> Result<Option<SelectedCall>, ObjectError> {
+    let words = handle_words(scope, arguments);
     let symbol_word = scope.get(symbol).as_word();
     let first = cached_call(scope.context_mut(), symbol_word, &words, None)?;
     let selected = match first {
         CacheLookup::Found(call) => Some(call),
         CacheLookup::NeedsClasses(count) => {
-            let classes = selector_classes(&mut scope, runtime, &arguments, count)?;
-            let words = handle_words(&scope, &arguments);
-            let classes = handle_words(&scope, &classes);
+            let classes = selector_classes(scope, runtime, arguments, count)?;
+            let words = handle_words(scope, arguments);
+            let classes = handle_words(scope, &classes);
             let symbol_word = scope.get(symbol).as_word();
             match cached_call(scope.context_mut(), symbol_word, &words, Some(&classes))? {
                 CacheLookup::Found(call) => Some(call),
@@ -116,15 +134,7 @@ fn dispatch_cached_initialization(
         }
         CacheLookup::Missing => None,
     };
-    if let Some(selected) = selected {
-        return invoke_initialization_selection(&mut scope, runtime, selected, &arguments, default_name, values).map(Some);
-    }
-    if let Some(result) = dispatch_uncached_initialization(&mut scope, runtime, symbol, &arguments, default_name, values, cache_policy)? {
-        return Ok(Some(result));
-    }
-    let argument_list = scope.make_list(runtime, &arguments)?;
-    let words = [scope.get(symbol).as_word(), scope.get(argument_list).as_word()];
-    clos_dispatch_builtin(scope.context_mut(), runtime, &BuiltinArgs::new(&words), values).map(Some)
+    Ok(selected)
 }
 
 fn invoke_initialization_selection<'ctx>(

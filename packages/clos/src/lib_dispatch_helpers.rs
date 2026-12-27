@@ -126,13 +126,23 @@ fn dispatch_method_match(
     specializers: Word,
     arguments: &[Word],
 ) -> Result<Option<Vec<usize>>, ObjectError> {
+    dispatch_selector_match(ctx, runtime, specializers, arguments.len(), arguments.iter().copied().map(SelectorArgument::Actual))
+}
+
+fn dispatch_selector_match(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specializers: Word,
+    argument_count: usize,
+    arguments: impl Iterator<Item = SelectorArgument>,
+) -> Result<Option<Vec<usize>>, ObjectError> {
     let specializers = form_elements(ctx, specializers)?;
-    if specializers.len() > arguments.len() {
+    if specializers.len() > argument_count {
         return Ok(None);
     }
     let mut specificity = Vec::with_capacity(specializers.len());
     for (specializer, argument) in specializers.iter().zip(arguments) {
-        let Some(rank) = dispatch_specializer_match(ctx, runtime, *specializer, SelectorArgument::Actual(*argument))? else {
+        let Some(rank) = dispatch_specializer_match(ctx, runtime, *specializer, argument)? else {
             return Ok(None);
         };
         specificity.push(rank);
@@ -182,19 +192,9 @@ fn dispatch_future_instance_match(
     class: Word,
     trailing: &[Word],
 ) -> Result<bool, ObjectError> {
-    let specializers = form_elements(ctx, specializers)?;
-    let Some((first, rest)) = specializers.split_first() else { return Ok(true); };
-    if rest.len() > trailing.len()
-        || dispatch_specializer_match(ctx, runtime, *first, SelectorArgument::Future(class))?.is_none()
-    {
-        return Ok(false);
-    }
-    for (specializer, argument) in rest.iter().zip(trailing) {
-        if dispatch_specializer_match(ctx, runtime, *specializer, SelectorArgument::Actual(*argument))?.is_none() {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    let arguments = std::iter::once(SelectorArgument::Future(class))
+        .chain(trailing.iter().copied().map(SelectorArgument::Actual));
+    Ok(dispatch_selector_match(ctx, runtime, specializers, trailing.len() + 1, arguments)?.is_some())
 }
 
 fn dispatch_eql_specializer(

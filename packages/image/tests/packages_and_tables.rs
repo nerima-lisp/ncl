@@ -4,8 +4,9 @@ use ncl_hash_tables::{HashTable, HashTest, Weakness};
 use ncl_image::{ImageError, load, save};
 use ncl_object::{
     ArrayElementType, HeapRootedWord, ObjectError, Package, Runtime, ThreadContext, Word, car,
-    make_bignum_from_i128, make_cons, make_double, make_instance, make_specialized_array,
-    make_string, make_symbol, string_length, string_ref, symbol_name, symbol_package,
+    make_bignum_from_i128, make_cons, make_double, make_instance, make_simple_vector,
+    make_specialized_array, make_string, make_symbol, string_length, string_ref, symbol_name,
+    symbol_package,
 };
 use ncl_packages::PackageOperations;
 
@@ -111,6 +112,26 @@ fn every_test_and_weakness_of_a_hash_table_survives() -> Result<(), ImageError> 
             assert_eq!(value, Ok(Some(Word::fixnum(2))));
         }
     }
+    Ok(())
+}
+
+#[test]
+fn restored_equalp_table_finds_equivalent_array_keys() -> Result<(), ImageError> {
+    let (runtime, mut ctx) = setup()?;
+    let key = make_simple_vector(&mut ctx, &runtime, &[Word::character(u32::from('A'))])?;
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None)?;
+    table.insert(&mut ctx, &runtime, key, Word::fixnum(42))?;
+    let image = save(&runtime, &mut ctx, &[table.as_word()], &[])?;
+    let (runtime, mut ctx) = setup()?;
+    let roots = load(&image, &runtime, &mut ctx)?.roots;
+    let [table] = roots.as_slice() else {
+        return Err(ImageError::Object(ObjectError::Layout));
+    };
+    let probe = string(&mut ctx, &runtime, "a")?;
+    assert_eq!(
+        HashTable::from_word(*table).get(&mut ctx, probe)?,
+        Some(Word::fixnum(42))
+    );
     Ok(())
 }
 

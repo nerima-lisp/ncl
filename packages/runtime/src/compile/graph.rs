@@ -7,6 +7,8 @@ mod capture;
 mod capture_tests;
 mod codec;
 mod restore;
+#[cfg(test)]
+mod restore_tests;
 mod validate;
 #[cfg(test)]
 mod validation_tests;

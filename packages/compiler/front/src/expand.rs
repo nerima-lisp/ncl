@@ -159,6 +159,7 @@ impl<'a> FormExpander<'a> {
     /// Returns a [`FrontError`] when the form is malformed, when a macro cannot
     /// be called, or when expansion exceeds `MACROEXPANSION_LIMIT`.
     pub fn expand(&mut self, form: Word) -> Result<Expr, FrontError> {
+        self.ctx.check_control_stack()?;
         let current = HeapRootedWord::new(self.ctx, form)?;
         let mut remaining = MACROEXPANSION_LIMIT;
         let result = loop {

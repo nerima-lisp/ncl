@@ -37,6 +37,7 @@ fn the_condition_can_be_caught_again_and_again() {
 #[test]
 fn every_way_of_calling_reaches_the_check() {
     for body in [
+        "(progn (defun g () (eval '(g))) (g))",
         "(labels ((f (x) (mapcar #'f (list x)))) (f 0))",
         "(labels ((f (n) (1+ (funcall #'f n)))) (f 0))",
         "(labels ((f (n) (1+ (apply #'f (list n))))) (f 0))",
@@ -97,4 +98,67 @@ fn an_unhandled_or_repeated_exhaustion_ends_at_the_top_level() {
         assert_eq!(result.status.code(), Some(1), "{form}: {result:?}");
         assert!(result.stdout.is_empty(), "{form}: {result:?}");
     }
+}
+
+/// A form that binds `x` to a structure nested `DEPTH` deep and runs `body`.
+fn on_a_deep_value(wrap: &str, body: &str) -> String {
+    format!("(let ((x 1)) (dotimes (i {DEPTH}) (setq x {wrap})) {body})")
+}
+
+const DEPTH: usize = 500_000;
+
+#[test]
+fn walking_a_deep_value_signals_the_condition() {
+    for body in [
+        "(copy-tree x)",
+        "(subst 2 1 x)",
+        "(subst-if 2 #'numberp x)",
+        "(nsubst 2 1 x)",
+        "(sublis '((1 . 2)) x)",
+        "(nsublis '((1 . 2)) x)",
+        "(prin1-to-string x)",
+        "(format nil \"~a\" x)",
+        "(pprint x (make-broadcast-stream))",
+    ] {
+        let form = on_a_deep_value("(list x)", &format!("(progn {body} :returned)"));
+        assert_prints(&caught(&form), ":CAUGHT");
+    }
+    let vectors = on_a_deep_value("(vector x)", "(progn (prin1-to-string x) :returned)");
+    assert_prints(&caught(&vectors), ":CAUGHT");
+}
+
+#[test]
+fn evaluating_a_deeply_nested_form_signals_the_condition() {
+    for wrap in ["(list 'progn x)", "(list '+ x 1)", "(list 'if x 1 2)"] {
+        for body in ["(eval x)", "(compile nil (list 'lambda () x))"] {
+            let form = on_a_deep_value(wrap, &format!("(progn {body} :returned)"));
+            assert_prints(&caught(&form), ":CAUGHT");
+        }
+    }
+    let expanding = "(progn (defmacro m () '(list (m))) (eval '(m)))";
+    assert_prints(&caught(expanding), ":CAUGHT");
+    // A top-level expansion turns any exit of a handler into PROGRAM-ERROR, so
+    // this one only has to end without aborting.
+    let result = eval(&caught("(progn (defmacro m () '(list (m))) (m))"));
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+}
+
+#[test]
+fn loading_deep_or_circular_source_signals_the_condition() -> std::io::Result<()> {
+    let nested = format!("'{}{}", "(".repeat(DEPTH), ")".repeat(DEPTH));
+    for (name, source) in [
+        ("nested", nested.as_str()),
+        ("circular-call", "#1=(f #1#)"),
+        ("circular-progn", "#1=(progn #1#)"),
+    ] {
+        let path = std::env::temp_dir().join(format!(
+            "ncl-control-stack-{}-{name}.lisp",
+            std::process::id()
+        ));
+        std::fs::write(&path, source)?;
+        let form = format!("(load \"{}\")", path.display());
+        assert_prints(&caught(&form), ":CAUGHT");
+        std::fs::remove_file(path)?;
+    }
+    Ok(())
 }

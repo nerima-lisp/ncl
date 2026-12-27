@@ -4,28 +4,66 @@
 //! exit that the handler takes ends, because the cleanups on the way run at the
 //! depth where the stack ran out.
 
-use crate::ThreadContext;
 use crate::nonlocal::DynamicFrame;
+use crate::{ObjectError, ThreadContext};
+
+/// Fail a Rust recursion that has grown below `limit`.
+///
+/// # Errors
+/// Returns [`ncl_sys::StorageCondition::ControlStackExhausted`] below the limit.
+pub fn check_stack_limit(limit: usize) -> Result<(), ObjectError> {
+    if ncl_sys::Thread::stack_is_below(limit) {
+        return Err(ObjectError::Storage(
+            ncl_sys::StorageCondition::ControlStackExhausted,
+        ));
+    }
+    Ok(())
+}
 
 /// The dynamic frames at the time of the signal.
 #[derive(Clone, Copy, Debug)]
 pub struct StackReserve {
     depth: usize,
     cleanups: usize,
+    spent: bool,
 }
 
 impl ThreadContext {
-    /// Lower the stack limit, or report `false` when it is already low.
+    /// The lowest stack address a recursion may reach, or zero when unchecked.
+    #[must_use]
+    pub fn stack_limit(&self) -> usize {
+        self.thread.stack_limit()
+    }
+
+    /// Fail a Rust recursion that has grown below the stack limit.
+    ///
+    /// # Errors
+    /// Returns [`ncl_sys::StorageCondition::ControlStackExhausted`] below it.
+    pub fn check_control_stack(&self) -> Result<(), ObjectError> {
+        check_stack_limit(self.stack_limit())
+    }
+
+    /// Lower the stack limit. When it is already low the reserve is spent and
+    /// this reports `false`.
     pub fn enter_stack_reserve(&mut self) -> bool {
-        if self.stack_reserve.is_some() {
+        if let Some(reserve) = &mut self.stack_reserve {
+            reserve.spent = true;
             return false;
         }
         self.stack_reserve = Some(StackReserve {
             depth: self.frames.len(),
             cleanups: self.suspended_exits(),
+            spent: false,
         });
         self.thread.lower_stack_limit();
         true
+    }
+
+    /// Whether a second exhaustion is on its way to the top level, where no
+    /// handler is offered anything until the reserve is released.
+    #[must_use]
+    pub fn handlers_are_spent(&self) -> bool {
+        self.stack_reserve.is_some_and(|reserve| reserve.spent)
     }
 
     /// Restore the stack limit where no frame of the exhausted stack is left.
@@ -66,7 +104,7 @@ impl ThreadContext {
     }
 
     fn settled(&self, reserve: StackReserve) -> bool {
-        self.suspended_exits() <= reserve.cleanups
+        !reserve.spent && self.suspended_exits() <= reserve.cleanups
     }
 
     fn suspended_exits(&self) -> usize {

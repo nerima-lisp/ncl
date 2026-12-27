@@ -36,8 +36,9 @@ pub extern "C" fn ncl_signal_stack_exhausted(thread: NonNull<Thread>) -> Word {
     ncl_sys::with_native_context(
         thread,
         |invocation: &mut crate::support::NativeInvocation<'_>| {
+            // A handler that leaves reports the exit it started as an error.
             if let Err(error) = signal_stack_exhausted(invocation.context) {
-                invocation.context.set_pending(error);
+                crate::builtin_trampoline::record_boundary_error(invocation.context, error);
             }
             Word::NIL
         },
@@ -56,6 +57,9 @@ pub fn signal_stack_exhausted(ctx: &mut ThreadContext) -> Result<(), ObjectError
         return signal_rooted_condition(ctx, condition);
     }
     ctx.set_pending_condition(condition);
+    // The values still hold the tag of the exit this exhaustion interrupted,
+    // and a `catch` would take them for its own.
+    ctx.set_multiple_value_area(&[condition])?;
     ncl_conditions::record_unhandled(ctx);
     ctx.set_pending(ObjectError::TypeError);
     Ok(())

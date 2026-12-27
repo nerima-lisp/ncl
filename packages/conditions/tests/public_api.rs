@@ -12,7 +12,6 @@ use ncl_conditions::{
 use ncl_object::{ObjectError, Runtime, ThreadContext, Word, make_string};
 
 const fn failing_handler(
-    _runtime: std::ptr::NonNull<()>,
     _ctx: &mut ThreadContext,
     _handler: Word,
     _arguments: &[Word],
@@ -54,7 +53,7 @@ fn an_unhandled_warning_returns_and_a_handler_failure_propagates() {
     let condition = make_condition(&mut ctx, &runtime, class, &[]).unwrap();
     assert_eq!(warn(&mut ctx, condition), Ok(()));
 
-    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     ctx.set_condition_handler_invoker(failing_handler);
     push_handler(&mut ctx, &runtime, class, Word::NIL).unwrap();
     assert_eq!(

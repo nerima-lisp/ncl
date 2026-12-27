@@ -22,7 +22,6 @@ const TRANSFER: i64 = 1;
 /// A string handler word names the restart to invoke; a fixnum picks another
 /// behaviour.
 fn handler(
-    _runtime: std::ptr::NonNull<()>,
     ctx: &mut ThreadContext,
     handler: Word,
     _arguments: &[Word],
@@ -53,7 +52,7 @@ fn warn_under(scenario: &str) -> bool {
     ctx.register(&runtime).unwrap();
     ncl_conditions::register(&runtime, &mut ctx).unwrap();
     ctx.set_strict_forwarding(true);
-    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     ctx.set_condition_handler_invoker(handler);
 
     let restart_name = string(&mut ctx, &runtime, "MUFFLE-WARNING");

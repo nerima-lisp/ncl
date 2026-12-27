@@ -16,6 +16,12 @@ impl fmt::Debug for EvaluatorAccessSlot {
 }
 
 impl super::ThreadContext {
+    /// Whether an evaluator service is associated with this context.
+    #[must_use]
+    pub fn evaluator_is_active(&self) -> bool {
+        self.evaluator_access.0.is_some()
+    }
+
     /// Replace the typed evaluator service association and return the previous association.
     #[must_use]
     pub fn replace_evaluator_access<T: Any>(

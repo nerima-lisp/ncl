@@ -1,8 +1,6 @@
 //! Allocation failures, malformed records, and failing callbacks at the condition-system
 //! entry points.
 
-use std::ptr::NonNull;
-
 use ncl_conditions::{
     ConditionClass, ConditionError, compute_restarts, condition_class, find_restart,
     make_condition, pop_cleanup, push_cleanup, push_handler, push_restart, signal, signal_matched,
@@ -243,7 +241,6 @@ fn forget_common_lisp(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), 
     reason = "the invoker type returns a result"
 )]
 const fn return_a_fixnum(
-    _runtime: NonNull<()>,
     _ctx: &mut ThreadContext,
     _function: Word,
     _arguments: &[Word],
@@ -252,7 +249,6 @@ const fn return_a_fixnum(
 }
 
 const fn fail(
-    _runtime: NonNull<()>,
     _ctx: &mut ThreadContext,
     _function: Word,
     _arguments: &[Word],
@@ -262,7 +258,7 @@ const fn fail(
 
 /// Answer every call into Lisp with a fixnum.
 fn with_fixnum_evaluator(ctx: &mut ThreadContext) {
-    ctx.set_evaluator_runtime(NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     ctx.set_condition_handler_invoker(return_a_fixnum);
 }
 
@@ -587,7 +583,7 @@ fn restart_names_are_strings_or_nil() -> Result<(), ConditionError> {
 #[test]
 fn an_interactive_function_must_be_callable_and_return_a_list() -> Result<(), ConditionError> {
     let (runtime, mut ctx) = with_restart()?;
-    ctx.set_evaluator_runtime(NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     let interactively: Call<'_> = (CL, "INVOKE-RESTART-INTERACTIVELY", &[Restart]);
     ctx.set_condition_handler_invoker(return_a_fixnum);
     assert_eq!(
@@ -626,7 +622,7 @@ fn a_failing_handler_stops_the_signal() -> Result<(), ConditionError> {
     ];
     for case in calls {
         let (runtime, mut ctx) = with_restart()?;
-        ctx.set_evaluator_runtime(NonNull::<()>::dangling().as_ptr());
+        let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
         ctx.set_condition_handler_invoker(fail);
         let class = condition_class(&mut ctx, &runtime, "CONDITION").ok_or(ObjectError::Layout)?;
         push_handler(&mut ctx, &runtime, class, Word::NIL)?;
@@ -645,7 +641,7 @@ fn the_debugger_hook_is_restored_after_it_returns_or_fails() -> Result<(), Condi
     let hook = builtin(&runtime, &mut ctx, CL, "ABORT")?.as_word();
     let variable = argument(&runtime, &mut ctx, Symbol("*DEBUGGER-HOOK*"))?;
     set_symbol_value(&mut ctx, variable.get(), hook)?;
-    ctx.set_evaluator_runtime(NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
 
     let debugger: Call<'_> = (CL, "INVOKE-DEBUGGER", &[Condition]);
     ctx.set_condition_handler_invoker(return_a_fixnum);
@@ -717,7 +713,7 @@ fn report_unhandled(
         let function = builtin(&runtime, &mut ctx, CL, "CONTINUE")?.as_word();
         runtime.define_function(&mut ctx, CL, "PRINC-TO-STRING", function)?;
     }
-    ctx.set_evaluator_runtime(NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     ctx.set_condition_handler_invoker(invoker);
     let probe: Call<'_> = (CL, "MAKE-CONDITION", &[Symbol("PROBE")]);
     let probe = call(&runtime, &mut ctx, probe)??;

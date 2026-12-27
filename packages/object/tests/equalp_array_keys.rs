@@ -2,10 +2,83 @@
 
 use ncl_object::hash_table::{HashTable, HashTest, Weakness};
 use ncl_object::{
-    ArrayElementType, ObjectError, Runtime, ThreadContext, Word, allocate, array_offset, fix,
-    make_cons, make_simple_vector, make_specialized_array, make_string, put, rplaca, rplacd,
-    simple_vector_set, widetag,
+    ArrayElementType, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, allocate,
+    array_offset, fix, make_cons, make_simple_vector, make_specialized_array, make_string, put,
+    rplaca, rplacd, simple_vector_set, widetag,
 };
+
+#[test]
+fn long_equalp_list_keys_can_be_found() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None)?;
+    let table = HeapRootedWord::new(&ctx, table.as_word())?;
+    let mut left = HeapRootedWord::new(&ctx, Word::NIL)?;
+    let mut right = HeapRootedWord::new(&ctx, Word::NIL)?;
+    for _ in 0..4096 {
+        let next = make_cons(&mut ctx, &runtime, Word::fixnum(1), left.get())?;
+        left = HeapRootedWord::new(&ctx, next)?;
+        let next = make_cons(&mut ctx, &runtime, Word::fixnum(1), right.get())?;
+        right = HeapRootedWord::new(&ctx, next)?;
+    }
+    HashTable::from_word(table.get()).insert(&mut ctx, &runtime, left.get(), Word::fixnum(42))?;
+    assert_eq!(
+        HashTable::from_word(table.get()).get(&mut ctx, right.get())?,
+        Some(Word::fixnum(42))
+    );
+    Ok(())
+}
+
+#[test]
+fn long_equalp_vector_keys_with_different_tails_can_be_found() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None)?;
+    let table = HeapRootedWord::new(&ctx, table.as_word())?;
+    let mut elements = [Word::fixnum(1); 32];
+    let left = make_simple_vector(&mut ctx, &runtime, &elements)?;
+    let left = HeapRootedWord::new(&ctx, left)?;
+    elements[31] = Word::fixnum(2);
+    let right = make_simple_vector(&mut ctx, &runtime, &elements)?;
+    let right = HeapRootedWord::new(&ctx, right)?;
+    HashTable::from_word(table.get()).insert(&mut ctx, &runtime, left.get(), Word::fixnum(10))?;
+    HashTable::from_word(table.get()).insert(&mut ctx, &runtime, right.get(), Word::fixnum(20))?;
+    assert_eq!(
+        HashTable::from_word(table.get()).get(&mut ctx, left.get())?,
+        Some(Word::fixnum(10))
+    );
+    assert_eq!(
+        HashTable::from_word(table.get()).get(&mut ctx, right.get())?,
+        Some(Word::fixnum(20))
+    );
+    Ok(())
+}
+
+#[test]
+fn many_large_equalp_vector_keys_with_different_tails_can_be_found() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None)?;
+    let table = HeapRootedWord::new(&ctx, table.as_word())?;
+    let mut elements = [Word::fixnum(1); 256];
+    for tail in 0..128 {
+        elements[255] = Word::fixnum(tail);
+        let key = make_simple_vector(&mut ctx, &runtime, &elements)?;
+        HashTable::from_word(table.get()).insert(&mut ctx, &runtime, key, Word::fixnum(tail))?;
+    }
+    for tail in 0..128 {
+        elements[255] = Word::fixnum(tail);
+        let key = make_simple_vector(&mut ctx, &runtime, &elements)?;
+        assert_eq!(
+            HashTable::from_word(table.get()).get(&mut ctx, key)?,
+            Some(Word::fixnum(tail))
+        );
+    }
+    Ok(())
+}
 
 fn array(
     ctx: &mut ThreadContext,

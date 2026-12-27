@@ -1,0 +1,53 @@
+name: M1 G13 diagnostic profile
+on:
+  push:
+    branches: [prof/m1-g13]
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {row: DIV2-TEST-1, slug: div2-1}
+          - {row: DIV2-TEST-2, slug: div2-2}
+          - {row: FRPOLY/FLOAT, slug: frpoly-float}
+          - {row: MRG32K3A, slug: mrg32k3a}
+          - {row: STAK, slug: stak}
+          - {row: SUM-PERMUTATIONS, slug: sum-permutations}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Build release with symbols
+        run: CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build --locked --release
+      - name: Measure and profile
+        shell: bash
+        env:
+          ROW: ${{ matrix.row }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq linux-perf
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          mkdir -p "$RUNNER_TEMP/m1-g13"
+          python3 .github/prof/m1_g13.py "$corpus" "$GITHUB_WORKSPACE/target/release/ncl" "$SBCL_BIN" "$RUNNER_TEMP/m1-g13" "$ROW"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-g13-${{ matrix.slug }}
+          path: ${{ runner.temp }}/m1-g13/
+          if-no-files-found: warn

@@ -72,6 +72,29 @@ fn eval_load_script_and_repl_use_runtime() {
 }
 
 #[test]
+fn compile_file_reports_deferred_macro_expansion_failure() {
+    let path = std::env::temp_dir().join(format!(
+        "ncl-cli-compile-failure-{}.lisp",
+        std::process::id()
+    ));
+    fs::write(
+        &path,
+        "(defmacro boom () (error \"boom\")) (defun f () (boom))",
+    )
+    .unwrap_or_else(|error| panic!("source file creation failed: {error}"));
+    let fasl = path.with_extension("fasl");
+    let result = output(ncl().args(["--compile-file", path_str(&path)]));
+    let fasl_written = fasl.is_file();
+    fs::remove_file(&path).unwrap_or_else(|error| panic!("source cleanup failed: {error}"));
+    if fasl_written {
+        fs::remove_file(&fasl).unwrap_or_else(|error| panic!("FASL cleanup failed: {error}"));
+    }
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(fasl_written);
+    assert!(String::from_utf8_lossy(&result.stderr).contains("boom"));
+}
+
+#[test]
 fn common_lisp_load_is_a_callable_builtin() {
     let path = std::env::temp_dir().join(format!("ncl-load-builtin-{}.lisp", std::process::id()));
     if let Err(error) = fs::write(&path, "41") {

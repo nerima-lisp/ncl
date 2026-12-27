@@ -242,6 +242,29 @@ fn compile_file_mode_prints_the_fasl_path() {
 }
 
 #[test]
+fn compile_file_mode_reports_deferred_macro_expansion_failure() {
+    let path = std::env::temp_dir().join(format!(
+        "ncl-profiler-compile-failure-{}.lisp",
+        std::process::id()
+    ));
+    std::fs::write(
+        &path,
+        "(defmacro boom () (error \"boom\")) (defun f () (boom))",
+    )
+    .unwrap_or_else(|error| panic!("source file creation failed: {error}"));
+    let fasl = path.with_extension("fasl");
+    let result = output(profiler().arg("--compile-file").arg(&path));
+    let fasl_written = fasl.is_file();
+    std::fs::remove_file(&path).unwrap_or_else(|error| panic!("source cleanup failed: {error}"));
+    if fasl_written {
+        std::fs::remove_file(&fasl).unwrap_or_else(|error| panic!("FASL cleanup failed: {error}"));
+    }
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(fasl_written);
+    assert!(String::from_utf8_lossy(&result.stderr).contains("boom"));
+}
+
+#[test]
 fn repl_evaluates_a_complete_multiline_form_before_eof() {
     let mut command = profiler();
     let mut child = command

@@ -1,10 +1,29 @@
 use super::{
     ObjectError, Runtime, ThreadContext, Word, car, cdr, make_cons, make_string, position,
-    set_position, simple_vector_ref, simple_vector_set, with_root,
+    set_position, simple_vector_ref, simple_vector_set, string_length, with_root,
 };
 use ncl_object::{string_offset, widetag};
 
+const INITIAL_CHUNK: usize = 128;
 const CHUNK: usize = 65_536;
+
+fn head_used(count: usize, capacity: usize) -> Result<usize, ObjectError> {
+    if !(INITIAL_CHUNK..=CHUNK).contains(&capacity) || !capacity.is_power_of_two() {
+        return Err(ObjectError::Layout);
+    }
+    let before = capacity - INITIAL_CHUNK;
+    let after = count.checked_sub(before).ok_or(ObjectError::Layout)?;
+    if after == 0 {
+        return Err(ObjectError::Layout);
+    }
+    if capacity == CHUNK {
+        Ok((after - 1) % capacity + 1)
+    } else if after <= capacity {
+        Ok(after)
+    } else {
+        Err(ObjectError::Layout)
+    }
+}
 
 pub(super) fn append(
     ctx: &mut ThreadContext,
@@ -16,9 +35,21 @@ pub(super) fn append(
         let mut offset = 0;
         while offset < words.len() {
             let count = position(ctx, *state, 1)?;
-            let used = count % CHUNK;
-            let chunk = if used == 0 {
-                let mut chunk = make_string(ctx, runtime, &vec!['\0'; CHUNK])?;
+            let (used, capacity, allocate) = if count == 0 {
+                (0, INITIAL_CHUNK, true)
+            } else {
+                let list = simple_vector_ref(ctx, *state, 2)?;
+                let chunk = car(ctx, list)?;
+                let capacity = string_length(ctx, chunk)?;
+                let used = head_used(count, capacity)?;
+                if used == capacity {
+                    (0, capacity.saturating_mul(2).min(CHUNK), true)
+                } else {
+                    (used, capacity, false)
+                }
+            };
+            let chunk = if allocate {
+                let mut chunk = make_string(ctx, runtime, &vec!['\0'; capacity])?;
                 with_root(ctx, &mut chunk, |ctx, chunk| {
                     let list = simple_vector_ref(ctx, *state, 2)?;
                     let next = make_cons(ctx, runtime, *chunk, list)?;
@@ -28,7 +59,7 @@ pub(super) fn append(
             } else {
                 car(ctx, simple_vector_ref(ctx, *state, 2)?)?
             };
-            let amount = (CHUNK - used).min(words.len() - offset);
+            let amount = (capacity - used).min(words.len() - offset);
             let next_count = count.checked_add(amount).ok_or(ObjectError::Layout)?;
             i64::try_from(next_count).map_err(|_| ObjectError::Layout)?;
             let values = words
@@ -53,12 +84,8 @@ pub(super) fn contents(ctx: &ThreadContext, state: Word) -> Result<Vec<char>, Ob
     let mut list = simple_vector_ref(ctx, state, 2)?;
     let mut chunks = Vec::new();
     while remaining > 0 {
-        let used = if remaining % CHUNK == 0 {
-            CHUNK
-        } else {
-            remaining % CHUNK
-        };
         let chunk = car(ctx, list)?;
+        let used = head_used(remaining, string_length(ctx, chunk)?)?;
         chunks.push(ctx.read_object_words(
             chunk,
             widetag::STRING,
@@ -86,21 +113,25 @@ pub(super) fn column(ctx: &ThreadContext, state: Word) -> Result<usize, ObjectEr
     let mut list = simple_vector_ref(ctx, state, 2)?;
     let mut column = 0;
     while remaining > 0 {
-        let used = if remaining % CHUNK == 0 {
-            CHUNK
-        } else {
-            remaining % CHUNK
-        };
-        let words = ctx.read_object_words(
-            car(ctx, list)?,
-            widetag::STRING,
-            string_offset::DATA..string_offset::DATA + used,
-        )?;
-        for word in words.into_iter().rev() {
-            if word == Word::character(u32::from('\n')) {
-                return Ok(column);
+        let chunk = car(ctx, list)?;
+        let used = head_used(remaining, string_length(ctx, chunk)?)?;
+        let mut end = used;
+        let mut window = 1_usize;
+        while end > 0 {
+            let start = end.saturating_sub(window);
+            let words = ctx.read_object_words(
+                chunk,
+                widetag::STRING,
+                string_offset::DATA + start..string_offset::DATA + end,
+            )?;
+            for word in words.into_iter().rev() {
+                if word == Word::character(u32::from('\n')) {
+                    return Ok(column);
+                }
+                column += 1;
             }
-            column += 1;
+            end = start;
+            window = window.saturating_mul(2).min(CHUNK);
         }
         list = cdr(ctx, list)?;
         remaining -= used;

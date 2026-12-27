@@ -26,7 +26,7 @@ UIOP is tested separately from the 14-library matrix. Its source is the =uiop.li
 
 * ASDF
 
-The load target is the upstream ASDF 3.3.7 single file; UIOP is the copy inside that file. In conformance-libraries run 51834781278, ASDF and all 14 pinned libraries passed their load checks, and all seven =test_library_unsupported.Unsupported.test_*= methods passed without skips. That run measured commit =b27227551cbd= (workflow head =7601f72cc4f7=). Loading does not imply that every library operation is supported; the remaining gaps are listed below. Apart from NCL's own defects, the unpatched file signals an error on an implementation whose =*features*= holds none of the names in its support list (=abcl=, =allegro=, ..., =sbcl=, =scl=, =xcl=), and =ncl= is not in that list.
+The load target is the upstream ASDF 3.3.7 single file; UIOP is the copy inside that file. In conformance-libraries run 51834781278, ASDF and all 14 pinned libraries passed their load checks, and all seven =test_library_unsupported.Unsupported.test_*= methods passed without skips. That run measured commit =b27227551cbd= (workflow head =7601f72cc4f7=). Patched ASDF also passed its load check in run 52064694639. Loading does not imply that every library operation is supported; the remaining gaps are listed below. Apart from NCL's own defects, the unpatched file signals an error on an implementation whose =*features*= holds none of the names in its support list (=abcl=, =allegro=, ..., =sbcl=, =scl=, =xcl=), and =ncl= is not in that list.
 
 - source :: https://asdf.common-lisp.dev/archives/asdf-3.3.7.lisp
 - sha256 :: =874e8f235ea633a090c7ab2665b1f624d1910eb7f6fc10349a596085c1cbb189=
@@ -45,7 +45,7 @@ The results for these libraries are measured on a patched copy of the pinned sou
 | library              | patch                                     | why added files are not enough                                                        |
 |----------------------+-------------------------------------------+---------------------------------------------------------------------------------------|
 | trivial-features     | =libraries/trivial-features/ncl.patch=     | the =.asd= signals an error on reading it unless =*features*= names a listed implementation |
-| trivial-gray-streams | =libraries/trivial-gray-streams/ncl.patch= | =package.lisp= reads =...= as the package to import from on an unlisted implementation |
+| trivial-gray-streams | =libraries/trivial-gray-streams/ncl.patch= | =package.lisp= selects =ncl-gray=; =streams.lisp= relays sequence and file-position methods to the library's portable generic functions |
 | trivial-garbage      | =libraries/trivial-garbage/ncl.patch=      | the =.asd= signals an error on reading it unless =*features*= names a listed implementation |
 | bordeaux-threads     | =libraries/bordeaux-threads/ncl.patch=     | the =.asd= signals an error without =:thread-support=, and the v2 API creates a lock while loading |
 | cffi                 | =libraries/cffi/ncl.patch=                 | the =.asd= signals an error on an unlisted implementation |
@@ -103,7 +103,7 @@ The cl-fad NCL patch implements directory listing, existence checks, walking and
 
 Known operations without a matching error-test call include =bordeaux-threads= thread name/join/interrupt/destroy/alive operations; CFFI pointer calls, varargs, calling a =defcfun=, =with-foreign-pointer= and =with-foreign-string=; =static-vectors:with-static-vector= and =with-static-vectors=; and all =usocket= operations other than =socket-connect=. The suite also does not cover most of the 57 unimplemented closer-mop functions, =ensure-generic-function=, =compute-effective-method-function=, =warn-on-defmethod-without-generic-function=, or the closer-mop operations that return a wrong value without signaling. Those items remain documented gaps, not verified error cases.
 
-The =trivial-gray-streams= patch connects =stream-read-sequence=, =stream-write-sequence= and =stream-file-position= to the library's portable generic functions. In conformance run 51989281968, the separate subclass probes for =read-sequence=, =write-sequence= and =file-position= each failed with =PROGRAM-ERROR=; those probes used class names and method lambda lists that did not match the library's protocol. Each form checks the buffer/index, returned sequence/written slice, or getter/setter values exactly. In the same run, =test_cl_fad= passed its exact pathname and symbolic-link checks without skips.
+The =trivial-gray-streams= patch connects =stream-read-sequence=, =stream-write-sequence= and =stream-file-position= to the library's portable generic functions. Conformance run 52075474361 passed the subclass probes for =read-sequence=, =write-sequence= and =file-position=, checking buffer contents and positions, the written slice, and the getter and setter values. The same run passed the cl-fad tests and loaded =flexi-streams=.
 
 * Running the load test
 

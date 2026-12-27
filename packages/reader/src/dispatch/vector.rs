@@ -17,7 +17,10 @@ pub(super) fn sized_length(number: i64) -> Result<usize, ReadError> {
 
 /// The requested `#n` length, when it asks for more than the `supplied`
 /// elements, which then repeat the last one (CLHS 2.4.8.3).
-fn extended_length(supplied: usize, length: Option<usize>) -> Result<Option<usize>, ReadError> {
+const fn extended_length(
+    supplied: usize,
+    length: Option<usize>,
+) -> Result<Option<usize>, ReadError> {
     match length {
         Some(length) if length < supplied || (supplied == 0 && length > 0) => {
             Err(ReadError::ArraySyntax)

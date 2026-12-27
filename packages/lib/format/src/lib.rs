@@ -9,6 +9,7 @@ mod dispatch;
 mod executor;
 mod model;
 mod numeric;
+mod output_size;
 mod parser;
 mod pretty;
 mod registration;

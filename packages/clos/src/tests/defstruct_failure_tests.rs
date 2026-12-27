@@ -287,3 +287,33 @@ fn including_definitions_reject_a_dotted_reader_entry() -> Result<(), ObjectErro
     );
     Ok(())
 }
+
+/// EVAL signals what the converter made of the rejection, so it must be pending.
+#[test]
+fn an_offset_beyond_the_heap_leaves_its_condition_pending() -> Result<(), ObjectError> {
+    const WIDE: Definition<'static> = &[
+        L(&[
+            S("WIDE"),
+            L(&[Datum::Keyword("TYPE"), S("VECTOR")]),
+            L(&[Datum::Keyword("INITIAL-OFFSET"), number(1 << 40)]),
+        ]),
+        S("X"),
+    ];
+    let (runtime, mut ctx) = runtime_with_package()?;
+    let mut scope = Scope::new(&mut ctx);
+
+    assert_eq!(expand(&mut scope, &runtime, WIDE), Err(EXHAUSTED));
+    assert_eq!(scope.context_mut().take_pending_condition(), None);
+
+    runtime.register_lisp_error_converter(|_, _, _| Ok(Word::fixnum(7)));
+    assert_eq!(expand(&mut scope, &runtime, WIDE), Err(EXHAUSTED));
+    assert_eq!(
+        scope.context_mut().take_pending_condition(),
+        Some(Word::fixnum(7))
+    );
+
+    runtime.register_lisp_error_converter(|_, _, _| Err(ObjectError::Layout));
+    assert_eq!(expand(&mut scope, &runtime, WIDE), Err(ObjectError::Layout));
+    assert_eq!(scope.context_mut().take_pending_condition(), None);
+    Ok(())
+}

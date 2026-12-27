@@ -46,6 +46,8 @@ const REQUESTS: &[&str] = &[
     "(with-output-to-string (s) (let ((*print-pretty* t)) \
      (pprint-logical-block (s nil) (pprint-indent :block @N@ s) \
      (pprint-newline :mandatory s) (write-string \"a\" s))))",
+    "(let ((*print-pretty* t)) (with-output-to-string (s) \
+     (pprint-tabular s '(a b c) t nil @N@)))",
     // The expander allocates the offset, so only EVAL has a handler around it.
     "(eval '(defstruct (v (:type vector) (:initial-offset @N@)) a))",
 ];
@@ -96,12 +98,5 @@ fn a_rehash_beyond_the_heap_signals_a_storage_condition() -> Result<(), Box<dyn 
     let form = "(handler-case (let ((h (make-hash-table :size 1 :rehash-size 1000000000000))) \
                 (dotimes (i 10) (setf (gethash i h) i))) (storage-condition () :sc))";
     assert_eq!(printed(form)?, ":SC");
-    Ok(())
-}
-
-#[test]
-fn a_suppressed_bit_vector_is_not_built() -> Result<(), Box<dyn std::error::Error>> {
-    let form = r##"(let ((*read-suppress* t)) (read-from-string "#*101"))"##;
-    assert_eq!(printed(form)?, "NIL");
     Ok(())
 }

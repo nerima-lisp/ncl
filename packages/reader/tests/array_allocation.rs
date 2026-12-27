@@ -1,4 +1,4 @@
-//! Failures while building a `#(...)` or `#nA` array reach the caller of `read`.
+//! Failures while building a `#(...)`, `#*` or `#nA` array reach the caller of `read`.
 
 use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::{
@@ -31,7 +31,7 @@ fn read_failing_at(text: &str, count: usize) -> Result<bool, ReadError> {
 
 #[test]
 fn array_syntax_reports_each_failed_allocation() {
-    for text in ["#(1 2)", "#2a((1 2))"] {
+    for text in ["#(1 2)", "#*101", "#2a((1 2))"] {
         let failures =
             (0..ALLOCATION_LIMIT).position(|count| read_failing_at(text, count) == Ok(true));
         assert!(

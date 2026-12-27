@@ -151,6 +151,21 @@ fn saved_make_instance_dispatches_again_after_resolving_a_name() {
 }
 
 #[test]
+fn mop_make_instance_uses_the_current_standard_generic_function() {
+    check(
+        &[
+            "(defclass ncl-mop-instance-test () ())",
+            "(defparameter *ncl-mop-instance-called* nil)",
+            "(defmethod make-instance :around ((class (eql (find-class 'ncl-mop-instance-test))) &rest args) \
+               (setq *ncl-mop-instance-called* t) (call-next-method))",
+        ],
+        "(let ((object (ncl-mop::make-instance 'ncl-mop-instance-test))) \
+           (list *ncl-mop-instance-called* (typep object 'ncl-mop-instance-test)))",
+        "(T T)",
+    );
+}
+
+#[test]
 fn find_method_default_distinguishes_omitted_errorp_from_nil() {
     check(
         &[],

@@ -38,42 +38,79 @@ const FIND_CLASS_OPTIONAL: &[ncl_object::Parameter] = &[ERRORP_ARGUMENT, ENVIRON
 const FIND_CLASS_SET_ARGUMENTS: &[ncl_object::Parameter] = &[ARGUMENT, ARGUMENT];
 const TYPEP_OPTIONAL: &[ncl_object::Parameter] = &[ENVIRONMENT];
 
+#[derive(Clone, Copy)]
+enum StandardGeneric {
+    Ordinary(&'static str),
+    MakeInstance,
+    AllocateInstance,
+    InitializeInstance,
+    ReinitializeInstance,
+    SharedInitialize,
+    ChangeClass,
+    UpdateDifferentClass,
+}
+
+impl StandardGeneric {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Ordinary(name) => name,
+            Self::MakeInstance => "MAKE-INSTANCE",
+            Self::AllocateInstance => "ALLOCATE-INSTANCE",
+            Self::InitializeInstance => "INITIALIZE-INSTANCE",
+            Self::ReinitializeInstance => "REINITIALIZE-INSTANCE",
+            Self::SharedInitialize => "SHARED-INITIALIZE",
+            Self::ChangeClass => "CHANGE-CLASS",
+            Self::UpdateDifferentClass => "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS",
+        }
+    }
+
+    const fn leading(self) -> Option<usize> {
+        match self {
+            Self::Ordinary(_) => None,
+            Self::MakeInstance | Self::AllocateInstance | Self::InitializeInstance | Self::ReinitializeInstance => Some(1),
+            Self::SharedInitialize | Self::ChangeClass | Self::UpdateDifferentClass => Some(2),
+        }
+    }
+
+    const fn default(self) -> Option<&'static str> {
+        match self {
+            Self::MakeInstance => Some("%MAKE-INSTANCE-DEFAULT"),
+            Self::AllocateInstance => Some("%ALLOCATE-INSTANCE-DEFAULT"),
+            Self::InitializeInstance => Some("%INITIALIZE-INSTANCE-DEFAULT"),
+            Self::SharedInitialize => Some("%SHARED-INITIALIZE-DEFAULT"),
+            Self::Ordinary(_) | Self::ReinitializeInstance | Self::ChangeClass | Self::UpdateDifferentClass => None,
+        }
+    }
+}
+
 macro_rules! standard_generic_entry {
-    ($function:ident, $name:literal) => {
+    ($function:ident, $generic:expr) => {
         fn $function(
             ctx: &mut ThreadContext,
             runtime: &Runtime,
             args: &BuiltinArgs<'_>,
             values: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
-            let leading = match $name {
-                "MAKE-INSTANCE" | "ALLOCATE-INSTANCE" | "INITIALIZE-INSTANCE" | "REINITIALIZE-INSTANCE" => Some(1),
-                "SHARED-INITIALIZE" | "CHANGE-CLASS" | "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS" => Some(2),
-                _ => None,
-            };
+            let generic = $generic;
+            let name = generic.name();
+            let leading = generic.leading();
             if let Some(leading) = leading
                 && !args.as_slice().len().saturating_sub(leading).is_multiple_of(2)
             {
                 ctx.set_pending_lisp_error(ncl_object::LispError::ProgramError(ncl_object::ProgramError::OddKeywordArguments));
                 return Err(ObjectError::TypeError);
             }
-            if let Some(result) = call_internal_initialization(ctx, runtime, $name, args, values)? {
+            if let Some(result) = call_internal_initialization(ctx, runtime, name, args, values)? {
                 return Ok(result);
             }
-            let default = match $name {
-                "MAKE-INSTANCE" => Some("%MAKE-INSTANCE-DEFAULT"),
-                "ALLOCATE-INSTANCE" => Some("%ALLOCATE-INSTANCE-DEFAULT"),
-                "INITIALIZE-INSTANCE" => Some("%INITIALIZE-INSTANCE-DEFAULT"),
-                "SHARED-INITIALIZE" => Some("%SHARED-INITIALIZE-DEFAULT"),
-                _ => None,
-            };
+            let default = generic.default();
             if let Some(default) = default
-                && let Some(result) = dispatch_cached_initialization(ctx, runtime, $name, default, args, values)?
+                && let Some(result) = dispatch_cached_initialization(ctx, runtime, name, default, args, values)?
             {
                 return Ok(result);
             }
             lib_method_combination_registration::dispatch_standard_generic_function(
-                ctx, runtime, $name, args, values,
+                ctx, runtime, name, args, values,
             )
         }
     };
@@ -119,11 +156,11 @@ fn call_internal_initialization(
     (descriptor.callback)(scope.context_mut(), runtime, &BuiltinArgs::new(&words), values).map(Some)
 }
 
-standard_generic_entry!(add_method_generic, "ADD-METHOD");
-standard_generic_entry!(remove_method_generic, "REMOVE-METHOD");
-standard_generic_entry!(compute_applicable_methods_generic, "COMPUTE-APPLICABLE-METHODS");
-standard_generic_entry!(make_instances_obsolete_generic, "MAKE-INSTANCES-OBSOLETE");
-standard_generic_entry!(method_qualifiers_generic, "METHOD-QUALIFIERS");
+standard_generic_entry!(add_method_generic, StandardGeneric::Ordinary("ADD-METHOD"));
+standard_generic_entry!(remove_method_generic, StandardGeneric::Ordinary("REMOVE-METHOD"));
+standard_generic_entry!(compute_applicable_methods_generic, StandardGeneric::Ordinary("COMPUTE-APPLICABLE-METHODS"));
+standard_generic_entry!(make_instances_obsolete_generic, StandardGeneric::Ordinary("MAKE-INSTANCES-OBSOLETE"));
+standard_generic_entry!(method_qualifiers_generic, StandardGeneric::Ordinary("METHOD-QUALIFIERS"));
 fn find_method_generic(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -139,13 +176,13 @@ fn find_method_generic(
         scope.context_mut(), runtime, "FIND-METHOD", &BuiltinArgs::new(&words), values,
     )
 }
-standard_generic_entry!(make_instance_generic, "MAKE-INSTANCE");
-standard_generic_entry!(allocate_instance_generic, "ALLOCATE-INSTANCE");
-standard_generic_entry!(initialize_instance_generic, "INITIALIZE-INSTANCE");
-standard_generic_entry!(reinitialize_instance_generic, "REINITIALIZE-INSTANCE");
-standard_generic_entry!(shared_initialize_generic, "SHARED-INITIALIZE");
-standard_generic_entry!(change_class_generic, "CHANGE-CLASS");
-standard_generic_entry!(update_different_class_generic, "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS");
+standard_generic_entry!(make_instance_generic, StandardGeneric::MakeInstance);
+standard_generic_entry!(allocate_instance_generic, StandardGeneric::AllocateInstance);
+standard_generic_entry!(initialize_instance_generic, StandardGeneric::InitializeInstance);
+standard_generic_entry!(reinitialize_instance_generic, StandardGeneric::ReinitializeInstance);
+standard_generic_entry!(shared_initialize_generic, StandardGeneric::SharedInitialize);
+standard_generic_entry!(change_class_generic, StandardGeneric::ChangeClass);
+standard_generic_entry!(update_different_class_generic, StandardGeneric::UpdateDifferentClass);
 
 fn make_instance_alias(
     ctx: &mut ThreadContext,
@@ -163,15 +200,15 @@ fn make_instance_alias(
 }
 
 fn initialization_generic(name: &str) -> Option<(&'static str, ncl_object::RustBuiltin)> {
-    match name {
-        "MAKE-INSTANCE" => Some(("%MAKE-INSTANCE-DEFAULT", make_instance_generic)),
-        "INITIALIZE-INSTANCE" => Some(("%INITIALIZE-INSTANCE-DEFAULT", initialize_instance_generic)),
-        "REINITIALIZE-INSTANCE" => Some(("%REINITIALIZE-INSTANCE-DEFAULT", reinitialize_instance_generic)),
-        "SHARED-INITIALIZE" => Some(("%SHARED-INITIALIZE-DEFAULT", shared_initialize_generic)),
-        "CHANGE-CLASS" => Some(("%CHANGE-CLASS-DEFAULT", change_class_generic)),
-        "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS" => Some(("%UPDATE-DIFFERENT-CLASS-DEFAULT", update_different_class_generic)),
-        _ => None,
-    }
+    const ENTRIES: &[(&str, &str, ncl_object::RustBuiltin)] = &[
+        ("MAKE-INSTANCE", "%MAKE-INSTANCE-DEFAULT", make_instance_generic),
+        ("INITIALIZE-INSTANCE", "%INITIALIZE-INSTANCE-DEFAULT", initialize_instance_generic),
+        ("REINITIALIZE-INSTANCE", "%REINITIALIZE-INSTANCE-DEFAULT", reinitialize_instance_generic),
+        ("SHARED-INITIALIZE", "%SHARED-INITIALIZE-DEFAULT", shared_initialize_generic),
+        ("CHANGE-CLASS", "%CHANGE-CLASS-DEFAULT", change_class_generic),
+        ("UPDATE-INSTANCE-FOR-DIFFERENT-CLASS", "%UPDATE-DIFFERENT-CLASS-DEFAULT", update_different_class_generic),
+    ];
+    ENTRIES.iter().find(|(candidate, _, _)| *candidate == name).map(|(_, default, callback)| (*default, *callback))
 }
 
 fn initial_builtin_registrations() -> Vec<Registration> {

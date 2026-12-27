@@ -13,22 +13,49 @@ fn initialization_dispatch_recovers_after_capacity_exhaustion() -> Result<(), Ob
         .function(&mut ctx, COMMON_LISP, "MAKE-INSTANCE")
         .ok_or(ObjectError::Layout)?;
     let input = [class, function];
+    let mut failures = 0;
+    let mut recovered = false;
     check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
         let class = *input.first().ok_or(ObjectError::Layout)?;
-        let object = make_instance_generic(
-            ctx,
-            &runtime,
-            &BuiltinArgs::new(&[class]),
-            &mut MultipleValues::new(),
-        )?;
-        let actual = instance_class(ctx, Instance::from_word(object))?;
-        assert_eq!(actual, *input.first().ok_or(ObjectError::Layout)?);
-        let function = runtime
-            .function(ctx, COMMON_LISP, "MAKE-INSTANCE")
-            .ok_or(ObjectError::Layout)?;
-        assert_eq!(function, *input.get(1).ok_or(ObjectError::Layout)?);
-        Ok(true)
-    })
+        let function = *input.get(1).ok_or(ObjectError::Layout)?;
+        ncl_object::with_rooted_slice(ctx, &[class, function, Word::NIL], |ctx, roots| {
+            let was_recovered = recovered;
+            let [class, function, chain] = roots else {
+                return Err(ObjectError::Layout);
+            };
+            let capacity = fill_with_conses(ctx, &runtime, chain, usize::MAX)?;
+            let rooms = std::iter::successors(Some(1_usize), |room| room.checked_mul(2))
+                .take_while(|room| *room < capacity);
+            for room in std::iter::once(0).chain(rooms).chain([capacity]) {
+                *chain = Word::NIL;
+                ctx.collect(true)?;
+                fill_with_conses(ctx, &runtime, chain, capacity - room)?;
+                match make_instance_generic(
+                    ctx,
+                    &runtime,
+                    &BuiltinArgs::new(&[*class]),
+                    &mut MultipleValues::new(),
+                ) {
+                    Ok(object) => {
+                        assert_eq!(instance_class(ctx, Instance::from_word(object))?, *class);
+                        let actual = runtime
+                            .function(ctx, COMMON_LISP, "MAKE-INSTANCE")
+                            .ok_or(ObjectError::Layout)?;
+                        assert_eq!(actual, *function);
+                        recovered = true;
+                        return Ok(was_recovered);
+                    }
+                    Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
+                        failures += 1;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(false)
+        })
+    })?;
+    assert!(failures > 0);
+    Ok(())
 }
 
 /// Root conses until `count` exist or the heap is full, and return their number.

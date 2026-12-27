@@ -1,10 +1,12 @@
 use super::HashTest;
 use super::pathname::{pathname_slots, pathnames_equal};
 use crate::{
-    ObjectError, ThreadContext, char_downcase, fold_character_code, string_length, string_ref,
-    widetag,
+    ArrayElementType, ObjectError, ThreadContext, array_dimensions, array_offset, char_downcase,
+    fold_character_code, get, simple_vector_ref, specialized_array_element_type,
+    specialized_array_ref, string_length, string_ref, widetag,
 };
 use ncl_sys::Word;
+use std::collections::HashMap;
 
 /// CL `eql`: identity, or numbers of the same type and value.
 ///
@@ -29,8 +31,6 @@ pub(super) fn equal(
     }
 }
 
-/// Compares conses on a heap worklist, so length and nesting depth are
-/// unbounded; distinct circular keys do not terminate.
 fn content_equal(
     ctx: &ThreadContext,
     left: Word,
@@ -38,15 +38,43 @@ fn content_equal(
     fold: bool,
 ) -> Result<bool, ObjectError> {
     let mut pending = Vec::new();
+    let mut seen = Vec::new();
     let mut next = Some((left, right));
     while let Some((left, right)) = next.take().or_else(|| pending.pop()) {
-        if left == right
-            || strings_equal(ctx, left, right, fold)?
-            || (fold && characters_equal(left, right))
-        {
+        if left == right || (fold && characters_equal(left, right)) {
             continue;
         }
+        let left_array = ArrayView::new(ctx, left)?;
+        let right_array = ArrayView::new(ctx, right)?;
+        if let (Some(left_view), Some(right_view)) = (&left_array, &right_array) {
+            if !fold && (left_view.kind != right_view.kind || left_view.kind == ArrayKind::Other) {
+                return Ok(false);
+            }
+            if left_view.dimensions != right_view.dimensions {
+                return Ok(false);
+            }
+            if seen.contains(&(left, right)) {
+                continue;
+            }
+            seen.push((left, right));
+            for index in 0..left_view.total()? {
+                pending.push((
+                    array_element(ctx, left, index)?,
+                    array_element(ctx, right, index)?,
+                ));
+            }
+            continue;
+        }
+        if left_array.is_some() || right_array.is_some() {
+            return Ok(false);
+        }
         if left.is_cons() && right.is_cons() {
+            if fold {
+                if seen.contains(&(left, right)) {
+                    continue;
+                }
+                seen.push((left, right));
+            }
             pending.push((cons_part(ctx, left, 1)?, cons_part(ctx, right, 1)?));
             pending.push((cons_part(ctx, left, 0)?, cons_part(ctx, right, 0)?));
         } else if left.is_cons()
@@ -59,37 +87,126 @@ fn content_equal(
     Ok(true)
 }
 
-fn strings_equal(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ArrayKind {
+    String,
+    Bits,
+    Other,
+}
+
+struct ArrayView {
+    dimensions: Vec<usize>,
+    kind: ArrayKind,
+}
+
+fn array_slot(ctx: &ThreadContext, word: Word, slot: usize) -> Result<Word, ObjectError> {
+    get(ctx, word, widetag::NON_SIMPLE_ARRAY, slot)
+}
+
+fn array_index(ctx: &ThreadContext, word: Word, slot: usize) -> Result<usize, ObjectError> {
+    array_slot(ctx, word, slot)?
+        .as_fixnum()
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or(ObjectError::Layout)
+}
+
+impl ArrayView {
+    fn new(ctx: &ThreadContext, word: Word) -> Result<Option<Self>, ObjectError> {
+        let tag = ncl_sys::object_widetag(&ctx.thread, word);
+        if !matches!(
+            tag,
+            Some(
+                widetag::STRING
+                    | widetag::SIMPLE_VECTOR
+                    | widetag::SPECIALIZED_ARRAY
+                    | widetag::NON_SIMPLE_ARRAY
+            )
+        ) {
+            return Ok(None);
+        }
+        let mut dimensions = array_dimensions(ctx, word)?;
+        let element_type = if tag == Some(widetag::STRING) {
+            ArrayElementType::Character
+        } else if tag == Some(widetag::SIMPLE_VECTOR) {
+            ArrayElementType::T
+        } else if tag == Some(widetag::SPECIALIZED_ARRAY) {
+            specialized_array_element_type(ctx, word)?
+        } else {
+            let rank = dimensions.len();
+            let base = array_offset::DYNAMIC_BASE + rank;
+            let flags = array_slot(ctx, word, base + 3)?
+                .as_fixnum()
+                .and_then(|n| u64::try_from(n).ok())
+                .ok_or(ObjectError::Layout)?;
+            if flags & array_offset::FLAG_HAS_FILL_POINTER != 0 {
+                if rank != 1 {
+                    return Err(ObjectError::Layout);
+                }
+                let fill = array_index(ctx, word, base)?;
+                if fill > dimensions[0] {
+                    return Err(ObjectError::Layout);
+                }
+                dimensions[0] = fill;
+            }
+            ArrayElementType::from_word(array_slot(ctx, word, array_offset::ELEMENT_TYPE)?)?
+        };
+        let kind = if dimensions.len() == 1 {
+            match element_type {
+                ArrayElementType::Character
+                | ArrayElementType::BaseChar
+                | ArrayElementType::Nil => ArrayKind::String,
+                ArrayElementType::Bit => ArrayKind::Bits,
+                _ => ArrayKind::Other,
+            }
+        } else {
+            ArrayKind::Other
+        };
+        Ok(Some(Self { dimensions, kind }))
+    }
+
+    fn total(&self) -> Result<usize, ObjectError> {
+        self.dimensions
+            .iter()
+            .try_fold(1_usize, |total, dim| total.checked_mul(*dim))
+            .ok_or(ObjectError::Layout)
+    }
+}
+
+fn array_element(
     ctx: &ThreadContext,
-    left: Word,
-    right: Word,
-    fold: bool,
-) -> Result<bool, ObjectError> {
-    if ncl_sys::object_widetag(&ctx.thread, left) != Some(widetag::STRING)
-        || ncl_sys::object_widetag(&ctx.thread, right) != Some(widetag::STRING)
-    {
-        return Ok(false);
-    }
-    let length = string_length(ctx, left)?;
-    if length != string_length(ctx, right)? {
-        return Ok(false);
-    }
-    for index in 0..length {
-        let left_char = string_ref(ctx, left, index)?;
-        let right_char = string_ref(ctx, right, index)?;
-        if (if fold {
-            char_downcase(left_char)
-        } else {
-            left_char
-        }) != (if fold {
-            char_downcase(right_char)
-        } else {
-            right_char
-        }) {
-            return Ok(false);
+    mut word: Word,
+    mut index: usize,
+) -> Result<Word, ObjectError> {
+    let mut seen = Vec::new();
+    loop {
+        match ncl_sys::object_widetag(&ctx.thread, word) {
+            Some(widetag::STRING) => {
+                return string_ref(ctx, word, index).map(|c| Word::character(u32::from(c)));
+            }
+            Some(widetag::SIMPLE_VECTOR) => return simple_vector_ref(ctx, word, index),
+            Some(widetag::SPECIALIZED_ARRAY) => return specialized_array_ref(ctx, word, index),
+            Some(widetag::NON_SIMPLE_ARRAY) => {
+                if seen.contains(&word) {
+                    return Err(ObjectError::Layout);
+                }
+                seen.push(word);
+                let dims = array_dimensions(ctx, word)?;
+                let total = dims
+                    .iter()
+                    .try_fold(1_usize, |n, d| n.checked_mul(*d))
+                    .ok_or(ObjectError::Layout)?;
+                if index >= total {
+                    return Err(ObjectError::TypeError);
+                }
+                let base = array_offset::DYNAMIC_BASE + dims.len();
+                index = index
+                    .checked_add(array_index(ctx, word, base + 2)?)
+                    .ok_or(ObjectError::Layout)?;
+                word = array_slot(ctx, word, base + 1)?;
+            }
+            _ => return Err(ObjectError::TypeError),
         }
     }
-    Ok(true)
 }
 
 /// Whether both words are characters that differ at most in case.
@@ -187,25 +304,88 @@ fn content_hash(
     fold: bool,
     depth: usize,
 ) -> Result<u64, ObjectError> {
+    content_hash_cached(ctx, word, fold, depth, &mut HashMap::new())
+}
+
+fn content_hash_cached(
+    ctx: &ThreadContext,
+    word: Word,
+    fold: bool,
+    depth: usize,
+    memo: &mut HashMap<(u64, usize), u64>,
+) -> Result<u64, ObjectError> {
     if depth > 64 {
         return Ok(0);
     }
-    if ncl_sys::object_widetag(&ctx.thread, word) == Some(widetag::STRING) {
-        let mut hash = 0xcbf2_9ce4_8422_2325;
-        for index in 0..string_length(ctx, word)? {
-            update_string_hash(&mut hash, string_ref(ctx, word, index)?, fold);
+    if let Some(hash) = memo.get(&(word.bits(), depth)) {
+        return Ok(*hash);
+    }
+    let hash = content_hash_compute(ctx, word, fold, depth, memo)?;
+    memo.insert((word.bits(), depth), hash);
+    Ok(hash)
+}
+
+fn content_hash_compute(
+    ctx: &ThreadContext,
+    word: Word,
+    fold: bool,
+    depth: usize,
+    memo: &mut HashMap<(u64, usize), u64>,
+) -> Result<u64, ObjectError> {
+    if let Some(view) = ArrayView::new(ctx, word)? {
+        if fold {
+            if depth >= 4 {
+                return Ok(0);
+            }
+            let mut hash = view
+                .dimensions
+                .iter()
+                .fold(0xcbf2_9ce4_8422_2325_u64, |h, d| {
+                    h.rotate_left(7) ^ *d as u64
+                });
+            for index in 0..view.total()?.min(16) {
+                hash = hash.rotate_left(7)
+                    ^ content_hash_cached(
+                        ctx,
+                        array_element(ctx, word, index)?,
+                        true,
+                        depth + 1,
+                        memo,
+                    )?;
+            }
+            return Ok(hash);
         }
-        return Ok(hash);
+        if view.kind == ArrayKind::String {
+            let mut hash = 0xcbf2_9ce4_8422_2325;
+            for index in 0..view.total()? {
+                let code = array_element(ctx, word, index)?
+                    .as_character()
+                    .and_then(char::from_u32)
+                    .ok_or(ObjectError::Layout)?;
+                update_string_hash(&mut hash, code, false);
+            }
+            return Ok(hash);
+        }
+        if view.kind == ArrayKind::Bits {
+            let mut hash = 0_u64;
+            for index in 0..view.total()? {
+                hash =
+                    hash.rotate_left(7) ^ atom_hash(ctx, array_element(ctx, word, index)?, false)?;
+            }
+            return Ok(hash);
+        }
+        return atom_hash(ctx, word, false);
     }
     if word.is_cons() {
         return Ok(
-            content_hash(ctx, cons_part(ctx, word, 0)?, fold, depth + 1)?.rotate_left(7)
-                ^ content_hash(ctx, cons_part(ctx, word, 1)?, fold, depth + 1)?,
+            content_hash_cached(ctx, cons_part(ctx, word, 0)?, fold, depth + 1, memo)?
+                .rotate_left(7)
+                ^ content_hash_cached(ctx, cons_part(ctx, word, 1)?, fold, depth + 1, memo)?,
         );
     }
     if let Some(slots) = pathname_slots(ctx, word)? {
         return slots.into_iter().try_fold(0, |hash: u64, slot| {
-            Ok(hash.rotate_left(7) ^ content_hash(ctx, slot, fold, depth + 1)?)
+            Ok(hash.rotate_left(7) ^ content_hash_cached(ctx, slot, fold, depth + 1, memo)?)
         });
     }
     atom_hash(ctx, word, fold)
@@ -296,10 +476,92 @@ mod tests {
     use super::{equal, hash_key, string_equal, string_hash};
     use crate::hash_table::HashTest;
     use crate::{
-        Runtime, ThreadContext, make_bignum_from_i128, make_complex, make_cons, make_double,
-        make_ratio, make_string,
+        ArrayElementType, ObjectError, Runtime, ThreadContext, allocate, array_offset,
+        make_bignum_from_i128, make_complex, make_cons, make_double, make_ratio,
+        make_simple_vector, make_specialized_array, make_string, put, simple_vector_set, widetag,
     };
     use ncl_sys::Word;
+
+    #[test]
+    fn equal_arrays_have_identical_hashes() -> Result<(), ObjectError> {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let text = make_string(&mut ctx, &runtime, &['A'])?;
+        let vector = make_simple_vector(&mut ctx, &runtime, &[Word::character(u32::from('a'))])?;
+        let storage = make_simple_vector(
+            &mut ctx,
+            &runtime,
+            &[Word::character(u32::from('A')), Word::NIL],
+        )?;
+        let filled = allocate(
+            &mut ctx,
+            &runtime,
+            widetag::NON_SIMPLE_ARRAY,
+            array_offset::DYNAMIC_BASE + 5,
+        )?;
+        for (slot, value) in [
+            (array_offset::ELEMENT_TYPE, ArrayElementType::T.as_word()),
+            (array_offset::RANK, Word::fixnum(1)),
+            (array_offset::DYNAMIC_BASE, Word::fixnum(2)),
+            (array_offset::DYNAMIC_BASE + 1, Word::fixnum(1)),
+            (array_offset::DYNAMIC_BASE + 2, storage),
+            (array_offset::DYNAMIC_BASE + 3, Word::fixnum(0)),
+            (array_offset::DYNAMIC_BASE + 4, Word::fixnum(2)),
+        ] {
+            put(&mut ctx, filled, slot, value)?;
+        }
+        let expected = hash_key(&ctx, HashTest::Equalp, text)?;
+        assert_eq!(hash_key(&ctx, HashTest::Equalp, vector)?, expected);
+        assert_eq!(hash_key(&ctx, HashTest::Equalp, filled)?, expected);
+        put(
+            &mut ctx,
+            filled,
+            array_offset::ELEMENT_TYPE,
+            ArrayElementType::Character.as_word(),
+        )?;
+        assert_eq!(
+            hash_key(&ctx, HashTest::Equal, text)?,
+            hash_key(&ctx, HashTest::Equal, filled)?
+        );
+        let bit = [Word::fixnum(1), Word::fixnum(0)];
+        let packed = make_specialized_array(&mut ctx, &runtime, ArrayElementType::Bit, &bit)?;
+        let general = make_simple_vector(&mut ctx, &runtime, &bit)?;
+        assert_eq!(
+            hash_key(&ctx, HashTest::Equalp, packed)?,
+            hash_key(&ctx, HashTest::Equalp, general)?
+        );
+        simple_vector_set(&mut ctx, storage, 0, bit[0])?;
+        simple_vector_set(&mut ctx, storage, 1, bit[1])?;
+        put(
+            &mut ctx,
+            filled,
+            array_offset::ELEMENT_TYPE,
+            ArrayElementType::Bit.as_word(),
+        )?;
+        put(
+            &mut ctx,
+            filled,
+            array_offset::DYNAMIC_BASE + 1,
+            Word::fixnum(2),
+        )?;
+        assert_eq!(
+            hash_key(&ctx, HashTest::Equal, packed)?,
+            hash_key(&ctx, HashTest::Equal, filled)?
+        );
+        ctx.thread_access()
+            .set_fail_allocation_after_for_test(0)
+            .map_err(ObjectError::Storage)?;
+        assert!(equal(&ctx, HashTest::Equalp, packed, general)?);
+        assert_eq!(
+            hash_key(&ctx, HashTest::Equalp, packed)?,
+            hash_key(&ctx, HashTest::Equalp, general)?
+        );
+        ctx.thread_access()
+            .set_fail_allocation_after_for_test(usize::MAX)
+            .map_err(ObjectError::Storage)?;
+        Ok(())
+    }
 
     #[test]
     #[expect(

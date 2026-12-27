@@ -108,14 +108,6 @@ pub(super) fn fill_objects(
                     element_type.encode(&elements)?.into_iter(),
                 )?;
             }
-            Record::HashTable { entries, .. } => {
-                let table = HashTable::from_word(word);
-                for (key, value) in entries {
-                    let key = resolve(slots, *key)?;
-                    let value = resolve(slots, *value)?;
-                    table.insert(ctx, runtime, key, value)?;
-                }
-            }
             Record::Structure { slots: fields } => {
                 let layout = runtime.register_structure_layout(fields.len())?;
                 put(
@@ -230,7 +222,17 @@ pub(super) fn fill_objects(
                 put_ref(ctx, word, number_offset::COMPLEX_REAL, real)?;
                 put_ref(ctx, word, number_offset::COMPLEX_IMAG, imag)?;
             }
-            Record::Package { .. } => {}
+            Record::HashTable { .. } | Record::Package { .. } => {}
+        }
+    }
+    for (id, record) in objects.iter().enumerate() {
+        if let Record::HashTable { entries, .. } = record {
+            for (key, value) in entries {
+                let table = HashTable::from_word(
+                    *slots.get(id).ok_or_else(|| invalid("object reference"))?,
+                );
+                table.insert(ctx, runtime, resolve(slots, *key)?, resolve(slots, *value)?)?;
+            }
         }
     }
     Ok(())

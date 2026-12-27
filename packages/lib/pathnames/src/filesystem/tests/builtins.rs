@@ -277,6 +277,30 @@ fn assert_file_error(ctx: &mut ThreadContext, result: Result<Word, ncl_object::O
     ));
 }
 
+#[test]
+fn delete_tree_rejects_non_boolean_policy() -> Result<(), std::io::Error> {
+    let root = TestDirectory::new()?;
+    let tree = root.0.join("tree");
+    std::fs::create_dir(&tree)?;
+    let (runtime, mut ctx) = runtime_and_context();
+    let mut scope = Scope::new(&mut ctx);
+    let pathname = crate::pathname::pathname_from_path(scope.context_mut(), &runtime, &tree)
+        .unwrap_or_else(|error| panic!("pathname: {error:?}"));
+    let pathname = scope.root::<Word>(Local::from_word(pathname));
+    let args = [scope.get(pathname).as_word(), Word::fixnum(0)];
+    assert_eq!(
+        delete_directory_tree_builtin(
+            scope.context_mut(),
+            &runtime,
+            &BuiltinArgs::new(&args),
+            &mut MultipleValues::new(),
+        ),
+        Err(ncl_object::ObjectError::TypeError)
+    );
+    assert!(tree.is_dir());
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn delete_tree_preserves_symlink_targets_and_reports_errors() -> Result<(), std::io::Error> {

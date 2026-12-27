@@ -176,6 +176,24 @@ fn capture_rejects_logical_pathnames_and_functions() -> Result<(), Box<dyn std::
 }
 
 #[test]
+fn capture_rejects_unsupported_nested_functions() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    for source in [
+        "(list 1 (function (lambda (x) x)))",
+        "(vector 1 (function (lambda (x) x)))",
+    ] {
+        let value = runtime.eval(source)?;
+        let value = HeapRootedWord::new(&runtime.context, value)?;
+        let mut capture = Capture::new(&mut runtime)?;
+        let result = runtime.with_evaluator_access(|runtime| capture.form(runtime, value.get()));
+        assert!(
+            matches!(result, Err(RuntimeError::Native(message)) if message.contains("unsupported FASL literal object"))
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn rejects_invalid_character_tag_string_and_trailing_bytes()
 -> Result<(), Box<dyn std::error::Error>> {
     let character = Graph {
@@ -317,6 +335,36 @@ fn rejects_truncated_node_payloads_and_out_of_range_edges() -> Result<(), Box<dy
                 "edge at {offset} of {:?}",
                 graph.nodes[0]
             );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn rejects_forged_counts_before_allocating() -> Result<(), Box<dyn std::error::Error>> {
+    for (node, offsets) in [
+        (Node::Vector(vec![1]), vec![0, 4, 13]),
+        (
+            Node::Bignum {
+                negative: false,
+                limbs: vec![1],
+            },
+            vec![14],
+        ),
+        (Node::String("x".into()), vec![13]),
+    ] {
+        let graph = Graph {
+            forms: vec![0],
+            nodes: vec![node, Node::Nil],
+        };
+        let bytes = graph.encode()?;
+        for offset in offsets {
+            let mut forged = bytes.clone();
+            forged
+                .get_mut(offset..offset + 4)
+                .ok_or("missing count")?
+                .copy_from_slice(&u32::MAX.to_le_bytes());
+            assert!(Graph::decode(&forged).is_err(), "count at {offset}");
         }
     }
     Ok(())

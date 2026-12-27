@@ -162,10 +162,7 @@ pub const REGISTERED_BUILTINS: &[&str] = &[
     clippy::too_many_lines,
     reason = "the function installs the complete file-stream and common stream builtin table"
 )]
-pub fn register(
-    runtime: &Runtime,
-    ctx: &mut ThreadContext,
-) -> Result<(), ObjectError> {
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
     let open = BuiltinImplementation::adapted(
         Builtin {
             lambda_list: LambdaList::with_rest(

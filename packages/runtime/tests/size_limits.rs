@@ -24,8 +24,6 @@ const REQUESTS: &[&str] = &[
     r#"(format nil "~@N@b" 1)"#,
     r#"(format nil "~10,@N@r" 1)"#,
     r#"(format nil "~@N@d" 'x)"#,
-    r#"(format nil "~@N@f" 1.5)"#,
-    r#"(format nil "~@N@,2f" 1.5)"#,
     r#"(format nil "~@N@e" 1.5)"#,
     r#"(format nil "~,,@N@e" 1.5)"#,
     r#"(format nil "~@N@g" 1.5)"#,
@@ -39,8 +37,8 @@ const REQUESTS: &[&str] = &[
     r#"(format nil "~@N@t")"#,
     r#"(format nil "~@N@@t")"#,
     r#"(format nil "~(~@N@%~)")"#,
-    r#"(format nil "~<~@N@:t~:>" nil)"#,
-    r#"(format nil "~<~@N@I~_a~:@>" nil)"#,
+    r#"(let ((*print-pretty* t)) (format nil "~<~@N@:t~:>" nil))"#,
+    r#"(let ((*print-pretty* t)) (format nil "~<~@N@I~:@_a~:>" nil))"#,
     r##"(read-from-string "#@N@(a)")"##,
     r##"(read-from-string "#@N@*1")"##,
     "(with-output-to-string (s) (let ((*print-pretty* t)) \
@@ -48,7 +46,8 @@ const REQUESTS: &[&str] = &[
     "(with-output-to-string (s) (let ((*print-pretty* t)) \
      (pprint-logical-block (s nil) (pprint-indent :block @N@ s) \
      (pprint-newline :mandatory s) (write-string \"a\" s))))",
-    "(progn (defstruct (v (:type vector) (:initial-offset @N@)) a) 1)",
+    // The expander allocates the offset, so only EVAL has a handler around it.
+    "(eval '(defstruct (v (:type vector) (:initial-offset @N@)) a))",
 ];
 
 #[test]

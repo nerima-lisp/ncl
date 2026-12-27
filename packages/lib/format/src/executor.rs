@@ -1,8 +1,8 @@
 //! Shared execution state and control traversal.
 
 use ncl_object::{
-    Bignum, ObjectRef, Runtime, SizeLimit, ThreadContext, Word, bignum_limbs, bignum_sign,
-    classify_object,
+    AdmittedCount, Bignum, ObjectRef, Runtime, SizeLimit, ThreadContext, Word, bignum_limbs,
+    bignum_sign, classify_object,
 };
 use ncl_printer::{
     CharSink, LayoutEvent, LayoutText, NewlineKind, PrintError, PrintOptions, StringSink, write,
@@ -236,15 +236,20 @@ impl FormatOutput<'_> {
             .less(self.written.saturating_mul(CHARACTER_BYTES))
     }
 
+    /// Admit `count` more characters of output.
+    fn admit(&self, count: usize) -> Result<AdmittedCount, FormatError> {
+        self.room().admit(count, CHARACTER_BYTES).map_err(|error| {
+            FormatError::new(0, None, FormatErrorKind::Print(PrintError::Object(error)))
+        })
+    }
+
     /// Write `count` copies of `character`, refusing them all when they do not fit.
     pub(crate) fn write_repeated(
         &mut self,
         character: char,
         count: usize,
     ) -> Result<(), FormatError> {
-        let count = self.room().admit(count, CHARACTER_BYTES).map_err(|error| {
-            FormatError::new(0, None, FormatErrorKind::Print(PrintError::Object(error)))
-        })?;
+        let count = self.admit(count)?;
         for _ in 0..count.get() {
             self.write_char(character)?;
         }
@@ -252,9 +257,7 @@ impl FormatOutput<'_> {
     }
 
     pub(crate) fn write_char(&mut self, character: char) -> Result<(), FormatError> {
-        self.room().admit(1, CHARACTER_BYTES).map_err(|error| {
-            FormatError::new(0, None, FormatErrorKind::Print(PrintError::Object(error)))
-        })?;
+        self.admit(1)?;
         if let Some(recording) = &mut self.recording {
             recording.push_char(character);
         } else {

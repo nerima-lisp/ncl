@@ -62,10 +62,10 @@ impl StandardGeneric {
         }
     }
 
-    const fn leading(self) -> Option<usize> {
+    const fn leading(self) -> usize {
         match self {
-            Self::MakeInstance | Self::AllocateInstance | Self::InitializeInstance | Self::ReinitializeInstance => Some(1),
-            Self::SharedInitialize | Self::ChangeClass | Self::UpdateDifferentClass => Some(2),
+            Self::MakeInstance | Self::AllocateInstance | Self::InitializeInstance | Self::ReinitializeInstance => 1,
+            Self::SharedInitialize | Self::ChangeClass | Self::UpdateDifferentClass => 2,
         }
     }
 
@@ -106,9 +106,7 @@ macro_rules! standard_generic_entry {
             let generic = $generic;
             let name = generic.name();
             let leading = generic.leading();
-            if let Some(leading) = leading
-                && !args.as_slice().len().saturating_sub(leading).is_multiple_of(2)
-            {
+            if !args.as_slice().len().saturating_sub(leading).is_multiple_of(2) {
                 ctx.set_pending_lisp_error(ncl_object::LispError::ProgramError(ncl_object::ProgramError::OddKeywordArguments));
                 return Err(ObjectError::TypeError);
             }

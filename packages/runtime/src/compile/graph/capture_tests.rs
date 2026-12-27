@@ -45,7 +45,7 @@ fn initialization_restores_nested_literals_and_self_reference()
         (defparameter *nested-init-loaded* #.(make-instance 'nested-init-item))";
     std::fs::write(&path, source)?;
     let mut runtime = Runtime::new()?;
-    let fasl = runtime.compile_file(&path)?;
+    let (fasl, _) = runtime.compile_file(&path)?;
     let loaded = runtime.load_file(&fasl);
     std::fs::remove_file(path)?;
     std::fs::remove_file(fasl)?;
@@ -348,7 +348,7 @@ fn file_capture_keeps_a_read_time_instance() -> Result<(), Box<dyn std::error::E
     std::fs::write(&path, source)?;
     let mut runtime = Runtime::new()?;
     runtime.eval("(defvar *file-capture-calls* 0)")?;
-    let fasl = runtime.compile_file(&path)?;
+    let (fasl, _) = runtime.compile_file(&path)?;
     let bytes = std::fs::read(&fasl)?;
     let image = ncl_objfile::FaslReader::read(&bytes, super::super::host_architecture(), 0)?;
     let graph = super::super::decode_payload(&image.sections.debug)?;
@@ -385,7 +385,7 @@ fn file_load_initializes_a_read_time_instance() -> Result<(), Box<dyn std::error
         (defparameter *file-init-loaded* #.*file-init-object*)";
     std::fs::write(&path, source)?;
     let mut runtime = Runtime::new()?;
-    let fasl = runtime.compile_file(&path)?;
+    let (fasl, _) = runtime.compile_file(&path)?;
     let image = ncl_objfile::FaslReader::read(
         &std::fs::read(&fasl)?,
         super::super::host_architecture(),
@@ -455,7 +455,7 @@ fn file_load_restores_the_class_in_an_instance_creation_form()
         (defparameter *file-class-loaded* #.(make-instance 'file-class-item :value 42))";
     std::fs::write(&path, source)?;
     let mut runtime = Runtime::new()?;
-    let fasl = runtime
+    let (fasl, _) = runtime
         .compile_file(&path)
         .map_err(|error| format!("compile: {error}"))?;
     let loaded = runtime

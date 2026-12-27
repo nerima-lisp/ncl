@@ -1,6 +1,55 @@
 use super::{Capture, Graph, Node, Restore};
 use crate::{Runtime, RuntimeError};
-use ncl_object::HeapRootedWord;
+use ncl_object::hash_table::{HashTest, Weakness};
+use ncl_object::{ArrayElementType, HeapRootedWord};
+
+#[test]
+fn shared_creation_graph_is_walked_in_linear_work() -> Result<(), Box<dyn std::error::Error>> {
+    let width: u32 = 24;
+    let mut nodes = vec![Node::Nil];
+    nodes.extend((0..width).map(|_| Node::Instance {
+        creation: 0,
+        initialization: None,
+    }));
+    let vector = u32::try_from(nodes.len())?;
+    nodes.push(Node::Vector((1..=width).collect()));
+    nodes.extend((0..width).map(|_| Node::Instance {
+        creation: vector,
+        initialization: None,
+    }));
+    let graph = Graph {
+        forms: vec![],
+        nodes,
+    };
+    let mut visits = 0;
+    graph.validate_creation_dependencies(&mut visits)?;
+    let nodes = graph.nodes.len();
+    let edges = usize::try_from(width)? * 3;
+    assert!(
+        visits <= 4 * (nodes + edges),
+        "{visits} visits for {nodes} nodes and {edges} edges"
+    );
+    Ok(())
+}
+
+#[test]
+fn deep_creation_dependencies_do_not_recurse() {
+    let mut nodes = vec![Node::Nil];
+    for previous in 0..2048_u32 {
+        nodes.push(Node::Vector(vec![previous]));
+    }
+    nodes.push(Node::Instance {
+        creation: 2048,
+        initialization: None,
+    });
+    let mut graph = Graph {
+        forms: vec![],
+        nodes,
+    };
+    assert!(graph.encode().is_ok());
+    graph.nodes[0] = Node::Vector(vec![2049]);
+    assert!(graph.encode().is_err());
+}
 
 #[test]
 fn restore_rejects_a_direct_creation_cycle() -> Result<(), Box<dyn std::error::Error>> {
@@ -287,6 +336,22 @@ fn rejects_truncated_node_payloads_and_out_of_range_edges() -> Result<(), Box<dy
         Node::Double(1.5_f64.to_bits()),
         Node::Ratio(1, 2),
         Node::Complex(1, 2),
+        Node::Array {
+            element_type: ArrayElementType::T,
+            dimensions: vec![2],
+            adjustable: true,
+            fill_pointer: Some(1),
+            displacement: None,
+            simple: false,
+            elements: vec![1, 2],
+        },
+        Node::HashTable {
+            test: HashTest::Eql,
+            weakness: Weakness::None,
+            rehash_size: 1,
+            rehash_threshold: 2,
+            entries: vec![(1, 2)],
+        },
     ];
     for node in nodes {
         let graph = Graph {

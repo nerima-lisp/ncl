@@ -350,7 +350,8 @@ pub fn accepted_new_instance_arguments<'ctx>(
     declared: Vec<ncl_object::Handle<'ctx>>,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     let mut keywords = declared;
-    for name in ["ALLOCATE-INSTANCE", "INITIALIZE-INSTANCE", "SHARED-INITIALIZE"] {
+    const NAMES: [&str; 3] = ["ALLOCATE-INSTANCE", "INITIALIZE-INSTANCE", "SHARED-INITIALIZE"];
+    for name in NAMES {
         let symbol = scope.intern(runtime, COMMON_LISP, name)?;
         let registry = method_registry(scope, runtime, symbol)?;
         let entries = dispatch_list_to_handles(scope, registry)?;

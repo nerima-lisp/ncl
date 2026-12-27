@@ -112,7 +112,7 @@ fn arrays_survive_another_process() -> TestResult {
     let (fasl, _) = runtime.compile_file(&source)?;
     child(
         &fasl,
-        "(let* ((view (aref *fasl-behavior* 0)) (base (aref *fasl-behavior* 1)) (cycle (aref *fasl-behavior* 2))) (and (eq (array-displacement view) base) (= (aref view 0) 2) (= (aref view 1) 3) (eq (aref base 0 0) base) (eq (aref cycle 0) cycle)))",
+        "(let* ((view (aref *fasl-behavior* 0)) (base (aref *fasl-behavior* 1)) (cycle (aref *fasl-behavior* 2))) (and (equal (array-dimensions base) '(2 2)) (equal (array-dimensions view) '(2)) (eq (array-displacement view) base) (= (aref view 0) 2) (= (aref view 1) 3) (eq (aref base 0 0) base) (eq (aref cycle 0) cycle)))",
         "T",
     )?;
     std::fs::remove_file(fasl)?;

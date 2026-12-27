@@ -6,7 +6,7 @@ use crate::{
     specialized_array_ref, string_length, string_ref, widetag,
 };
 use ncl_sys::Word;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// CL `eql`: identity, or numbers of the same type and value.
 ///
@@ -38,7 +38,7 @@ fn content_equal(
     fold: bool,
 ) -> Result<bool, ObjectError> {
     let mut pending = Vec::new();
-    let mut seen = Vec::new();
+    let mut seen = HashSet::new();
     let mut next = Some((left, right));
     while let Some((left, right)) = next.take().or_else(|| pending.pop()) {
         if left == right || (fold && characters_equal(left, right)) {
@@ -53,10 +53,9 @@ fn content_equal(
             if left_view.dimensions != right_view.dimensions {
                 return Ok(false);
             }
-            if seen.contains(&(left, right)) {
+            if !seen.insert((left.bits(), right.bits())) {
                 continue;
             }
-            seen.push((left, right));
             for index in 0..left_view.total()? {
                 pending.push((
                     array_element(ctx, left, index)?,
@@ -69,11 +68,8 @@ fn content_equal(
             return Ok(false);
         }
         if left.is_cons() && right.is_cons() {
-            if fold {
-                if seen.contains(&(left, right)) {
-                    continue;
-                }
-                seen.push((left, right));
+            if fold && !seen.insert((left.bits(), right.bits())) {
+                continue;
             }
             pending.push((cons_part(ctx, left, 1)?, cons_part(ctx, right, 1)?));
             pending.push((cons_part(ctx, left, 0)?, cons_part(ctx, right, 0)?));
@@ -343,7 +339,9 @@ fn content_hash_compute(
                 .fold(0xcbf2_9ce4_8422_2325_u64, |h, d| {
                     h.rotate_left(7) ^ *d as u64
                 });
-            for index in 0..view.total()?.min(16) {
+            let total = view.total()?;
+            let limit = if depth == 0 { total } else { total.min(16) };
+            for index in 0..limit {
                 hash = hash.rotate_left(7)
                     ^ content_hash_cached(
                         ctx,
@@ -481,6 +479,37 @@ mod tests {
         make_simple_vector, make_specialized_array, make_string, put, simple_vector_set, widetag,
     };
     use ncl_sys::Word;
+
+    #[test]
+    fn equalp_hash_uses_the_tail_of_a_top_level_vector() -> Result<(), ObjectError> {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let mut elements = [Word::fixnum(1); 32];
+        let left = make_simple_vector(&mut ctx, &runtime, &elements)?;
+        elements[31] = Word::fixnum(2);
+        let right = make_simple_vector(&mut ctx, &runtime, &elements)?;
+        assert_ne!(
+            hash_key(&ctx, HashTest::Equalp, left)?,
+            hash_key(&ctx, HashTest::Equalp, right)?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn equalp_hash_distinguishes_many_large_vector_tails() -> Result<(), ObjectError> {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let mut hashes = std::collections::HashSet::new();
+        let mut elements = [Word::fixnum(1); 256];
+        for tail in 0..128 {
+            elements[255] = Word::fixnum(tail);
+            let vector = make_simple_vector(&mut ctx, &runtime, &elements)?;
+            assert!(hashes.insert(hash_key(&ctx, HashTest::Equalp, vector)?));
+        }
+        Ok(())
+    }
 
     #[test]
     fn equal_arrays_have_identical_hashes() -> Result<(), ObjectError> {

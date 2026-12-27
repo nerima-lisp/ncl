@@ -338,7 +338,6 @@ fn defer_slots(
 }
 
 /// The value that `entries`, taken from a table with `test`, hold under `key`.
-///
 fn value_under(
     ctx: &ThreadContext,
     test: HashTest,

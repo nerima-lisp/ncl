@@ -74,6 +74,74 @@ fn directory_returns_sorted_matches_for_nested_wildcards() {
     assert_eq!(actual_paths, [first_file, second_file]);
 }
 
+#[cfg(unix)]
+#[test]
+fn directory_reports_exhausted_file_descriptors() -> Result<(), Box<dyn std::error::Error>> {
+    let output = std::process::Command::new("sh")
+        .args(["-c", "ulimit -n 64 2>/dev/null || true; exec \"$@\"", "_"])
+        .arg(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "filesystem::tests::builtins::directory_fd_exhaustion_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("NCL_PATHNAMES_FD_CHILD", "1")
+        .output()?;
+    assert!(
+        output.status.success(),
+        "child failed: {}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "runs in an isolated child process"]
+fn directory_fd_exhaustion_child() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::var_os("NCL_PATHNAMES_FD_CHILD").is_none() {
+        return directory_reports_exhausted_file_descriptors();
+    }
+    let root = TestDirectory::new()?;
+    let keep = root.0.join("keep");
+    std::fs::write(&keep, "contents")?;
+    let (runtime, mut ctx) = runtime_and_context();
+    let mut scope = Scope::new(&mut ctx);
+    let pattern = root.0.join("*");
+    let pattern = scope.make_string(
+        &runtime,
+        &pattern.to_string_lossy().chars().collect::<Vec<_>>(),
+    )?;
+    let args = [scope.get(pattern).as_word()];
+    let mut files = Vec::new();
+    for _ in 0..256 {
+        match std::fs::File::open("/dev/null") {
+            Ok(file) => files.push(file),
+            Err(_) => break,
+        }
+    }
+    let error = std::fs::read_dir(&root.0)
+        .err()
+        .ok_or("file descriptors were not exhausted")?;
+    assert!(!matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+    ));
+    let result = directory_builtin(
+        scope.context_mut(),
+        &runtime,
+        &BuiltinArgs::new(&args),
+        &mut MultipleValues::new(),
+    );
+    drop(files);
+    assert_file_error(scope.context_mut(), result);
+    assert_eq!(std::fs::read_to_string(keep)?, "contents");
+    Ok(())
+}
+
 #[test]
 fn pathname_directory_returns_absolute_mode_and_parent_components() {
     let (_directory, first_file, _second_file) = create_files();
@@ -279,6 +347,33 @@ fn assert_file_error(ctx: &mut ThreadContext, result: Result<Word, ncl_object::O
             ncl_object::typed::ConditionErrorData::FileError { .. }
         ))
     ));
+}
+
+#[test]
+fn delete_tree_rejects_missing_policy_without_deleting() -> Result<(), std::io::Error> {
+    let root = TestDirectory::new()?;
+    let tree = root.0.join("tree");
+    std::fs::create_dir(&tree)?;
+    let keep = tree.join("keep");
+    std::fs::write(&keep, "contents")?;
+    let (runtime, mut ctx) = runtime_and_context();
+    let mut scope = Scope::new(&mut ctx);
+    let pathname = crate::pathname::pathname_from_path(scope.context_mut(), &runtime, &tree)
+        .unwrap_or_else(|error| panic!("pathname: {error:?}"));
+    let pathname = scope.root::<Word>(Local::from_word(pathname));
+    let args = [scope.get(pathname).as_word()];
+    assert_eq!(
+        delete_directory_tree_builtin(
+            scope.context_mut(),
+            &runtime,
+            &BuiltinArgs::new(&args),
+            &mut MultipleValues::new(),
+        ),
+        Err(ncl_object::ObjectError::TypeError)
+    );
+    assert!(tree.is_dir());
+    assert_eq!(std::fs::read_to_string(keep)?, "contents");
+    Ok(())
 }
 
 #[test]

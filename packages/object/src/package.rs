@@ -250,8 +250,9 @@ impl Package {
                         *package,
                     )?;
                     let keyword = runtime.find_package(ctx, "KEYWORD") == Some(*package);
-                    let external =
-                        keyword || runtime.find_package(ctx, "COMMON-LISP") == Some(*package);
+                    let external = keyword
+                        || (runtime.find_package(ctx, "COMMON-LISP") == Some(*package)
+                            && crate::common_lisp_symbols::is_standard(name));
                     let table_slot = if external { EXTERNAL } else { INTERNAL };
                     let status = if table_slot == EXTERNAL {
                         FindStatus::External

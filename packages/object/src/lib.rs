@@ -12,6 +12,7 @@ mod character_case;
 mod character_name;
 mod classify;
 mod code;
+mod common_lisp_symbols;
 pub mod cons;
 mod context;
 mod control_extensions;
@@ -62,6 +63,7 @@ pub use code::code_slot;
 pub use code::{
     CodeObject, code_constants, code_debug, code_entry, code_size, code_stack_map, make_code_object,
 };
+pub use common_lisp_symbols::intern_standard_common_lisp_symbols;
 pub use cons::{rplaca, rplacd};
 pub use context::ThreadContext;
 pub use float::{ExactReal, ratio_to_f64, real_to_f64};

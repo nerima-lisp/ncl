@@ -311,6 +311,11 @@ pub(super) fn lower_checked_ops(
                     vec![i64::from(region.0)],
                     definition.binding_targets.clone(),
                 ),
+                ncl_ir::HandlerKind::SingleBinding => (
+                    RuntimeFunction::EnterSingleBinding,
+                    vec![i64::from(region.0)],
+                    definition.binding_targets.clone(),
+                ),
             };
             let checked = checked_call(assembler, context, |assembler| {
                 lower_runtime_builtin(
@@ -335,7 +340,9 @@ pub(super) fn lower_checked_ops(
             let runtime_function = match definition.kind {
                 ncl_ir::HandlerKind::Catch => RuntimeFunction::LeaveCatch,
                 ncl_ir::HandlerKind::UnwindProtect => RuntimeFunction::LeaveUnwindProtect,
-                ncl_ir::HandlerKind::Progv => RuntimeFunction::LeaveProgv,
+                ncl_ir::HandlerKind::Progv | ncl_ir::HandlerKind::SingleBinding => {
+                    RuntimeFunction::LeaveProgv
+                }
             };
             let checked = checked_call(assembler, context, |assembler| {
                 lower_runtime_builtin(

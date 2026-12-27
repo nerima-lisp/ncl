@@ -29,6 +29,8 @@ use ncl_sys::ControlFrameKind;
 use crate::roots::HeapRootedWord;
 use crate::{ObjectError, ThreadContext, Word, car, cdr, set_symbol_value, symbol_value};
 
+mod single_binding;
+
 /// One `progv` binding: the special variable symbol and the value it held
 /// before this frame rebound it.
 #[derive(Debug)]

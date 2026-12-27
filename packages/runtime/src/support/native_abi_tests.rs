@@ -372,3 +372,65 @@ fn native_abi_reports_control_context_offsets() -> Result<(), Box<dyn std::error
     }
     Ok(())
 }
+
+#[test]
+fn native_abi_resolves_binding_entry_and_rejects_unavailable_entries()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ncl_codegen::{AbiError, ContextField, RuntimeFunction};
+    let object = ncl_object::Runtime::new()?;
+    let abi = NativeAbi {
+        object: &object,
+        undefined_function_stub: 0,
+        type_error_list_constant_index: None,
+    };
+    let layout = ncl_sys::thread_layout();
+    assert_eq!(
+        abi.field_offset(ContextField::TlabBump)?,
+        i32::try_from(layout.tlab_bump)?
+    );
+    assert_eq!(
+        abi.field_offset(ContextField::TlabLimit)?,
+        i32::try_from(layout.tlab_limit)?
+    );
+    assert_eq!(
+        abi.runtime_address(RuntimeFunction::EnterSingleBinding)?,
+        u64::try_from(crate::nonlocal::native_enter_single_binding as *const () as usize)?
+    );
+    for entry in [
+        RuntimeFunction::AllocateSlow,
+        RuntimeFunction::Unwind,
+        RuntimeFunction::Builtin,
+        RuntimeFunction::ConstantTable,
+    ] {
+        assert_eq!(
+            abi.runtime_address(entry),
+            Err(AbiError::UnsupportedRuntimeFunction(entry))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn native_single_binding_rejects_a_non_symbol_without_installing_a_frame()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ncl_object::{ObjectError, ThreadContext, Word};
+    use std::ptr::NonNull;
+
+    let object = ncl_object::Runtime::new()?;
+    let mut context = ThreadContext::new();
+    let thread = context.thread_access().as_non_null();
+    let mut invocation = super::NativeInvocation {
+        object: &object,
+        context: &mut context,
+    };
+    let previous =
+        ncl_sys::replace_native_context(thread, Some(NonNull::from(&mut invocation).cast()));
+    let result =
+        crate::nonlocal::native_enter_single_binding(thread, 0, Word::fixnum(7), Word::fixnum(9));
+    let _ = ncl_sys::replace_native_context(thread, previous);
+
+    assert_eq!(result, Word::NIL);
+    assert_eq!(context.take_pending(), Some(ObjectError::TypeError));
+    assert_eq!(context.dynamic_frame_depth(), 0);
+    Ok(())
+}

@@ -218,8 +218,7 @@ pub(super) fn element_type_designator(
     if let Ok(element_type) = fast_element_type_designator(ctx, expanded.get()) {
         return Ok(element_type);
     }
-    let specifier = ncl_types::parse_type_specifier_with_runtime(ctx, runtime, expanded.get())
-        .map_err(|_| ObjectError::TypeError)?;
+    let specifier = ncl_types::parse_type_specifier_with_runtime(ctx, runtime, expanded.get())?;
 
     if contains_unexpanded_deftype(&specifier) {
         return Err(ObjectError::TypeError);

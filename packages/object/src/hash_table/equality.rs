@@ -1,12 +1,12 @@
 use super::HashTest;
-use super::pathname::{pathname_slots, pathnames_equal};
+use super::pathname::pathnames_equal;
 use crate::{
-    ArrayElementType, ObjectError, ThreadContext, array_dimensions, array_offset, char_downcase,
+    ArrayElementType, ObjectError, ThreadContext, array_dimensions, array_offset,
     fold_character_code, get, simple_vector_ref, specialized_array_element_type,
     specialized_array_ref, string_length, string_ref, widetag,
 };
 use ncl_sys::Word;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// CL `eql`: identity, or numbers of the same type and value.
 ///
@@ -31,6 +31,7 @@ pub(super) fn equal(
     }
 }
 
+/// Distinct cyclic cons keys may not terminate under EQUAL.
 fn content_equal(
     ctx: &ThreadContext,
     left: Word,
@@ -281,144 +282,8 @@ fn numeric_equal(
     })
 }
 
-pub(super) fn hash_key(
-    ctx: &ThreadContext,
-    test: HashTest,
-    word: Word,
-) -> Result<u64, ObjectError> {
-    match test {
-        HashTest::Eq => Ok(crate::hash_table::sxhash(word)),
-        HashTest::Eql => atom_hash(ctx, word, false),
-        HashTest::Equal => content_hash(ctx, word, false, 0),
-        HashTest::Equalp => content_hash(ctx, word, true, 0),
-    }
-}
-
-fn content_hash(
-    ctx: &ThreadContext,
-    word: Word,
-    fold: bool,
-    depth: usize,
-) -> Result<u64, ObjectError> {
-    content_hash_cached(ctx, word, fold, depth, &mut HashMap::new())
-}
-
-fn content_hash_cached(
-    ctx: &ThreadContext,
-    word: Word,
-    fold: bool,
-    depth: usize,
-    memo: &mut HashMap<(u64, usize), u64>,
-) -> Result<u64, ObjectError> {
-    if depth > 64 {
-        return Ok(0);
-    }
-    if let Some(hash) = memo.get(&(word.bits(), depth)) {
-        return Ok(*hash);
-    }
-    let hash = content_hash_compute(ctx, word, fold, depth, memo)?;
-    memo.insert((word.bits(), depth), hash);
-    Ok(hash)
-}
-
-fn content_hash_compute(
-    ctx: &ThreadContext,
-    word: Word,
-    fold: bool,
-    depth: usize,
-    memo: &mut HashMap<(u64, usize), u64>,
-) -> Result<u64, ObjectError> {
-    if let Some(view) = ArrayView::new(ctx, word)? {
-        if fold {
-            if depth >= 4 {
-                return Ok(0);
-            }
-            let mut hash = view
-                .dimensions
-                .iter()
-                .fold(0xcbf2_9ce4_8422_2325_u64, |h, d| {
-                    h.rotate_left(7) ^ *d as u64
-                });
-            let total = view.total()?;
-            let limit = if depth == 0 { total } else { total.min(16) };
-            for index in 0..limit {
-                hash = hash.rotate_left(7)
-                    ^ content_hash_cached(
-                        ctx,
-                        array_element(ctx, word, index)?,
-                        true,
-                        depth + 1,
-                        memo,
-                    )?;
-            }
-            return Ok(hash);
-        }
-        if view.kind == ArrayKind::String {
-            let mut hash = 0xcbf2_9ce4_8422_2325;
-            for index in 0..view.total()? {
-                let code = array_element(ctx, word, index)?
-                    .as_character()
-                    .and_then(char::from_u32)
-                    .ok_or(ObjectError::Layout)?;
-                update_string_hash(&mut hash, code, false);
-            }
-            return Ok(hash);
-        }
-        if view.kind == ArrayKind::Bits {
-            let mut hash = 0_u64;
-            for index in 0..view.total()? {
-                hash =
-                    hash.rotate_left(7) ^ atom_hash(ctx, array_element(ctx, word, index)?, false)?;
-            }
-            return Ok(hash);
-        }
-        return atom_hash(ctx, word, false);
-    }
-    if word.is_cons() {
-        return Ok(
-            content_hash_cached(ctx, cons_part(ctx, word, 0)?, fold, depth + 1, memo)?
-                .rotate_left(7)
-                ^ content_hash_cached(ctx, cons_part(ctx, word, 1)?, fold, depth + 1, memo)?,
-        );
-    }
-    if let Some(slots) = pathname_slots(ctx, word)? {
-        return slots.into_iter().try_fold(0, |hash: u64, slot| {
-            Ok(hash.rotate_left(7) ^ content_hash_cached(ctx, slot, fold, depth + 1, memo)?)
-        });
-    }
-    atom_hash(ctx, word, fold)
-}
-
-/// The hash of a number by its type and value, and of any other object by its
-/// identity. With `fold`, the two zeros of a float hash alike, and so do
-/// characters that differ only in case.
-fn atom_hash(ctx: &ThreadContext, word: Word, fold: bool) -> Result<u64, ObjectError> {
-    if let Some(hash) = numeric_hash(ctx, word, fold)? {
-        return Ok(hash);
-    }
-    let key = match word.as_character() {
-        Some(code) if fold => Word::character(fold_character_code(code)),
-        Some(_) | None => word,
-    };
-    Ok(crate::hash_table::sxhash(key))
-}
-
-pub(super) fn string_hash(value: &str) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325;
-    for character in value.chars() {
-        update_string_hash(&mut hash, character, false);
-    }
-    hash
-}
-
-fn update_string_hash(hash: &mut u64, character: char, fold: bool) {
-    let character = if fold {
-        char_downcase(character)
-    } else {
-        character
-    };
-    *hash = (*hash ^ u64::from(u32::from(character))).wrapping_mul(0x0100_0000_01b3);
-}
+mod hash;
+pub(super) use hash::{hash_key, string_hash};
 
 fn cons_part(ctx: &ThreadContext, word: Word, slot: usize) -> Result<Word, ObjectError> {
     ncl_sys::read_cons_word(&ctx.thread, word, slot).ok_or(ObjectError::Storage(
@@ -426,48 +291,8 @@ fn cons_part(ctx: &ThreadContext, word: Word, slot: usize) -> Result<Word, Objec
     ))
 }
 
-fn numeric_hash(ctx: &ThreadContext, word: Word, fold: bool) -> Result<Option<u64>, ObjectError> {
-    Ok(match ncl_sys::object_widetag(&ctx.thread, word) {
-        Some(widetag::BIGNUM) => Some(
-            crate::bignum_limbs(ctx, crate::Bignum::from_word(word))?
-                .into_iter()
-                .fold(
-                    u64::from(crate::bignum_sign(ctx, crate::Bignum::from_word(word))?),
-                    |hash, limb| hash.rotate_left(5) ^ u64::from(limb),
-                ),
-        ),
-        Some(widetag::DOUBLE_FLOAT) => Some(double_key(ctx, word, fold)?),
-        Some(widetag::RATIO) => Some(
-            content_hash(
-                ctx,
-                crate::ratio_numerator(ctx, crate::Ratio::from_word(word))?,
-                fold,
-                0,
-            )? ^ content_hash(
-                ctx,
-                crate::ratio_denominator(ctx, crate::Ratio::from_word(word))?,
-                fold,
-                0,
-            )?
-            .rotate_left(11),
-        ),
-        Some(widetag::COMPLEX) => Some(
-            content_hash(
-                ctx,
-                crate::complex_real(ctx, crate::Complex::from_word(word))?,
-                fold,
-                0,
-            )? ^ content_hash(
-                ctx,
-                crate::complex_imag(ctx, crate::Complex::from_word(word))?,
-                fold,
-                0,
-            )?
-            .rotate_left(11),
-        ),
-        _ => None,
-    })
-}
-
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod collision_tests;

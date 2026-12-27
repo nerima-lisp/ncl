@@ -1,0 +1,46 @@
+name: M1 G13 formal and standalone comparison
+on:
+  push:
+    branches: [prof/m1-g13-formal]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Build standard release
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/normal" cargo build --locked --release
+      - name: Build release with symbols
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/symbols" CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build --locked --release
+      - name: Measure standard supervisor and standalone runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          mkdir -p "$RUNNER_TEMP/g13-formal"
+          output="$RUNNER_TEMP/g13-formal"
+          status=0
+          python3 conformance/cl-bench/driver_supervisor.py --engine sbcl --runner "$SBCL_BIN" --driver conformance/cl-bench/sbcl-driver.lisp --cwd "$corpus" --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 > "$output/sbcl.json" 2> "$output/sbcl.stderr" || status=$?
+          test "$status" -le 1
+          export NCL_CL_BENCH_SBCL_RESULTS="$output/sbcl.json"
+          status=0
+          (cd "$corpus" && timeout 17400 "$GITHUB_WORKSPACE/conformance/cl-bench/ncl-driver.sh" "$RUNNER_TEMP/normal/release/ncl" default) > "$output/formal.json" 2> "$output/formal.stderr" || status=$?
+          test "$status" -le 1
+          python3 .github/prof/m1_g13_formal_pair.py "$corpus" "$RUNNER_TEMP/normal/release/ncl" "$RUNNER_TEMP/symbols/release/ncl" "$output"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-g13-formal-pair
+          path: ${{ runner.temp }}/g13-formal/
+          if-no-files-found: warn

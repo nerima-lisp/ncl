@@ -23,6 +23,17 @@ pub fn replace_native_context(
     unsafe { thread.as_ptr().as_mut()?.replace_native_context(context) }
 }
 
+struct NativeContextGuard {
+    thread: NonNull<Thread>,
+    previous: Option<NonNull<()>>,
+}
+
+impl Drop for NativeContextGuard {
+    fn drop(&mut self) {
+        let _ = replace_native_context(self.thread, self.previous);
+    }
+}
+
 /// Enter native code with this invocation installed, then restore the previous context.
 pub fn enter_with_native_context<T, R>(
     thread: NonNull<Thread>,
@@ -30,7 +41,8 @@ pub fn enter_with_native_context<T, R>(
     enter: impl FnOnce(NonNull<Thread>) -> R,
 ) -> (R, bool) {
     let previous = replace_native_context(thread, Some(NonNull::from(invocation).cast()));
+    let guard = NativeContextGuard { thread, previous };
     let result = enter(thread);
-    let _ = replace_native_context(thread, previous);
+    drop(guard);
     (result, previous.is_some())
 }

@@ -72,3 +72,36 @@ fn nested_reentry_restores_access_and_native_context() {
             .is_some_and(|state| Rc::ptr_eq(&state, &outer))
     );
 }
+
+#[test]
+fn panic_restores_the_previous_native_context() {
+    let mut context = ThreadContext::new();
+    let thread = context.thread_access().as_non_null();
+    let mut outer = 7_u8;
+    let ((), had_caller) = ncl_sys::enter_with_native_context(thread, &mut outer, |thread| {
+        let previous = ncl_sys::replace_native_context(thread, None);
+        assert!(previous.is_some());
+        assert!(ncl_sys::replace_native_context(thread, previous).is_none());
+        let panic = std::panic::catch_unwind(|| {
+            let mut inner = 9_u8;
+            ncl_sys::enter_with_native_context(thread, &mut inner, |_| panic!("nested panic"));
+        });
+        assert!(panic.is_err());
+        let restored = ncl_sys::replace_native_context(thread, None);
+        assert_eq!(restored, previous);
+        assert!(ncl_sys::replace_native_context(thread, restored).is_none());
+        assert_eq!(
+            ncl_sys::with_native_context(thread, |value: &mut u8| *value),
+            Some(7)
+        );
+    });
+    assert!(!had_caller);
+    assert!(ncl_sys::with_native_context(thread, |_: &mut u8| ()).is_none());
+
+    let panic = std::panic::catch_unwind(|| {
+        let mut invocation = 11_u8;
+        ncl_sys::enter_with_native_context(thread, &mut invocation, |_| panic!("outer panic"));
+    });
+    assert!(panic.is_err());
+    assert!(ncl_sys::with_native_context(thread, |_: &mut u8| ()).is_none());
+}

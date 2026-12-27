@@ -16,17 +16,6 @@ const STRUCTURE_REST: ncl_object::Parameter = ncl_object::Parameter {
     name: BuiltinName::new("SLOT"),
     ty: ncl_object::ParameterType::Any,
 };
-fn direct_registration(
-    package: BuiltinPackage,
-    name: &'static str,
-    arity: BuiltinArity,
-    callback: ncl_object::RustBuiltin,
-) -> Registration {
-    Registration {
-        identifier: BuiltinIdentifier::new(package, BuiltinName::new(name)),
-        implementation: BuiltinImplementation::direct(descriptor(arity), callback),
-    }
-}
 
 include!("lib_registration_direct.rs");
 

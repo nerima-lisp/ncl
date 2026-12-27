@@ -16,7 +16,7 @@ use ncl_object::Word;
 const CL: &str = "COMMON-LISP";
 const EXT: &str = "NCL-EXT";
 
-const ENTRIES: [(&str, &str, usize, &str); 42] = [
+const ENTRIES: [(&str, &str, usize, &str); 44] = [
     (CL, "+", 2, "+"),
     (CL, "-", 2, "-"),
     (CL, "*", 2, "*"),
@@ -54,6 +54,8 @@ const ENTRIES: [(&str, &str, usize, &str); 42] = [
     (CL, "AREF", 4, "%AREF-4"),
     (EXT, "AREF-SET", 3, "%AREF-SET-3"),
     (EXT, "AREF-SET", 4, "%AREF-SET-4"),
+    (EXT, "AREF-SET", 5, "%PACK-SUBSCRIPTS-3"),
+    (EXT, "AREF-SET", 5, "%AREF-SET-PACKED-3"),
     (CL, "SVREF", 2, "%SVREF-2"),
     (EXT, "SVREF-SET", 3, "%SVREF-SET-3"),
     (CL, "%STRUCTURE-REF", 3, "%%STRUCTURE-REF-3"),
@@ -139,4 +141,38 @@ fn a_local_function_of_the_same_name_is_called_instead() {
         let entries = direct_entries(&mut fx, form);
         assert!(!entries.iter().any(|used| used == entry), "{name}");
     }
+}
+
+#[test]
+fn three_subscript_store_has_a_safepoint_between_entries() {
+    let mut fx = Fixture::new();
+    let operator = fx.intern(EXT, "AREF-SET");
+    let form = call(&mut fx, operator, 5);
+    let expr = fx.expand(form).expect("expand");
+    let lowered = lower_toplevel(&expr).expect("lower");
+    verify(&lowered.entry).expect("verify");
+    let ops: Vec<_> = lowered
+        .entry
+        .blocks
+        .iter()
+        .flat_map(|block| &block.ops)
+        .collect();
+    let pack = ops
+        .iter()
+        .position(
+            |op| matches!(&op.kind, OpKind::Builtin { name, .. } if name == "%PACK-SUBSCRIPTS-3"),
+        )
+        .expect("pack");
+    let store = ops
+        .iter()
+        .position(
+            |op| matches!(&op.kind, OpKind::Builtin { name, .. } if name == "%AREF-SET-PACKED-3"),
+        )
+        .expect("store");
+    assert!(pack < store);
+    assert!(
+        ops[pack + 1..store]
+            .iter()
+            .any(|op| matches!(op.kind, OpKind::Safepoint))
+    );
 }

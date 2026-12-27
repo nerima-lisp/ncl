@@ -56,6 +56,7 @@ UNSUPPORTED = {
     )],
     # usocket is not patched: the error is the undefined backend function.
     "usocket": [('(usocket:socket-connect "127.0.0.1" 1)', "SOCKET-CONNECT-INTERNAL")],
+    "trivial-gray-streams": [],
     "closer-mop": [(f"(c2mop:{call})", name) for call, name in (
         ("finalize-inheritance (find-class 'integer)", "FINALIZE-INHERITANCE"),
         ("validate-superclass (find-class 'integer) (find-class 'number)", "VALIDATE-SUPERCLASS"),
@@ -97,6 +98,35 @@ SUPPORTED = {
     ],
     "static-vectors": [],
     "usocket": [],
+    "trivial-gray-streams": [
+        "(progn (defclass gray-read-probe "
+        "(trivial-gray-streams:fundamental-character-input-stream) ()) "
+        "(defmethod trivial-gray-streams:stream-read-sequence "
+        "((stream gray-read-probe) sequence start end &key) "
+        "(declare (ignore stream end)) (setf (aref sequence start) #\\x) (+ start 1)) "
+        "(let ((buffer (make-string 4 :initial-element #\\_))) "
+        "(and (= (read-sequence buffer (make-instance 'gray-read-probe) :start 1 :end 3) 2) "
+        "(string= buffer \"_x__\"))))",
+        "(progn (defclass gray-write-probe "
+        "(trivial-gray-streams:fundamental-character-output-stream) "
+        "((written :initform nil :accessor gray-probe-written))) "
+        "(defmethod trivial-gray-streams:stream-write-sequence "
+        "((stream gray-write-probe) sequence start end &key) "
+        "(setf (gray-probe-written stream) (subseq sequence start end)) sequence) "
+        "(let ((stream (make-instance 'gray-write-probe)) (source \"abcd\")) "
+        "(and (eq (write-sequence source stream :start 1 :end 3) source) "
+        "(string= (gray-probe-written stream) \"bc\"))))",
+        "(progn (defclass gray-position-probe "
+        "(trivial-gray-streams:fundamental-character-input-stream) "
+        "((position :initform 7 :accessor gray-probe-position))) "
+        "(defmethod trivial-gray-streams:stream-file-position ((stream gray-position-probe)) "
+        "(gray-probe-position stream)) "
+        "(defmethod (setf trivial-gray-streams:stream-file-position) "
+        "(value (stream gray-position-probe)) (setf (gray-probe-position stream) value) t) "
+        "(let ((stream (make-instance 'gray-position-probe))) "
+        "(and (= (file-position stream) 7) (file-position stream 2) "
+        "(= (file-position stream) 2))))",
+    ],
     "closer-mop": [
         "(c2mop:classp (find-class 'integer))",
         "(not (c2mop:classp 1))",
@@ -152,6 +182,9 @@ class Unsupported(unittest.TestCase):
 
     def test_trivial_garbage(self):
         self.check("trivial-garbage")
+
+    def test_trivial_gray_streams(self):
+        self.check("trivial-gray-streams")
 
     def test_bordeaux_threads(self):
         self.check("bordeaux-threads")

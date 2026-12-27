@@ -51,7 +51,7 @@ fn start(failures: usize) -> (Runtime, ThreadContext, Arc<AtomicUsize>) {
 }
 
 fn activate_evaluator(ctx: &mut ThreadContext) {
-    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
 }
 
 fn package(ctx: &mut ThreadContext, runtime: &Runtime, name: &str) -> Package {

@@ -1,3 +1,15 @@
+fn direct_registration(
+    package: BuiltinPackage,
+    name: &'static str,
+    arity: BuiltinArity,
+    callback: ncl_object::RustBuiltin,
+) -> Registration {
+    Registration {
+        identifier: BuiltinIdentifier::new(package, BuiltinName::new(name)),
+        implementation: BuiltinImplementation::direct(descriptor(arity), callback),
+    }
+}
+
 const DIRECT_BUILTINS: [DirectBuiltin; 28] = [
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,

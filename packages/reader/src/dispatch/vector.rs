@@ -1,8 +1,9 @@
 //! `#(` and `#*` vector literals.
 
+use ncl_arrays::{array_row_major_set, make_filled_vector};
 use ncl_object::{
-    ArrayElementType, HeapRootedWord, Runtime, ThreadContext, Word, make_simple_vector,
-    make_specialized_array,
+    ArrayElementType, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word,
+    make_simple_vector, make_specialized_array, with_rooted_slice,
 };
 
 use crate::error::ReadError;
@@ -14,23 +15,38 @@ pub(super) fn sized_length(number: i64) -> Result<usize, ReadError> {
     usize::try_from(number).map_err(|_| ReadError::NumberOutOfRange)
 }
 
-/// Extend `elements` to the `#n` length by repeating the last one (CLHS 2.4.8.3).
-fn fill_to_length<T: Clone>(elements: &mut Vec<T>, length: Option<usize>) -> Result<(), ReadError> {
-    let Some(length) = length else {
-        return Ok(());
-    };
-    if length < elements.len() {
-        return Err(ReadError::ArraySyntax);
+/// The requested `#n` length, when it asks for more than the `supplied`
+/// elements, which then repeat the last one (CLHS 2.4.8.3).
+fn extended_length(supplied: usize, length: Option<usize>) -> Result<Option<usize>, ReadError> {
+    match length {
+        Some(length) if length < supplied || (supplied == 0 && length > 0) => {
+            Err(ReadError::ArraySyntax)
+        }
+        Some(length) if length > supplied => Ok(Some(length)),
+        Some(_) | None => Ok(None),
     }
-    if length == elements.len() {
-        return Ok(());
-    }
-    let last = elements.last().cloned().ok_or(ReadError::ArraySyntax)?;
-    elements
-        .try_reserve_exact(length - elements.len())
-        .map_err(|_| ReadError::NumberOutOfRange)?;
-    elements.resize(length, last);
-    Ok(())
+}
+
+/// A vector of `length` elements: `elements`, then the last of them repeated.
+///
+/// The vector is allocated in the heap at its full length, so no Rust buffer is
+/// sized from the `#n` prefix.
+fn make_extended_vector(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    element_type: ArrayElementType,
+    elements: &[Word],
+    length: usize,
+) -> Result<Word, ReadError> {
+    with_rooted_slice(ctx, elements, |ctx, elements| {
+        let last = elements.last().copied().ok_or(ObjectError::Layout)?;
+        let vector = make_filled_vector(ctx, runtime, element_type, length, last)?;
+        for (index, element) in elements.iter().enumerate() {
+            array_row_major_set(ctx, vector, index, *element)?;
+        }
+        Ok(vector)
+    })
+    .map_err(ReadError::from)
 }
 
 /// Read a `#(` or `#n(` vector literal.
@@ -48,9 +64,11 @@ pub(super) fn read_vector(
     if is_read_suppressed(ctx, runtime, opts)? {
         return Ok(Word::NIL);
     }
-    let mut elements = proper_list(ctx, list.get())?.ok_or(ReadError::ArraySyntax)?;
-    fill_to_length(&mut elements, length)?;
-    Ok(make_simple_vector(ctx, runtime, &elements)?)
+    let elements = proper_list(ctx, list.get())?.ok_or(ReadError::ArraySyntax)?;
+    match extended_length(elements.len(), length)? {
+        Some(length) => make_extended_vector(ctx, runtime, ArrayElementType::T, &elements, length),
+        None => Ok(make_simple_vector(ctx, runtime, &elements)?),
+    }
 }
 
 /// Read a `#*` or `#n*` bit vector literal.
@@ -66,7 +84,7 @@ pub(super) fn read_bit_vector(
     if is_read_suppressed(ctx, runtime, opts)? {
         return Ok(Word::NIL);
     }
-    let mut bits = token
+    let bits = token
         .iter()
         .flat_map(Token::characters)
         .map(|c| {
@@ -77,11 +95,13 @@ pub(super) fn read_bit_vector(
                 .ok_or(ReadError::ArraySyntax)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    fill_to_length(&mut bits, length)?;
-    Ok(make_specialized_array(
-        ctx,
-        runtime,
-        ArrayElementType::Bit,
-        &bits,
-    )?)
+    match extended_length(bits.len(), length)? {
+        Some(length) => make_extended_vector(ctx, runtime, ArrayElementType::Bit, &bits, length),
+        None => Ok(make_specialized_array(
+            ctx,
+            runtime,
+            ArrayElementType::Bit,
+            &bits,
+        )?),
+    }
 }

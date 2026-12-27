@@ -5,7 +5,7 @@ use ncl_printer::PrintOptions;
 
 use crate::dispatch::{LineDirective, TextDirective, ValueDirective};
 use crate::executor::{
-    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter,
+    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter, repeated,
 };
 use crate::model::Directive;
 
@@ -85,14 +85,12 @@ fn execute_value(
     let padding = width.saturating_sub(length).max(0);
     let padding = usize::try_from(padding)
         .map_err(|_| FormatError::at(directive, FormatErrorKind::InvalidParameter))?;
-    let mut field = String::with_capacity(rendered.len().saturating_add(padding));
-    if directive.at_sign {
-        field.extend(std::iter::repeat_n(padchar, padding));
-    }
-    field.push_str(&rendered);
-    if !directive.at_sign {
-        field.extend(std::iter::repeat_n(padchar, padding));
-    }
+    let padding = repeated(output.room(), padchar, padding, directive)?;
+    let field = if directive.at_sign {
+        padding + &rendered
+    } else {
+        rendered + &padding
+    };
     output.write_str(&field)
 }
 
@@ -182,22 +180,16 @@ fn execute_line(
             } else {
                 '\u{c}'
             };
-            for _ in 0..count {
-                output.write_char(character)?;
-            }
+            output.write_repeated(character, count)?;
         }
         LineDirective::Ampersand => {
             if count > 0 && !output.line_start {
                 output.write_char('\n')?;
             }
-            for _ in 1..count {
-                output.write_char('\n')?;
-            }
+            output.write_repeated('\n', count.saturating_sub(1))?;
         }
         LineDirective::Tilde => {
-            for _ in 0..count {
-                output.write_char('~')?;
-            }
+            output.write_repeated('~', count)?;
         }
         LineDirective::Newline => {
             if directive.at_sign {

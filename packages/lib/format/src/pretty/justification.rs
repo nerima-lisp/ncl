@@ -1,4 +1,5 @@
-use ncl_printer::StringSink;
+use ncl_object::SizeLimit;
+use ncl_printer::{PrintError, StringSink};
 
 use crate::executor::{
     ControlFrame, ExecutionState, Flow, FormatOutput, ResolvedParameter, execute_control,
@@ -130,6 +131,8 @@ fn render_justified(
     let mut line_width = UNKNOWN_LINE_WIDTH;
     let mut spare = 0;
     let mut prefix_escaped = false;
+    // The clauses are all held until the field is built, so they share the room.
+    let mut room = output.room();
     let prefix_control = segments.first().zip(
         segments
             .get(1)
@@ -137,7 +140,8 @@ fn render_justified(
             .filter(|separator| separator.colon),
     );
     if let Some((segment, separator)) = prefix_control {
-        let (rendered_prefix, flow) = render_segment(state, &segment.control)?;
+        let (rendered_prefix, flow) = render_segment(state, &segment.control, room)?;
+        room = room.less(rendered_prefix.len());
         prefix = rendered_prefix;
         prefix_escaped = flow != Flow::Continue;
         if !prefix_escaped {
@@ -151,14 +155,15 @@ fn render_justified(
     let mut pieces = Vec::new();
     if !prefix_escaped {
         for segment in segments.iter().skip(first) {
-            let (rendered, flow) = render_segment(state, &segment.control)?;
+            let (rendered, flow) = render_segment(state, &segment.control, room)?;
             if flow != Flow::Continue {
                 break;
             }
+            room = room.less(rendered.len());
             pieces.push(rendered);
         }
     }
-    let field = justify(&pieces, mincol, colinc, minpad, padchar, directive)?;
+    let field = justify(&pieces, mincol, colinc, minpad, padchar, room, directive)?;
     if special_prefix
         && !prefix_escaped
         && output
@@ -175,9 +180,10 @@ fn render_justified(
 fn render_segment(
     state: &mut ExecutionState<'_>,
     control: &FormatControl,
+    room: SizeLimit,
 ) -> Result<(String, Flow), FormatError> {
     let mut sink = StringSink::new();
-    let flow = execute_control(state, control, &mut FormatOutput::new(&mut sink))?;
+    let flow = execute_control(state, control, &mut FormatOutput::new(&mut sink, room))?;
     Ok((sink.into_string(), flow))
 }
 
@@ -215,6 +221,7 @@ fn justify(
     colinc: usize,
     minpad: usize,
     padchar: char,
+    room: SizeLimit,
     directive: &Directive,
 ) -> Result<String, FormatError> {
     let widths = pieces
@@ -248,12 +255,16 @@ fn justify(
             )
             .ok_or_else(|| FormatError::at(directive, FormatErrorKind::InvalidParameter))?
     };
+    // No pad below is longer than the field, so admitting it covers them all.
+    room.admit(width, size_of::<char>()).map_err(|error| {
+        FormatError::at(directive, FormatErrorKind::Print(PrintError::Object(error)))
+    })?;
     let extra = width
         .checked_sub(text_width)
         .ok_or_else(|| FormatError::at(directive, FormatErrorKind::InvalidParameter))?;
     if pieces.len() <= 1 && !directive.colon && !directive.at_sign {
         let piece = pieces.first().map_or("", String::as_str);
-        return Ok(format!("{}{}", pad(padchar, extra), piece));
+        return Ok(pad(padchar, extra) + piece);
     }
     let leading = usize::from(directive.colon);
     let trailing = usize::from(directive.at_sign);

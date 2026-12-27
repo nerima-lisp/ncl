@@ -4,13 +4,15 @@ mod unicode_data;
 
 mod builtins {
     use crate::unicode_data;
-    use ncl_arrays::{array_row_major_ref, array_row_major_set, is_string, vector_length};
+    use ncl_arrays::{
+        array_row_major_ref, array_row_major_set, is_string, make_filled_vector, vector_length,
+    };
     use ncl_object::{
-        Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-        BuiltinName, BuiltinPackage, Character, LambdaList, LispError, MultipleValues, ObjectError,
-        ObjectType, Package, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word,
-        char_downcase, char_upcase, set_symbol_constant, set_symbol_value, simple_vector_length,
-        simple_vector_ref,
+        Arity, ArrayElementType, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier,
+        BuiltinImplementation, BuiltinName, BuiltinPackage, Character, LambdaList, LispError,
+        MultipleValues, ObjectError, ObjectType, Package, Parameter, ParameterType, ProgramError,
+        Runtime, ThreadContext, Word, char_downcase, char_upcase, set_symbol_constant,
+        set_symbol_value, simple_vector_length, simple_vector_ref,
     };
 
     include!("builtins/character.rs");

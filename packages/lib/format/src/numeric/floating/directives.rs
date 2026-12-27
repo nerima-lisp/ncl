@@ -1,12 +1,12 @@
 use super::common::{
     character_parameter, check_precision, decimal_order, default_exponential_precision,
     default_fixed_precision, exponential_core, fallback, field, fixed_core, free_float,
-    integer_parameter, invalid, number_value, optional_character, repeated, scaled,
-    shortest_fraction_digits, sign, signed, signed_parameter, significant_digits,
+    integer_parameter, invalid, number_value, optional_character, scaled, shortest_fraction_digits,
+    sign, signed, signed_parameter, significant_digits,
 };
 use crate::dispatch::FloatingDirective;
 use crate::executor::{
-    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter,
+    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter, repeated,
 };
 use crate::model::Directive;
 
@@ -59,7 +59,7 @@ fn fixed(
             },
             |digits| (digits, false),
         );
-        let mut text = fixed_core(value, digits, None, trim, directive)?;
+        let mut text = fixed_core(output.room(), value, digits, None, trim, directive)?;
         if let Some(width) = width {
             let available = width.saturating_sub(sign(value, directive.at_sign).len());
             if text.chars().count() > available
@@ -77,6 +77,7 @@ fn fixed(
         text
     };
     output.write_str(&field(
+        output.room(),
         signed(&text, value, directive.at_sign),
         width,
         pad,
@@ -108,6 +109,7 @@ fn exponential(
     let default_digits = default_exponential_precision(value, scale);
     let digits = precision.unwrap_or(default_digits);
     let mut text = exponential_core(
+        output.room(),
         value,
         digits,
         scale,
@@ -124,6 +126,7 @@ fn exponential(
         text = format!("{integer}.{exponent_char}{exponent}");
     }
     output.write_str(&field(
+        output.room(),
         signed(&text, value, directive.at_sign),
         width,
         pad,
@@ -165,7 +168,14 @@ fn general(
     if !value.is_finite() {
         let absolute = value.abs().to_string();
         let text = signed(&absolute, value, directive.at_sign);
-        return output.write_str(&field(text, width, pad, overflow, directive)?);
+        return output.write_str(&field(
+            output.room(),
+            text,
+            width,
+            pad,
+            overflow,
+            directive,
+        )?);
     }
     let order = decimal_order(value).ok_or_else(|| invalid(directive))?;
     let n = if value == 0.0 { 1 } else { order };
@@ -181,18 +191,20 @@ fn general(
     if (0..=d).contains(&dd) {
         let fractional = usize::try_from(dd).map_err(|_| invalid(directive))?;
         let fixed_width = width.map(|width| width.saturating_sub(exponent_chars));
-        let fixed = fixed_core(value, fractional, None, false, directive)?;
+        let fixed = fixed_core(output.room(), value, fractional, None, false, directive)?;
         let mut text = field(
+            output.room(),
             signed(&fixed, value, directive.at_sign),
             fixed_width,
             pad,
             overflow,
             directive,
         )?;
-        text.push_str(&repeated(' ', exponent_chars, directive)?);
+        text.push_str(&repeated(output.room(), ' ', exponent_chars, directive)?);
         output.write_str(&text)
     } else {
         let text = exponential_core(
+            output.room(),
             value,
             digits,
             scale,
@@ -201,6 +213,7 @@ fn general(
             directive,
         )?;
         output.write_str(&field(
+            output.room(),
             signed(&text, value, directive.at_sign),
             width,
             pad,
@@ -228,15 +241,22 @@ fn monetary(
     let Some(value) = number_value(state, word, directive)? else {
         return fallback(directive, state, output, word, Some(width));
     };
-    let body = fixed_core(value, precision, Some(minimum_integer), false, directive)?;
+    let body = fixed_core(
+        output.room(),
+        value,
+        precision,
+        Some(minimum_integer),
+        false,
+        directive,
+    )?;
     let sign = sign(value, directive.at_sign);
     let padding = width.saturating_sub(sign.len() + body.chars().count());
     let mut text = String::new();
     if directive.colon {
         text.push_str(sign);
-        text.push_str(&repeated(pad, padding, directive)?);
+        text.push_str(&repeated(output.room(), pad, padding, directive)?);
     } else {
-        text.push_str(&repeated(pad, padding, directive)?);
+        text.push_str(&repeated(output.room(), pad, padding, directive)?);
         text.push_str(sign);
     }
     text.push_str(&body);

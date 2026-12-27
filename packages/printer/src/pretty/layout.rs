@@ -4,6 +4,8 @@
 //! operators as [`Event`]s at character offsets. [`layout`] turns both into the
 //! final text. It reads no Lisp object.
 
+use ncl_object::{ObjectError, SizeLimit};
+
 /// The kind of a conditional newline.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NewlineKind {
@@ -91,11 +93,41 @@ struct Layout<'a> {
     column: usize,
     line: usize,
     blocks: Vec<Block>,
+    /// What the output, blanks included, may take; absent for operators built
+    /// outside a runtime.
+    room: Option<SizeLimit>,
+}
+
+/// [`layout_within`] for operators whose blanks fit any heap.
+#[cfg(test)]
+pub fn layout(text: &[char], events: &[(usize, Event)], limits: Limits, column: usize) -> String {
+    lay(text, events, limits, column, None).unwrap_or_default()
 }
 
 /// Lay out `text` under `events`, which are ordered by offset. The text starts
 /// at column `column` of the output.
-pub fn layout(text: &[char], events: &[(usize, Event)], limits: Limits, column: usize) -> String {
+///
+/// # Errors
+///
+/// Returns a storage error when the blanks the operators ask for do not fit
+/// `room`.
+pub fn layout_within(
+    text: &[char],
+    events: &[(usize, Event)],
+    limits: Limits,
+    column: usize,
+    room: SizeLimit,
+) -> Result<String, ObjectError> {
+    lay(text, events, limits, column, Some(room))
+}
+
+fn lay(
+    text: &[char],
+    events: &[(usize, Event)],
+    limits: Limits,
+    column: usize,
+    room: Option<SizeLimit>,
+) -> Result<String, ObjectError> {
     let mut state = Layout {
         text,
         events,
@@ -104,24 +136,25 @@ pub fn layout(text: &[char], events: &[(usize, Event)], limits: Limits, column: 
         column,
         line: 0,
         blocks: Vec::new(),
+        room,
     };
     let mut next = 0;
     for offset in 0..=text.len() {
         while let Some((position, event)) = events.get(next)
             && *position <= offset
         {
-            state.apply(next, *position, event);
+            state.apply(next, *position, event)?;
             next += 1;
         }
         if let Some(&character) = text.get(offset) {
             if character == '\n' {
-                state.literal_newline();
+                state.start_line()?;
             } else {
                 state.push(character);
             }
         }
     }
-    state.out
+    Ok(state.out)
 }
 
 impl Layout<'_> {
@@ -130,13 +163,21 @@ impl Layout<'_> {
         self.column += 1;
     }
 
-    fn pad_to(&mut self, column: usize) {
-        while self.column < column {
+    fn blanks(&mut self, count: usize) -> Result<(), ObjectError> {
+        if let Some(room) = self.room {
+            room.admit(self.out.len().saturating_add(count), size_of::<u8>())?;
+        }
+        for _ in 0..count {
             self.push(' ');
         }
+        Ok(())
     }
 
-    fn start_line(&mut self) {
+    fn pad_to(&mut self, column: usize) -> Result<(), ObjectError> {
+        self.blanks(column.saturating_sub(self.column))
+    }
+
+    fn start_line(&mut self) -> Result<(), ObjectError> {
         self.out.push('\n');
         self.column = 0;
         self.line += 1;
@@ -146,18 +187,15 @@ impl Layout<'_> {
             .filter_map(|block| block.per_line.clone())
             .collect();
         for (column, prefix) in prefixes {
-            self.pad_to(column);
+            self.pad_to(column)?;
             for character in prefix.chars() {
                 self.push(character);
             }
         }
+        Ok(())
     }
 
-    fn literal_newline(&mut self) {
-        self.start_line();
-    }
-
-    fn apply(&mut self, index: usize, position: usize, event: &Event) {
+    fn apply(&mut self, index: usize, position: usize, event: &Event) -> Result<(), ObjectError> {
         match event {
             Event::Open { prefix, per_line } => {
                 let start = self.column + prefix;
@@ -187,7 +225,7 @@ impl Layout<'_> {
             Event::Close => {
                 self.blocks.pop();
             }
-            Event::Newline(kind) => self.newline(index, position, *kind),
+            Event::Newline(kind) => self.newline(index, position, *kind)?,
             Event::Indent { current, amount } => {
                 let column = self.column;
                 if let Some(block) = self.blocks.last_mut()
@@ -209,17 +247,21 @@ impl Layout<'_> {
             } => {
                 let section = self.blocks.last().map_or(0, |block| block.section_column);
                 let width = tab_width(self.column, section, *kind, *column, *increment);
-                for _ in 0..width {
-                    self.push(' ');
-                }
+                self.blanks(width)?;
             }
         }
+        Ok(())
     }
 
-    fn newline(&mut self, index: usize, position: usize, kind: NewlineKind) {
+    fn newline(
+        &mut self,
+        index: usize,
+        position: usize,
+        kind: NewlineKind,
+    ) -> Result<(), ObjectError> {
         let line = self.line;
         let Some(block) = self.blocks.last() else {
-            return;
+            return Ok(());
         };
         let miser_break = block.miser && block.broken;
         let broken = block.broken;
@@ -241,14 +283,15 @@ impl Layout<'_> {
             let trimmed = self.out.trim_end_matches(' ').len();
             self.out.truncate(trimmed);
             let indent = self.blocks.last().map_or(0, |block| block.indent);
-            self.start_line();
-            self.pad_to(indent);
+            self.start_line()?;
+            self.pad_to(indent)?;
         }
         let (line, column) = (self.line, self.column);
         if let Some(block) = self.blocks.last_mut() {
             block.section_line = line;
             block.section_column = column;
         }
+        Ok(())
     }
 
     /// The offset of the first newline after event `index` that is not inside

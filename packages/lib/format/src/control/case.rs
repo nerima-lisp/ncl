@@ -25,7 +25,7 @@ pub(super) fn execute(
         return Err(invalid_use(directive));
     }
     let mut sink = StringSink::new();
-    let mut nested = FormatOutput::new(&mut sink);
+    let mut nested = FormatOutput::new(&mut sink, output.room());
     nested.column = output.column;
     nested.line_start = output.line_start;
     nested.recording = output.recording.as_ref().map(|_| LayoutText::new());
@@ -44,7 +44,9 @@ pub(super) fn execute(
         found_word: false,
     };
     if let Some((recording, recorded)) = output.recording.as_mut().zip(recorded) {
-        recording.append(recorded.map_characters(|character| case.convert(character)));
+        let converted = recorded.map_characters(|character| case.convert(character));
+        output.written = output.written.saturating_add(converted.characters().len());
+        recording.append(converted);
         output.column = column;
         output.line_start = line_start;
     } else {

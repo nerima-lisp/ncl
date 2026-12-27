@@ -277,8 +277,6 @@ impl crate::Runtime {
     ) -> Result<T, crate::RuntimeError> {
         self.context
             .set_condition_handler_invoker(crate::function_call::invoke_condition_handler);
-        let evaluator = std::ptr::from_mut(self).cast();
-        let previous_evaluator = self.context.replace_evaluator_runtime(evaluator);
         let previous_access = self
             .context
             .replace_evaluator_access(Some(Rc::clone(&self.access)));
@@ -295,7 +293,6 @@ impl crate::Runtime {
         self.access
             .evaluator
             .clear_pending_undefined_function_condition();
-        self.context.restore_evaluator_runtime(previous_evaluator);
         self.context.restore_evaluator_access(previous_access);
         result
     }

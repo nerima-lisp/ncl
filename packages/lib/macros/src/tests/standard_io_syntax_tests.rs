@@ -47,8 +47,8 @@ fn standard_io_call_arguments(
 fn standard_io_syntax_expansion_binds_standard_values() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
-    register(&runtime, &mut ctx)?;
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
 
     let mut body = symbol(&mut ctx, &runtime, "BODY")?;
     let mut root_tokens = vec![ncl_object::push_root(&mut ctx, &mut body)];

@@ -13,7 +13,7 @@ fn context() -> (Runtime, ThreadContext) {
     let runtime = test_value(Runtime::new());
     let mut ctx = ThreadContext::new();
     test_value(ctx.register(&runtime));
-    test_value(super::super::register(&runtime));
+    test_value(super::super::register(&runtime, &mut ctx));
     (runtime, ctx)
 }
 

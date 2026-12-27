@@ -13,8 +13,8 @@ fn accumulate(kind: r#loop::AccumulatorKind, form: Word) -> r#loop::LoopClause {
 fn loop_clause_expansion_survives_gc_stress_and_strict_forwarding() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
-    register(&runtime, &mut ctx)?;
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     ctx.set_strict_forwarding(true);
 
     let named = symbol(&mut ctx, &runtime, "LOOP-BLOCK")?;
@@ -123,8 +123,8 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
 
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
-    register(&runtime, &mut ctx)?;
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     ctx.set_strict_forwarding(true);
 
     let mut roots = Vec::new();
@@ -411,8 +411,8 @@ fn loop_conditional_clause_expansion_survives_gc_stress_and_strict_forwarding()
 -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
-    register(&runtime, &mut ctx)?;
     ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     ctx.set_strict_forwarding(true);
 
     let i = symbol(&mut ctx, &runtime, "I")?;
@@ -459,3 +459,12 @@ fn loop_conditional_clause_expansion_survives_gc_stress_and_strict_forwarding()
     assert!(ncl_object::pop_root(&mut ctx, root));
     Ok(())
 }
+
+#[test]
+fn registration_rejects_an_unregistered_context() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    assert!(register(&runtime, &mut ctx).is_err());
+    Ok(())
+}
+

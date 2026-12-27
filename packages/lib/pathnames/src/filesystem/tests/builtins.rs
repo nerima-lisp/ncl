@@ -305,6 +305,19 @@ fn delete_tree_rejects_non_boolean_policy() -> Result<(), std::io::Error> {
     Ok(())
 }
 
+#[test]
+fn delete_tree_rejects_wild_pathnames() -> Result<(), std::io::Error> {
+    let root = TestDirectory::new()?;
+    let tree = root.0.join("tree");
+    std::fs::create_dir(&tree)?;
+    std::fs::write(tree.join("keep"), "keep")?;
+    let (runtime, mut ctx) = runtime_and_context();
+    let result = call_delete_tree(&runtime, &mut ctx, &root.0.join("*"), true);
+    assert_file_error(&mut ctx, result);
+    assert_eq!(std::fs::read_to_string(tree.join("keep"))?, "keep");
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn delete_tree_preserves_symlink_targets_and_reports_errors() -> Result<(), std::io::Error> {

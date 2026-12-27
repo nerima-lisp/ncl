@@ -168,7 +168,7 @@ impl Runtime {
     pub fn compile(&mut self, source: &str) -> Result<Word, RuntimeError> {
         self.with_evaluator_access(|runtime| compile::source(runtime, source))
     }
-    /// Compile the forms in a source file and return the path of the FASL.
+    /// Compile a source file and return its FASL path and deferred failure flag.
     ///
     /// Only what CLHS 3.2.3.1 asks for at compile time is executed: definitions
     /// that later forms need, and the matching `eval-when` bodies.
@@ -178,7 +178,7 @@ impl Runtime {
     pub fn compile_file(
         &mut self,
         path: impl AsRef<std::path::Path>,
-    ) -> Result<std::path::PathBuf, RuntimeError> {
+    ) -> Result<(std::path::PathBuf, bool), RuntimeError> {
         let path = path.as_ref();
         let pathname = file_environment::absolute_path(path)?;
         let truename = std::fs::canonicalize(&pathname).map_err(|error| RuntimeError::Io {
@@ -187,11 +187,12 @@ impl Runtime {
         })?;
         self.with_evaluator_access(|runtime| {
             file_environment::enter_compile_file(runtime, &pathname, &truename)?;
-            let compiled = compile::file(runtime, &pathname);
+            let (compiled, failure) =
+                runtime.track_deferred_errors(|runtime| compile::file(runtime, &pathname));
             let restored = runtime.context.leave_progv().map_err(RuntimeError::from);
             match (compiled, restored) {
                 (Err(error), _) | (Ok(_), Err(error)) => Err(error),
-                (Ok(output), Ok(())) => Ok(output),
+                (Ok(output), Ok(())) => Ok((output, failure)),
             }
         })
     }

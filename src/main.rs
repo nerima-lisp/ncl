@@ -67,18 +67,27 @@ fn main() -> std::process::ExitCode {
             let result = if mode == "--compile-file" {
                 runtime
                     .compile_file(&path)
-                    .map(|fasl| Some(fasl.display().to_string()))
+                    .map(|(fasl, failure)| (Some(fasl.display().to_string()), failure))
             } else {
                 runtime
                     .load_file(&path)
-                    .map(|value| (mode != "--script").then(|| runtime.format_result(value)))
+                    .map(|value| {
+                        (
+                            (mode != "--script").then(|| runtime.format_result(value)),
+                            false,
+                        )
+                    })
             };
             match result {
-                Ok(printed) => {
+                Ok((printed, failure)) => {
                     if let Some(text) = printed {
                         println!("{text}");
                     }
-                    std::process::ExitCode::SUCCESS
+                    if failure {
+                        std::process::ExitCode::from(1)
+                    } else {
+                        std::process::ExitCode::SUCCESS
+                    }
                 }
                 Err(error) => {
                     eprintln!("ncl: {error}");

@@ -58,7 +58,7 @@ fn stages(contents: &str) -> TestResult<[String; 3]> {
     let mut loading = recorder()?;
     loading.load_file(&source.0)?;
     let mut compiling = recorder()?;
-    assert_eq!(compiling.compile_file(&source.0)?, source.fasl());
+    assert_eq!(compiling.compile_file(&source.0)?, (source.fasl(), false));
     let mut reloading = recorder()?;
     reloading.load_file(source.fasl())?;
     Ok([

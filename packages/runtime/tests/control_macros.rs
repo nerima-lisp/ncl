@@ -117,7 +117,8 @@ fn fasl_load_with_pass_runner_defers_function_errors_and_propagates_load_errors(
         "(defun deferred-pass-runner () (loop for x from 1 for x from 2))\n\
          (defvar *after-pass-runner-fasl* 42)",
     )?;
-    let fasl = runtime.compile_file(&source)?;
+    let (fasl, failure) = runtime.compile_file(&source)?;
+    assert!(!failure);
     let runs_before_load = runs.get();
     runtime.load_file(&fasl)?;
     assert!(runs.get() > runs_before_load);

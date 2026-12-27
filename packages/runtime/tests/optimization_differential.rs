@@ -62,6 +62,13 @@ fn compile_file(mode: OptimizationMode, path: &Path) -> Result<PathBuf, String> 
     runtime(mode, false)
         .compile_file(path)
         .map_err(|error| error.to_string())
+        .and_then(|(fasl, failure)| {
+            if failure {
+                Err("compile-file reported a deferred failure".to_owned())
+            } else {
+                Ok(fasl)
+            }
+        })
 }
 
 fn source_path() -> PathBuf {

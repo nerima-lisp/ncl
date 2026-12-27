@@ -34,7 +34,7 @@ impl Lisp {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime).expect("context");
         ncl_conditions::register(&runtime, &mut ctx).expect("conditions");
-        ncl_lib_streams::register(&runtime).expect("streams");
+        ncl_lib_streams::register(&runtime, &mut ctx).expect("streams");
         register(&runtime, &mut ctx).expect("format");
         runtime
             .register_builtin(

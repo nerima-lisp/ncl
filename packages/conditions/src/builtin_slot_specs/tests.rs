@@ -1,9 +1,39 @@
-use super::install;
+use super::{install, install_slots};
 use crate::slots::SLOTS_SLOT;
 use ncl_object::{
-    HeapRootedWord, HeapRootedWords, ObjectError, Runtime, ThreadContext, Word, car, cdr,
+    HeapRootedWord, HeapRootedWords, ObjectError, Runtime, Scope, ThreadContext, Word, car, cdr,
     simple_vector_ref,
 };
+
+#[test]
+fn install_slots_keeps_each_keyword_current_during_collection() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    crate::class::install_class(&mut ctx, &runtime, "UNBOUND-SLOT")?;
+    ctx.thread_access().set_conservative_scan_for_test(false);
+    ctx.set_strict_forwarding(true);
+    ctx.set_gc_stress(true);
+    {
+        let mut scope = Scope::new(&mut ctx);
+        install_slots(
+            &runtime,
+            &mut scope,
+            "UNBOUND-SLOT",
+            &["ROOT-TEST-FIRST", "ROOT-TEST-SECOND"],
+        )?;
+    }
+    ctx.set_gc_stress(false);
+    let class = runtime
+        .class(&mut ctx, "UNBOUND-SLOT")
+        .ok_or(ObjectError::Layout)?;
+    let specs = slot_specs(&ctx, class)?;
+    for (index, name) in [(0, "ROOT-TEST-FIRST"), (2, "ROOT-TEST-SECOND")] {
+        let expected = crate::slots::keyword(&mut ctx, &runtime, name)?;
+        assert_eq!(specs.get(index).map(HeapRootedWord::get), Some(expected));
+    }
+    Ok(())
+}
 
 /// A built-in class's direct slots as flat `initarg`, `initform` pairs, keeping the first
 /// initarg of each slot.

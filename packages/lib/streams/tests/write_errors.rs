@@ -47,7 +47,7 @@ fn write_byte_rejects_a_value_outside_one_octet() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     let stream = stream_over(&runtime, &mut ctx, &[Word::fixnum(0), Word::fixnum(0)]);
     assert_eq!(
         call(
@@ -65,7 +65,7 @@ fn write_char_rejects_a_stream_whose_position_is_not_a_fixnum() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     // State kind 0 is a data stream and -2 is a string output stream.
     for kind in [0, -2] {
         let stream = stream_over(
@@ -89,7 +89,7 @@ fn session() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     (runtime, ctx)
 }
 

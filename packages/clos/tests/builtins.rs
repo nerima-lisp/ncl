@@ -222,7 +222,7 @@ fn standard_classes_have_registered_metaobjects_and_supported_precedence() {
         Ok(runtime.class(&mut ctx, "READTABLE").unwrap())
     );
 
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     let make_input = function(&runtime, &mut ctx, "MAKE-STRING-INPUT-STREAM");
     let source = ncl_object::make_string(&mut ctx, &runtime, &['x']).unwrap();
     let string_stream = runtime
@@ -451,7 +451,7 @@ fn class_of_and_typep_recognize_file_streams() {
     ncl_types::builtins::register(&runtime, &mut ctx).unwrap();
     ncl_conditions::register(&runtime, &mut ctx).unwrap();
     ncl_clos::register(&runtime, &mut ctx).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
 
     let open = function(&runtime, &mut ctx, "OPEN");
     let close = function(&runtime, &mut ctx, "CLOSE");

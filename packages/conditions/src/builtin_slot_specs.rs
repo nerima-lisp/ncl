@@ -11,18 +11,21 @@ fn install_slots(
     class_name: &str,
     initarg_names: &[&str],
 ) -> Result<(), ObjectError> {
-    let mut slots = Vec::with_capacity(initarg_names.len());
+    let mut initargs = Vec::with_capacity(initarg_names.len());
     for initarg_name in initarg_names {
         let initarg_word = keyword(scope.context_mut(), runtime, initarg_name)?;
-        let initarg = scope.root(Local::<Word>::from_word(initarg_word));
-        slots.push(SlotSpec {
-            initarg: scope.get(initarg).as_word(),
-            initform: Word::NIL,
-        });
+        initargs.push(scope.root(Local::<Word>::from_word(initarg_word)));
     }
     let class = runtime
         .class(scope.context_mut(), class_name)
         .ok_or(ObjectError::Layout)?;
+    let slots: Vec<_> = initargs
+        .into_iter()
+        .map(|initarg| SlotSpec {
+            initarg: scope.get(initarg).as_word(),
+            initform: Word::NIL,
+        })
+        .collect();
     set_slot_specs(scope.context_mut(), runtime, class, &slots)
 }
 

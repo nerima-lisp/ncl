@@ -52,7 +52,7 @@ fn context() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().expect("runtime");
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).expect("context");
-    ncl_lib_streams::register(&runtime).expect("streams");
+    ncl_lib_streams::register(&runtime, &mut ctx).expect("streams");
     (runtime, ctx)
 }
 

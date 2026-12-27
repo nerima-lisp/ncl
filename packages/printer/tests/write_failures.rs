@@ -132,7 +132,7 @@ fn define(
 fn runtime_with_limited_writes() -> (Runtime, ThreadContext) {
     let (runtime, mut ctx) = context();
     ncl_conditions::register(&runtime, &mut ctx).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     ncl_printer::register(&mut ctx, &runtime).unwrap();
     let writers = ["WRITE-STRING", "WRITE-CHAR"].map(|name| {
         let writer = runtime.function(&mut ctx, "COMMON-LISP", name).unwrap();
@@ -185,7 +185,7 @@ fn characters(ctx: &ThreadContext, string: Word) -> String {
 fn a_sink_failure_at_every_position_stops_the_printer() {
     let (runtime, mut ctx) = context();
     ncl_conditions::register(&runtime, &mut ctx).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     let one = HeapRootedWord::new(&ctx, Word::fixnum(1)).unwrap();
     let text = make_string(&mut ctx, &runtime, &['a', '"']).unwrap();
     let text = HeapRootedWord::new(&ctx, text).unwrap();

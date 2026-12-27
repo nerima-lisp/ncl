@@ -20,7 +20,8 @@ fn close_marks_stream_closed_under_gc_stress_and_strict_forwarding() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("register: {error:?}"));
-    ncl_lib_streams::register(&runtime).unwrap_or_else(|error| panic!("streams: {error:?}"));
+    ncl_lib_streams::register(&runtime, &mut ctx)
+        .unwrap_or_else(|error| panic!("streams: {error:?}"));
     let close = builtin(&runtime, &mut ctx, "CLOSE");
     let read_char = builtin(&runtime, &mut ctx, "READ-CHAR");
     ctx.set_gc_stress(true);
@@ -73,7 +74,8 @@ fn binary_and_state_predicates_run_under_gc_stress_and_strict_forwarding() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("register: {error:?}"));
-    ncl_lib_streams::register(&runtime).unwrap_or_else(|error| panic!("streams: {error:?}"));
+    ncl_lib_streams::register(&runtime, &mut ctx)
+        .unwrap_or_else(|error| panic!("streams: {error:?}"));
     let read_byte = builtin(&runtime, &mut ctx, "READ-BYTE");
     let open_stream_p = builtin(&runtime, &mut ctx, "OPEN-STREAM-P");
     let interactive_stream_p = builtin(&runtime, &mut ctx, "INTERACTIVE-STREAM-P");
@@ -119,7 +121,8 @@ fn open_output_stream_retains_sink_under_gc_stress_and_strict_forwarding() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("register: {error:?}"));
-    ncl_lib_streams::register(&runtime).unwrap_or_else(|error| panic!("streams: {error:?}"));
+    ncl_lib_streams::register(&runtime, &mut ctx)
+        .unwrap_or_else(|error| panic!("streams: {error:?}"));
     let open = builtin(&runtime, &mut ctx, "OPEN");
     let write_char = builtin(&runtime, &mut ctx, "WRITE-CHAR");
     let write_byte = builtin(&runtime, &mut ctx, "WRITE-BYTE");

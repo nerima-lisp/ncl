@@ -10,12 +10,13 @@ pub fn implementation(descriptor: BuiltinDescriptor) -> BuiltinImplementation {
 ///
 /// # Errors
 /// Returns an object error when builtin registration fails.
-pub fn register_initialization_builtins(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
+pub fn register_initialization_builtins(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+) -> Result<(), ObjectError> {
     for descriptor in builtin_descriptors() {
         runtime.register_builtin(
-            &mut ctx,
+            ctx,
             BuiltinIdentifier::new(descriptor.package, descriptor.name),
             implementation(*descriptor),
         )?;
@@ -27,6 +28,6 @@ pub fn register_initialization_builtins(runtime: &Runtime) -> Result<(), ObjectE
 ///
 /// # Errors
 /// Returns an object error when builtin registration fails.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    register_initialization_builtins(runtime)
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    register_initialization_builtins(runtime, ctx)
 }

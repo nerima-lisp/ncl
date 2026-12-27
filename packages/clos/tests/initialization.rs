@@ -22,7 +22,7 @@ fn setup() -> (Runtime, ThreadContext) {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_clos::register(&runtime, &mut ctx).unwrap();
-    initialization::register(&runtime).unwrap();
+    initialization::register(&runtime, &mut ctx).unwrap();
     (runtime, ctx)
 }
 

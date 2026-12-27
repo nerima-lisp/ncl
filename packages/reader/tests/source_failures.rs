@@ -220,7 +220,7 @@ fn a_source_failure_propagates_around_user_macro_functions() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = context(&runtime);
     ncl_reader::register(&runtime, &mut ctx).unwrap();
-    ncl_lib_streams::register_with_context(&runtime, &mut ctx).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     let user = runtime
         .ensure_package(&mut ctx, "COMMON-LISP-USER")
         .unwrap();

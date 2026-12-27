@@ -193,7 +193,7 @@ fn recursive_colon_escape_flows_out_to_the_last_enclosing_sublist() {
 #[test] // CLHS 22.3.7.6
 fn recursive_format_accepts_function_controls_only_in_list_mode() {
     let (runtime, mut ctx) = context();
-    ncl_lib_streams::register(&runtime).expect("streams");
+    ncl_lib_streams::register(&runtime, &mut ctx).expect("streams");
     ncl_lib_format::register(&runtime, &mut ctx).expect("format");
     let formatter = runtime
         .function(&mut ctx, "COMMON-LISP", "FORMAT")

@@ -75,7 +75,7 @@ fn output_for(name: &str, value: &str) -> String {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_printer::register(&mut ctx, &runtime).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     ctx.set_gc_stress(true);
 
     let mut stream = call(&runtime, &mut ctx, "MAKE-STRING-OUTPUT-STREAM", &[]);
@@ -371,7 +371,7 @@ fn printer_builtin_keeps_object_result() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_printer::register(&mut ctx, &runtime).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     let stream = call(&runtime, &mut ctx, "MAKE-STRING-OUTPUT-STREAM", &[]);
     let object = make_string(&mut ctx, &runtime, &['x']).unwrap();
     let result = call(&runtime, &mut ctx, "PRINC", &[object, stream]);
@@ -486,7 +486,7 @@ fn structure_print_function_reads_rooted_values_after_package_allocations()
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     ncl_printer::register(&mut ctx, &runtime)?;
-    ncl_lib_streams::register(&runtime)?;
+    ncl_lib_streams::register(&runtime, &mut ctx)?;
 
     let user_package = runtime.ensure_package(&mut ctx, "COMMON-LISP-USER")?;
     let (mut name, _) = Package::from_word(user_package).intern(&mut ctx, &runtime, "PRINTED")?;

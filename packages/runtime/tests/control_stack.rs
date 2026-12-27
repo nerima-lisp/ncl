@@ -63,6 +63,22 @@ fn a_raised_floor_stops_recursion_under_gc_stress() -> TestResult {
     Ok(())
 }
 
+// Expanding a lambda list this deep takes time that grows with the square of the
+// depth reached, so the floor is raised to reach the end of the stack early.
+#[test]
+fn a_deep_lambda_list_stops_under_a_raised_floor() -> TestResult {
+    let mut runtime = Runtime::new()?;
+    let marker = 0_u8;
+    runtime.set_stack_floor(std::ptr::from_ref(&marker).addr() - 1024 * 1024);
+    let result = runtime.eval(
+        "(handler-case (let ((x 'v)) (dotimes (i 20000) (setq x (list x))) \
+           (eval (list 'destructuring-bind x nil))) \
+           (storage-condition () :caught))",
+    )?;
+    assert_eq!(runtime.format_result(result), ":CAUGHT");
+    Ok(())
+}
+
 #[test]
 fn a_declined_and_unhandled_exhaustion_leaves_the_reserve_usable() -> TestResult {
     let mut runtime = Runtime::new()?;

@@ -83,6 +83,19 @@ fn eval_lowering_publishes_single_value_defaults_in_nested_functions() {
 }
 
 #[test]
+fn lowering_below_the_stack_limit_fails() {
+    let mut fx = Fixture::new();
+    let car = fx.user("pair");
+    let form = fx.form("CAR", &[car]);
+    let expr = fx.expand(form).expect("expand");
+
+    let error = lower_toplevel_for_eval(&expr, usize::MAX).expect_err("no stack left");
+
+    assert!(matches!(error, LowerError::ControlStackExhausted));
+    assert_eq!(error.to_string(), "control stack exhausted");
+}
+
+#[test]
 fn lowers_car_and_cdr_to_checked_primitives() {
     for (name, expected) in [("CAR", ncl_ir::Prim::Car), ("CDR", ncl_ir::Prim::Cdr)] {
         let mut fx = Fixture::new();

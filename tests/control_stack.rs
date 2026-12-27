@@ -119,6 +119,8 @@ fn walking_a_deep_value_signals_the_condition() {
         "(prin1-to-string x)",
         "(format nil \"~a\" x)",
         "(pprint x (make-broadcast-stream))",
+        "(typep 1 x)",
+        "(eval (list (car '`1) x))",
     ] {
         let form = on_a_deep_value("(list x)", &format!("(progn {body} :returned)"));
         assert_prints(&caught(&form), ":CAUGHT");

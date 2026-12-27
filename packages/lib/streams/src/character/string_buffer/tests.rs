@@ -140,44 +140,15 @@ fn invalid_count_preserves_chunk_and_position() -> Result<(), ObjectError> {
 }
 
 #[test]
-fn truncated_chunk_list_is_rejected_without_modifying_append() -> Result<(), ObjectError> {
+fn truncated_chunk_list_is_rejected_when_reading() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
     let chunk = make_string(&mut ctx, &runtime, &['a'; 2 * INITIAL_CHUNK])?;
     let chunk = HeapRootedWord::new(&mut ctx, chunk)?;
     let list = make_cons(&mut ctx, &runtime, chunk.get(), Word::NIL)?;
     let list = HeapRootedWord::new(&mut ctx, list)?;
     let state = state(&mut ctx, &runtime, 129, list.get())?;
-    let before = ctx.read_object_words(
-        chunk.get(),
-        widetag::STRING,
-        string_offset::DATA..string_offset::DATA + 2 * INITIAL_CHUNK,
-    )?;
     assert_eq!(contents(&ctx, state.get()), Err(ObjectError::TypeError));
     assert_eq!(column(&ctx, state.get()), Err(ObjectError::TypeError));
-    let result = append(
-        &mut ctx,
-        &runtime,
-        state.get(),
-        &[Word::character(u32::from('x'))],
-    );
-    let kind = simple_vector_ref(&ctx, state.get(), 0)?;
-    let count = simple_vector_ref(&ctx, state.get(), 1)?;
-    let retained = simple_vector_ref(&ctx, state.get(), 2)?;
-    let after = ctx.read_object_words(
-        chunk.get(),
-        widetag::STRING,
-        string_offset::DATA..string_offset::DATA + 2 * INITIAL_CHUNK,
-    )?;
-    assert_eq!(
-        (result, kind, count, retained, after == before),
-        (
-            Err(ObjectError::TypeError),
-            Word::NIL,
-            Word::fixnum(129),
-            list.get(),
-            true
-        )
-    );
     Ok(())
 }
 

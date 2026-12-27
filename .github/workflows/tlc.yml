@@ -1,0 +1,46 @@
+name: TLC
+
+on:
+  push:
+    paths:
+      - 'specs/tla/**'
+      - '.github/workflows/tlc.yml'
+      - 'scripts/run_tlc.py'
+      - 'scripts/tests/test_run_tlc.py'
+      - 'scripts/check_protocol_map.py'
+  pull_request:
+    paths:
+      - 'specs/tla/**'
+      - '.github/workflows/tlc.yml'
+      - 'scripts/run_tlc.py'
+      - 'scripts/tests/test_run_tlc.py'
+      - 'scripts/check_protocol_map.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workflow-lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - run: nix run nixpkgs#actionlint -- .github/workflows/tlc.yml .github/workflows/protocol-map.yml
+
+  tlc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      _JAVA_OPTIONS: -Xmx5g
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: python3 scripts/run_tlc.py --self-test
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - run: nix shell nixpkgs#tlaplus -c python3 -m unittest scripts.tests.test_run_tlc
+      - name: Check positive and negative models
+        run: nix shell nixpkgs#tlaplus -c python3 scripts/run_tlc.py

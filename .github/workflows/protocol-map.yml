@@ -1,0 +1,41 @@
+name: Protocol map
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  protocol-map:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/check_protocol_map.py --self-test
+      - name: Check protocol changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          if [ "$EVENT_NAME" = pull_request ]; then
+            base="$PR_BASE_SHA"
+          elif [ "$EVENT_NAME" = push ] && [ "$REF_NAME" = refs/heads/main ]; then
+            base="$BEFORE_SHA"
+          else
+            base="$(git merge-base HEAD origin/main)"
+          fi
+          test -n "$base"
+          git rev-parse --verify "$base^{commit}"
+          git merge-base --is-ancestor "$base" HEAD
+          python3 scripts/check_protocol_map.py --base "$base"

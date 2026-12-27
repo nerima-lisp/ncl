@@ -233,6 +233,7 @@ impl core::fmt::Display for AbiError {
             Self::UnsupportedRuntimeFunction(function) => {
                 write!(f, "runtime address is unavailable: {function:?}")
             }
+            Self::UnsupportedStackCheck => f.write_str("control-stack check is unavailable"),
         }
     }
 }

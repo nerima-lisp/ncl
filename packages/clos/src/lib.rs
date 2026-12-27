@@ -132,3 +132,7 @@ mod defmethod_macro_tests;
 #[cfg(test)]
 #[path = "symbol_plist_tests.rs"]
 mod symbol_plist_tests;
+
+#[cfg(test)]
+#[path = "tests/generic_missing_arguments.rs"]
+mod generic_missing_arguments;

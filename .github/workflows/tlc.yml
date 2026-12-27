@@ -39,5 +39,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: python3 scripts/run_tlc.py --self-test
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - name: Diagnose STW temporal properties
+        run: nix shell nixpkgs#tlaplus -c python3 specs/tla/diagnose_stw.py
       - name: Check positive and negative models
         run: nix shell nixpkgs#tlaplus -c python3 scripts/run_tlc.py

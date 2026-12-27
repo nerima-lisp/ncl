@@ -1,8 +1,8 @@
-use ncl_object::{ObjectRef, Word, classify_object, real_to_f64};
+use ncl_object::{ObjectRef, SizeLimit, Word, classify_object, real_to_f64};
 use ncl_printer::PrintOptions;
 
 use crate::executor::{
-    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter,
+    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter, repeated,
 };
 use crate::model::Directive;
 
@@ -28,6 +28,7 @@ pub(super) fn number_value(
 }
 
 pub(super) fn exponential_core(
+    room: SizeLimit,
     value: f64,
     digits: usize,
     scale: i64,
@@ -67,7 +68,7 @@ pub(super) fn exponential_core(
         .split_at_checked(integer_digits)
         .ok_or_else(|| invalid(directive))?;
     let integer = if integer.is_empty() { "0" } else { integer };
-    let leading_zeros = repeated('0', leading_zeros, directive)?;
+    let leading_zeros = repeated(room, '0', leading_zeros, directive)?;
     let body = format!("{integer}.{leading_zeros}{fraction}");
     let exponent = order
         .checked_add(1)
@@ -83,12 +84,13 @@ pub(super) fn exponential_core(
     result.push_str(&body);
     result.push(exponent_char);
     result.push(exponent_sign);
-    result.push_str(&repeated('0', padding, directive)?);
+    result.push_str(&repeated(room, '0', padding, directive)?);
     result.push_str(&exponent_digits);
     Ok(result)
 }
 
 pub(super) fn fixed_core(
+    room: SizeLimit,
     value: f64,
     precision: usize,
     minimum_integer: Option<usize>,
@@ -105,7 +107,7 @@ pub(super) fn fixed_core(
     let mut integer = if integer.len() < integer_width {
         format!(
             "{}{}",
-            repeated('0', integer_width - integer.len(), directive)?,
+            repeated(room, '0', integer_width - integer.len(), directive)?,
             integer
         )
     } else {
@@ -159,7 +161,12 @@ pub(super) fn fallback(
         return output.print(state, word, &options, directive);
     }
     let text = FormatOutput::render(state, word, &options, directive)?;
-    let spaces = repeated(' ', width.saturating_sub(text.chars().count()), directive)?;
+    let spaces = repeated(
+        output.room(),
+        ' ',
+        width.saturating_sub(text.chars().count()),
+        directive,
+    )?;
     let mut padded = text;
     padded.push_str(&spaces);
     output.write_str(&padded)
@@ -180,6 +187,7 @@ pub(super) fn scaled(value: f64, scale: i64, directive: &Directive) -> Result<f6
 }
 
 pub(super) fn field(
+    room: SizeLimit,
     text: String,
     width: Option<usize>,
     pad: char,
@@ -190,11 +198,11 @@ pub(super) fn field(
     let length = text.chars().count();
     if length > width {
         if let Some(character) = overflow {
-            return repeated(character, width, directive);
+            return repeated(room, character, width, directive);
         }
         return Ok(text);
     }
-    let mut result = repeated(pad, width - length, directive)?;
+    let mut result = repeated(room, pad, width - length, directive)?;
     result.push_str(&text);
     Ok(result)
 }
@@ -353,24 +361,6 @@ pub(super) const fn check_precision(
     } else {
         Ok(())
     }
-}
-
-pub(super) fn repeated(
-    character: char,
-    count: usize,
-    directive: &Directive,
-) -> Result<String, FormatError> {
-    let size = count
-        .checked_mul(character.len_utf8())
-        .ok_or_else(|| invalid(directive))?;
-    let mut result = String::new();
-    result
-        .try_reserve_exact(size)
-        .map_err(|_| invalid(directive))?;
-    for _ in 0..count {
-        result.push(character);
-    }
-    Ok(result)
 }
 
 pub(super) const fn invalid(directive: &Directive) -> FormatError {

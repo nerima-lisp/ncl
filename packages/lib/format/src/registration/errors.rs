@@ -147,6 +147,10 @@ const fn format_error_cause(error: &FormatErrorKind) -> Option<FormatErrorCause>
         FormatErrorKind::ImproperList
         | FormatErrorKind::NotAList(_)
         | FormatErrorKind::LabelledTail => FormatErrorCause::ImproperList,
+        // An exhausted size limit is a storage condition, not a FORMAT error.
+        FormatErrorKind::Print(PrintError::Object(ObjectError::Storage(
+            ncl_object::StorageCondition::CapacityExceeded,
+        ))) => return None,
         FormatErrorKind::Print(PrintError::Object(error)) => {
             FormatErrorCause::Print(FormatPrintError::Object(*error))
         }

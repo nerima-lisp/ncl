@@ -1,8 +1,10 @@
 //! Text with layout operators, built outside a Lisp stream.
 
-use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, Word};
+use ncl_object::{HeapRootedWord, ObjectError, Runtime, SizeLimit, ThreadContext, Word};
 
-use super::layout::{Event, Limits, layout};
+#[cfg(test)]
+use super::layout::layout;
+use super::layout::{Event, Limits, layout_within};
 use super::{FRAMES, Frame, is_recording, record, write_text};
 use crate::array::string_characters;
 use crate::builtins::call_builtin;
@@ -87,10 +89,25 @@ impl LayoutText {
         Self { characters, events }
     }
 
-    /// Break the lines within `limits`; the text starts at `column`.
+    /// [`Self::lay_out_within`] for text whose blanks fit any heap.
+    #[cfg(test)]
     #[must_use]
     pub fn lay_out(&self, limits: Limits, column: usize) -> String {
         layout(&self.characters, &self.events, limits, column)
+    }
+
+    /// Break the lines within `limits`; the text starts at `column`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a storage error when the result does not fit `room`.
+    pub fn lay_out_within(
+        &self,
+        limits: Limits,
+        column: usize,
+        room: SizeLimit,
+    ) -> Result<String, ObjectError> {
+        layout_within(&self.characters, &self.events, limits, column, room)
     }
 }
 

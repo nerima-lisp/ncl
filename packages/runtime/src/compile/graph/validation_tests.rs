@@ -3,6 +3,25 @@ use crate::{Runtime, RuntimeError};
 use ncl_object::HeapRootedWord;
 
 #[test]
+fn restore_rejects_a_direct_creation_cycle() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let graph = Graph {
+        forms: vec![0],
+        nodes: vec![Node::Instance {
+            creation: 0,
+            initialization: None,
+        }],
+    };
+    let mut restore = Restore::new(&runtime, graph)?;
+    assert!(
+        runtime
+            .with_evaluator_access(|runtime| restore.form(runtime, 0))
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn instance_capture_and_restore_recover_from_allocation_failures()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;

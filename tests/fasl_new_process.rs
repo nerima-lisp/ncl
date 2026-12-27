@@ -76,6 +76,47 @@ fn check(cases: &[(&str, &str)]) -> TestResult {
 }
 
 #[test]
+fn array_and_hash_literals_survive_compile_and_load() -> TestResult {
+    check(&[
+        ("bit-vector", "(if (equalp '#*101 #*101) 42 0)"),
+        (
+            "multidimensional-array",
+            "(if (= (aref '#2A((1 2) (3 42)) 1 1) 42) 42 0)",
+        ),
+        (
+            "specialized-vector",
+            "(if (= (aref '#.(make-array 1 :element-type '(unsigned-byte 8) :initial-element 42) 0) 42) 42 0)",
+        ),
+        (
+            "fill-pointer",
+            "(if (= (fill-pointer '#.(make-array 8 :fill-pointer 3)) 3) 42 0)",
+        ),
+        (
+            "adjustable-array",
+            "(if (adjustable-array-p '#.(make-array 3 :adjustable t)) 42 0)",
+        ),
+        (
+            "hash-table",
+            "(let ((table '#.(let ((table (make-hash-table :test 'equal :rehash-size 2))) (setf (gethash :key table) 42) table))) (if (and (= (gethash :key table) 42) (= (hash-table-rehash-size table) 2)) 42 0))",
+        ),
+    ])
+}
+
+#[test]
+fn array_and_hash_literal_cycles_preserve_identity() -> TestResult {
+    check(&[
+        (
+            "displaced-array-cycle",
+            "(let ((pair '#.(let* ((base (make-array 1)) (view (make-array 1 :displaced-to base))) (setf (aref base 0) view) (list view base)))) (if (and (eq (array-displacement (first pair)) (second pair)) (eq (aref (second pair) 0) (first pair))) 42 0))",
+        ),
+        (
+            "hash-key-cycle",
+            "(let ((pair '#.(let* ((key (cons nil nil)) (table (make-hash-table :test 'equal))) (setf (car key) table (gethash key table) 42) (list key table)))) (if (= (gethash (first pair) (second pair) 0) 42) 42 0))",
+        ),
+    ])
+}
+
+#[test]
 fn definitions_made_for_the_compiler_serve_the_load() -> TestResult {
     check(&[
         (

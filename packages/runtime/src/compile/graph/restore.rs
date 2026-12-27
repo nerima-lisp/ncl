@@ -6,10 +6,13 @@ use ncl_object::{
     rplacd, simple_vector_set,
 };
 
+mod containers;
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum State {
     Unseen,
     Creating,
+    Prepared,
     Created,
     Initializing,
     Done,
@@ -19,6 +22,8 @@ pub struct Restore {
     graph: Graph,
     roots: HeapRootedWords,
     states: Vec<State>,
+    components: Vec<usize>,
+    pending_hash_entries: Vec<(usize, Id, Id)>,
     flushing: bool,
     depth: usize,
 }
@@ -27,10 +32,13 @@ impl Restore {
     pub fn new(runtime: &Runtime, graph: Graph) -> Result<Self, RuntimeError> {
         let count = graph.nodes.len();
         let roots = HeapRootedWords::new(&runtime.context, &vec![Word::NIL; count])?;
+        let components = graph.components(true, &mut 0)?;
         Ok(Self {
+            components,
             graph,
             roots,
             states: vec![State::Unseen; count],
+            pending_hash_entries: Vec::new(),
             flushing: false,
             depth: 0,
         })
@@ -42,7 +50,9 @@ impl Restore {
 
     pub fn form(&mut self, runtime: &mut Runtime, id: Id) -> Result<Word, RuntimeError> {
         self.object(runtime, id)?;
+        self.finish_hash_entries(runtime)?;
         self.flush(runtime)?;
+        self.finish_hash_entries(runtime)?;
         if self.states.contains(&State::Created) {
             return Err(invalid());
         }
@@ -51,11 +61,20 @@ impl Restore {
     }
 
     fn object(&mut self, runtime: &mut Runtime, id: Id) -> Result<Word, RuntimeError> {
+        self.nested(|restore| restore.object_inner(runtime, id))
+    }
+
+    fn nested(
+        &mut self,
+        visit: impl FnOnce(&mut Self) -> Result<Word, RuntimeError>,
+    ) -> Result<Word, RuntimeError> {
         if self.depth >= 256 {
-            return Err(invalid());
+            return Err(RuntimeError::Native(
+                "FASL object graph nesting exceeds 256".to_owned(),
+            ));
         }
         self.depth += 1;
-        let result = self.object_inner(runtime, id);
+        let result = visit(self);
         self.depth -= 1;
         result
     }
@@ -66,6 +85,10 @@ impl Restore {
         let root = self.roots.get(index).ok_or_else(invalid)?;
         match state {
             State::Done | State::Initializing => return Ok(root.get()),
+            State::Prepared => {
+                self.complete_prepared(runtime, index)?;
+                return self.get(index);
+            }
             State::Created => {
                 self.initialize(runtime, index)?;
                 return self.get(index);
@@ -113,23 +136,7 @@ impl Restore {
                 self.number_pair(runtime, index, numerator, denominator)?;
             }
             Node::Symbol { package, name } => {
-                let symbol = if let Some(package) = package {
-                    let package = runtime
-                        .object
-                        .find_package(&runtime.context, &package)
-                        .ok_or_else(invalid)?;
-                    Package::from_word(package)
-                        .intern(&mut runtime.context, &runtime.object, &name)?
-                        .0
-                } else {
-                    let name = make_string(
-                        &mut runtime.context,
-                        &runtime.object,
-                        &name.chars().collect::<Vec<_>>(),
-                    )?;
-                    make_symbol(&mut runtime.context, &runtime.object, name)?
-                };
-                self.set(index, symbol)?;
+                self.named_symbol(runtime, index, package.as_deref(), &name)?;
             }
             Node::String(text) => {
                 let word = make_string(
@@ -160,6 +167,25 @@ impl Restore {
                     simple_vector_set(&mut runtime.context, self.get(index)?, position, value)?;
                 }
             }
+            node @ Node::Array { .. } => {
+                self.array_shell(runtime, index, node)?;
+                self.complete_prepared(runtime, index)?;
+            }
+            Node::HashTable {
+                test,
+                weakness,
+                rehash_size,
+                rehash_threshold,
+                entries,
+            } => {
+                self.hash_table(
+                    runtime,
+                    index,
+                    (test, weakness),
+                    [rehash_size, rehash_threshold],
+                )?;
+                self.hash_entries(runtime, index, test, entries)?;
+            }
             Node::Pathname(parts) => self.pathname(runtime, index, parts)?,
             Node::Instance { creation, .. } => {
                 let creation = self.object(runtime, creation)?;
@@ -173,6 +199,26 @@ impl Restore {
         }
         self.set_state(index, State::Done)?;
         self.get(index)
+    }
+
+    fn named_symbol(
+        &self,
+        runtime: &mut Runtime,
+        index: usize,
+        package: Option<&str>,
+        name: &str,
+    ) -> Result<(), RuntimeError> {
+        let word = if let Some(package) = package {
+            symbol(runtime, package, name)?
+        } else {
+            let name = make_string(
+                &mut runtime.context,
+                &runtime.object,
+                &name.chars().collect::<Vec<_>>(),
+            )?;
+            make_symbol(&mut runtime.context, &runtime.object, name)?
+        };
+        self.set(index, word)
     }
 
     fn number_pair(
@@ -252,14 +298,8 @@ impl Restore {
         {
             let value = self.object(runtime, id)?;
             args.get(position * 2 + 1).ok_or_else(invalid)?.set(value);
-            let package = runtime
-                .object
-                .find_package(&runtime.context, "KEYWORD")
-                .ok_or_else(invalid)?;
-            let symbol = Package::from_word(package)
-                .intern(&mut runtime.context, &runtime.object, keyword)?
-                .0;
-            args.get(position * 2).ok_or_else(invalid)?.set(symbol);
+            let keyword = symbol(runtime, "KEYWORD", keyword)?;
+            args.get(position * 2).ok_or_else(invalid)?.set(keyword);
         }
         let words = args.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
         let word = super::capture::call(runtime, "MAKE-PATHNAME", &words)?.0;
@@ -307,22 +347,9 @@ impl Restore {
                         pending.extend(initialization);
                     }
                     State::Created => pending.extend(initialization),
-                    State::Initializing | State::Done => {}
+                    State::Prepared | State::Initializing | State::Done => {}
                 },
-                Node::Cons(car, cdr) | Node::Ratio(car, cdr) | Node::Complex(car, cdr) => {
-                    pending.extend([*car, *cdr]);
-                }
-                Node::Vector(parts) => pending.extend(parts),
-                Node::Pathname(parts) => pending.extend(parts),
-                Node::Nil
-                | Node::True
-                | Node::Fixnum(_)
-                | Node::Character(_)
-                | Node::Bignum { .. }
-                | Node::Double(_)
-                | Node::Symbol { .. }
-                | Node::String(_)
-                | Node::Package(_) => {}
+                node => pending.extend(node.references()),
             }
         }
         Ok(false)
@@ -376,4 +403,14 @@ impl Restore {
         *self.states.get_mut(index).ok_or_else(invalid)? = state;
         Ok(())
     }
+}
+
+fn symbol(runtime: &mut Runtime, package: &str, name: &str) -> Result<Word, RuntimeError> {
+    let package = runtime
+        .object
+        .find_package(&runtime.context, package)
+        .ok_or_else(invalid)?;
+    Ok(Package::from_word(package)
+        .intern(&mut runtime.context, &runtime.object, name)?
+        .0)
 }

@@ -4,10 +4,10 @@ use ncl_object::hash_table::{HashTable, HashTest, Weakness};
 use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
     Bignum, Complex, DoubleFloat, FunctionArguments, FunctionCaller, FunctionObject,
-    HeapRootedWord, MultipleValues, ObjectRef, Package, Ratio, Word, bignum_limbs, bignum_sign,
-    car, cdr, classify_object, complex_imag, complex_real, double_value, ratio_denominator,
-    ratio_numerator, simple_vector_length, simple_vector_ref, string_length, string_ref,
-    symbol_name, symbol_package,
+    HeapRootedWord, HeapRootedWords, MultipleValues, ObjectRef, Package, Ratio, Word, bignum_limbs,
+    bignum_sign, car, cdr, classify_object, complex_imag, complex_real, double_value,
+    ratio_denominator, ratio_numerator, simple_vector_length, simple_vector_ref, string_length,
+    string_ref, symbol_name, symbol_package,
 };
 pub struct Capture {
     forms: Vec<Id>,
@@ -49,7 +49,9 @@ impl Capture {
 
     fn add(&mut self, runtime: &mut Runtime, word: Word) -> Result<Id, RuntimeError> {
         if self.depth >= 256 {
-            return Err(invalid());
+            return Err(RuntimeError::Native(
+                "FASL object graph nesting exceeds 256".to_owned(),
+            ));
         }
         self.depth += 1;
         let result = self.add_inner(runtime, word);
@@ -123,6 +125,10 @@ impl Capture {
                 )?),
                 ObjectRef::Cons(_) => self.cons(runtime, index)?,
                 ObjectRef::SimpleVector(_) => self.vector(runtime, index)?,
+                ObjectRef::SpecializedArray(_) | ObjectRef::Array(_) => {
+                    self.array(runtime, index)?
+                }
+                ObjectRef::HashTable(_) => self.hash_table(runtime, index)?,
                 ObjectRef::Instance(_) | ObjectRef::Structure(_) => {
                     self.instance(runtime, index)?
                 }
@@ -214,6 +220,91 @@ impl Capture {
         Ok(Node::Vector(elements))
     }
 
+    fn array(&mut self, runtime: &mut Runtime, index: usize) -> Result<Node, RuntimeError> {
+        let word = self.root(index)?;
+        let simple = matches!(
+            classify_object(&runtime.context, word),
+            ObjectRef::SpecializedArray(_)
+        );
+        let dimensions = ncl_arrays::array_dimensions(&runtime.context, word)?;
+        let element_type = ncl_arrays::array_element_type(&runtime.context, word)?;
+        let adjustable = !simple && ncl_arrays::adjustable_array_p(&runtime.context, word)?;
+        let fill_pointer =
+            if !simple && ncl_arrays::array_has_fill_pointer_p(&runtime.context, word)? {
+                Some(
+                    u32::try_from(ncl_arrays::fill_pointer(&runtime.context, word)?)
+                        .map_err(|_| invalid())?,
+                )
+            } else {
+                None
+            };
+        let (target, offset) = ncl_arrays::array_displacement(&runtime.context, word)?;
+        let displacement = if target == Word::NIL {
+            None
+        } else {
+            Some((
+                self.add(runtime, target)?,
+                u32::try_from(offset).map_err(|_| invalid())?,
+            ))
+        };
+        let total = dimensions
+            .iter()
+            .try_fold(1_usize, |n, dim| n.checked_mul(*dim))
+            .ok_or_else(invalid)?;
+        let mut elements = Vec::with_capacity(total);
+        for position in 0..total {
+            let word = self.root(index)?;
+            let value = ncl_arrays::array_row_major_ref(&runtime.context, word, position)?;
+            elements.push(self.add(runtime, value)?);
+        }
+        let dimensions = dimensions
+            .into_iter()
+            .map(|dim| u32::try_from(dim).map_err(|_| invalid()))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Node::Array {
+            element_type,
+            dimensions,
+            adjustable,
+            fill_pointer,
+            displacement,
+            simple,
+            elements,
+        })
+    }
+
+    fn hash_table(&mut self, runtime: &mut Runtime, index: usize) -> Result<Node, RuntimeError> {
+        let table = HashTable::from_word(self.root(index)?);
+        let test = table.test(&runtime.context)?;
+        let weakness = table.weakness(&runtime.context)?;
+        let mut words = vec![
+            table.rehash_size(&runtime.context)?,
+            table.rehash_threshold(&runtime.context)?,
+        ];
+        table.for_each_entry(&runtime.context, |key, value| words.extend([key, value]))?;
+        let words = HeapRootedWords::new(&runtime.context, &words)?;
+        let rehash_size = self.add(runtime, words.get(0).ok_or_else(invalid)?.get())?;
+        let rehash_threshold = self.add(runtime, words.get(1).ok_or_else(invalid)?.get())?;
+        let mut entries = Vec::with_capacity(words.len().saturating_sub(2) / 2);
+        let (pairs, _) = words
+            .as_slice()
+            .get(2..)
+            .ok_or_else(invalid)?
+            .as_chunks::<2>();
+        for pair in pairs {
+            let [key, value] = pair;
+            let key = self.add(runtime, key.get())?;
+            let value = self.add(runtime, value.get())?;
+            entries.push((key, value));
+        }
+        Ok(Node::HashTable {
+            test,
+            weakness,
+            rehash_size,
+            rehash_threshold,
+            entries,
+        })
+    }
+
     fn instance(&mut self, runtime: &mut Runtime, index: usize) -> Result<Node, RuntimeError> {
         let pathname = call(runtime, "PATHNAMEP", &[self.root(index)?])?.0;
         if pathname == Word::NIL {
@@ -274,17 +365,19 @@ pub(super) fn call(
     name: &str,
     arguments: &[Word],
 ) -> Result<(Word, MultipleValues), RuntimeError> {
+    let roots = HeapRootedWords::new(&runtime.context, arguments)?;
     let function = runtime
         .object
         .function(&mut runtime.context, "COMMON-LISP", name)
         .ok_or_else(invalid)?;
     let function = FunctionObject::try_from(function)?;
+    let arguments = roots.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
     let mut values = MultipleValues::new();
     let first = RuntimeFunctionCaller.call_function(
         &mut runtime.context,
         &runtime.object,
         FunctionDesignator::Function(function),
-        FunctionArguments::new(arguments),
+        FunctionArguments::new(&arguments),
         &mut values,
     )?;
     Ok((first, values))

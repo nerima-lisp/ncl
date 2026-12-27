@@ -35,7 +35,7 @@ mod tests {
 
     use crate::hash_table::HashTable;
     use crate::package::{EXTERNAL, FindStatus};
-    use crate::{ObjectError, Package, Runtime, ThreadContext, Word, get, widetag};
+    use crate::{HeapRootedWord, ObjectError, Package, Runtime, ThreadContext, Word, get, widetag};
 
     use super::{COMMON_LISP_SYMBOLS, intern_standard_common_lisp_symbols};
 
@@ -47,6 +47,22 @@ mod tests {
             intern_standard_common_lisp_symbols(&mut ctx, &runtime),
             Err(ObjectError::TypeError)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn initialization_propagates_locked_package_error() -> Result<(), ObjectError> {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let package = runtime.ensure_package(&mut ctx, "COMMON-LISP")?;
+        let package = HeapRootedWord::new(&ctx, package)?;
+        Package::from_word(package.get()).set_locked(&mut ctx, true)?;
+        assert_eq!(
+            intern_standard_common_lisp_symbols(&mut ctx, &runtime),
+            Err(ObjectError::TypeError)
+        );
+        assert!(Package::from_word(package.get()).is_locked(&ctx)?);
         Ok(())
     }
 

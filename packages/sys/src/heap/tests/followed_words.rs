@@ -55,7 +55,12 @@ fn payload_word(heap: &Heap, object: Word, slot: usize) -> Option<Word> {
 
 /// Read `slot` of the object that the `link` slot of `object` holds, or of
 /// `object` itself without a `link`.
-fn read(thread: &mut Thread, object: Word, link: Option<usize>, slot: usize) -> Option<Word> {
+fn read(
+    thread: &mut crate::OwnedThread,
+    object: Word,
+    link: Option<usize>,
+    slot: usize,
+) -> Option<Word> {
     ThreadAccess::new(thread).read_followed(
         object,
         |widetag, payload| {
@@ -68,7 +73,7 @@ fn read(thread: &mut Thread, object: Word, link: Option<usize>, slot: usize) -> 
 
 /// Store as `read` reads. `slot` is what the store's `choose` answers.
 fn store(
-    thread: &mut Thread,
+    thread: &mut crate::OwnedThread,
     object: Word,
     link: Option<usize>,
     slot: Option<usize>,
@@ -89,7 +94,7 @@ fn store(
 fn a_store_is_recorded_exactly_when_its_value_refers_to_a_heap_object()
 -> Result<(), StorageCondition> {
     let heap = Heap::new(HeapConfig::default());
-    let mut thread = Thread::new();
+    let mut thread = crate::OwnedThread::new(Thread::new());
     register(&heap, &mut thread)?;
     let (holder, storage) = holder_and_storage(&heap, &mut thread)?;
     let cons = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
@@ -132,7 +137,7 @@ fn a_store_is_recorded_exactly_when_its_value_refers_to_a_heap_object()
 fn a_minor_collection_keeps_young_objects_that_only_a_followed_store_reaches()
 -> Result<(), StorageCondition> {
     let heap = Heap::new(HeapConfig::default());
-    let mut thread = Thread::new();
+    let mut thread = crate::OwnedThread::new(Thread::new());
     register(&heap, &mut thread)?;
     let (holder, storage) = holder_and_storage(&heap, &mut thread)?;
     let link = Some(STORAGE);
@@ -167,7 +172,7 @@ fn a_minor_collection_keeps_young_objects_that_only_a_followed_store_reaches()
 fn an_immediate_that_replaces_a_young_reference_survives_and_frees_it()
 -> Result<(), StorageCondition> {
     let heap = Heap::new(HeapConfig::default());
-    let mut thread = Thread::new();
+    let mut thread = crate::OwnedThread::new(Thread::new());
     register(&heap, &mut thread)?;
     let (holder, storage) = holder_and_storage(&heap, &mut thread)?;
     let cons = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
@@ -185,7 +190,7 @@ fn an_immediate_that_replaces_a_young_reference_survives_and_frees_it()
 #[test]
 fn a_target_still_in_the_allocation_log_is_found() -> Result<(), StorageCondition> {
     let heap = Heap::new(HeapConfig::default());
-    let mut thread = Thread::new();
+    let mut thread = crate::OwnedThread::new(Thread::new());
     register(&heap, &mut thread)?;
     for reads in [false, true] {
         let holder = heap.alloc(&mut thread, VECTOR, 2)?;
@@ -209,7 +214,7 @@ fn a_target_still_in_the_allocation_log_is_found() -> Result<(), StorageConditio
 #[test]
 fn a_moved_target_leads_to_its_copy_unless_forwarding_is_strict() -> Result<(), StorageCondition> {
     let heap = Heap::new(HeapConfig::default());
-    let mut thread = Thread::new();
+    let mut thread = crate::OwnedThread::new(Thread::new());
     register(&heap, &mut thread)?;
     let (holder, storage) = holder_and_storage(&heap, &mut thread)?;
     let copy = heap.alloc_large(&mut thread, VECTOR, SLOTS)?;
@@ -241,7 +246,7 @@ fn a_moved_target_leads_to_its_copy_unless_forwarding_is_strict() -> Result<(), 
 #[test]
 fn an_object_that_starts_a_page_is_found_as_any_other() -> Result<(), StorageCondition> {
     let heap = Heap::new(HeapConfig::default());
-    let mut thread = Thread::new();
+    let mut thread = crate::OwnedThread::new(Thread::new());
     register(&heap, &mut thread)?;
     let mut words = vec![
         heap.alloc_large(&mut thread, VECTOR, SLOTS)?,
@@ -313,7 +318,7 @@ fn an_object_that_starts_a_page_is_found_as_any_other() -> Result<(), StorageCon
 #[test]
 fn a_target_or_slot_that_is_not_there_reads_and_stores_nothing() -> Result<(), StorageCondition> {
     let heap = Heap::new(HeapConfig::default());
-    let mut thread = Thread::new();
+    let mut thread = crate::OwnedThread::new(Thread::new());
     register(&heap, &mut thread)?;
     let (holder, storage) = holder_and_storage(&heap, &mut thread)?;
     let cons = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
@@ -346,7 +351,7 @@ fn a_target_or_slot_that_is_not_there_reads_and_stores_nothing() -> Result<(), S
     }
     let unchosen = store(&mut thread, holder, Some(STORAGE), None, cons);
     assert_eq!(unchosen, None);
-    let mut stranger = Thread::new();
+    let mut stranger = crate::OwnedThread::new(Thread::new());
     assert_eq!(read(&mut stranger, storage, None, 0), None);
     assert_eq!(store(&mut stranger, storage, None, Some(0), cons), None);
 

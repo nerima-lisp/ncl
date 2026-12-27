@@ -146,7 +146,7 @@ pub fn structure_set(
     }
     put(ctx, object, structure_offset::SLOTS + index, value)?;
     ncl_sys::write_barrier(
-        core::ptr::NonNull::from(ctx.thread.as_mut()),
+        ctx.thread.pointer(),
         object,
         structure_offset::SLOTS + index,
     );

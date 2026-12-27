@@ -198,7 +198,7 @@ mod tests {
         let (result_sender, result_receiver) = mpsc::channel();
         let worker_heap = Arc::clone(&heap);
         let worker = thread::spawn(move || {
-            let mut thread = Thread::new();
+            let mut thread = crate::OwnedThread::new(Thread::new());
             assert_eq!(worker_heap.register_thread(&mut thread), Ok(()));
             thread.enter_native();
             ready_sender.send(()).ok();

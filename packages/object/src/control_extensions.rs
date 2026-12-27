@@ -28,7 +28,7 @@ impl ThreadContext {
             ncl_sys::write_object_word(&mut self.thread, object, slot, value)
         };
         if written {
-            ncl_sys::write_barrier(core::ptr::NonNull::from(self.thread.as_mut()), object, slot);
+            ncl_sys::write_barrier(self.thread.pointer(), object, slot);
             Ok(())
         } else {
             Err(ObjectError::Storage(StorageCondition::ThreadNotRegistered))
@@ -52,7 +52,7 @@ impl ThreadContext {
     /// Whether a non-local exit is currently propagating.
     #[must_use]
     pub const fn is_unwinding(&self) -> bool {
-        self.thread.pending()
+        self.thread.get().pending()
     }
 
     pub const fn set_control_pointers(

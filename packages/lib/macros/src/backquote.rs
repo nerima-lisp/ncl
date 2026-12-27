@@ -123,6 +123,7 @@ fn qq(
     depth: u32,
     markers: &Markers,
 ) -> Result {
+    ctx.check_control_stack()?;
     for marker in markers.comma_forms() {
         let Some(form) = marker_form(ctx, held, index, marker)? else {
             continue;
@@ -169,6 +170,7 @@ fn qq_list(
     depth: u32,
     markers: &Markers,
 ) -> Result {
+    ctx.check_control_stack()?;
     let word = held_get(held, index)?;
     let car_word = car(ctx, word)?;
     let tail = cdr(ctx, word)?;

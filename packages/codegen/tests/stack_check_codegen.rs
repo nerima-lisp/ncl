@@ -33,6 +33,7 @@ impl RuntimeAbi for Checked {
 
 fn identity() -> ncl_ir::Function {
     let mut builder = FunctionBuilder::new(
+        ncl_ir::FunctionId(1),
         "identity",
         vec![Param {
             name: "x".into(),

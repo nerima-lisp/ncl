@@ -308,7 +308,14 @@ impl Runtime {
         if self.context.thread_access().code_collection_due() {
             self.context.collect(true)?;
         }
-        let lowered = lower_toplevel_for_eval(expr)?;
+        let lowered = lower_toplevel_for_eval(expr, self.context.stack_limit()).map_err(
+            |error| match error {
+                ncl_compiler_front::LowerError::ControlStackExhausted => RuntimeError::Object(
+                    ObjectError::Storage(ncl_sys::StorageCondition::ControlStackExhausted),
+                ),
+                error => RuntimeError::Lower(error),
+            },
+        )?;
         let mut module = ncl_opt::Module {
             functions: std::iter::once(lowered.entry)
                 .chain(lowered.nested)

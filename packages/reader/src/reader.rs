@@ -188,6 +188,7 @@ fn read_step(
     labels: &mut ReaderLabels,
     c: char,
 ) -> Result<Option<Datum>, ReadError> {
+    ctx.check_control_stack()?;
     let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, c)?;
     match kind {
         SyntaxKind::Constituent | SyntaxKind::SingleEscape | SyntaxKind::MultipleEscape => {

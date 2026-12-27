@@ -50,7 +50,7 @@ fn every_way_of_calling_reaches_the_check() {
 }
 
 #[test]
-fn every_cleanup_runs_with_room_for_a_large_frame() {
+fn every_cleanup_runs_with_room_for_its_frame() {
     let variables: Vec<String> = (0..64).map(|index| format!("v{index}")).collect();
     let bindings: Vec<String> = variables.iter().map(|name| format!("({name} n)")).collect();
     let form = format!(

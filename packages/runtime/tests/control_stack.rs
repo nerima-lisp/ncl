@@ -18,7 +18,7 @@ fn on_a_small_stack(test: fn() -> TestResult) -> TestResult {
 fn assert_caught_twice(definition: &str, expected: &str) -> TestResult {
     let mut runtime = Runtime::new()?;
     runtime.eval(definition)?;
-    let result = runtime.eval("(f 0)")?;
+    let result = runtime.eval("(f 1)")?;
     assert_eq!(runtime.format_result(result), expected);
     for _ in 0..2 {
         let result = runtime.eval(CAUGHT)?;
@@ -38,7 +38,7 @@ fn a_frame_larger_than_a_page_stops_before_it_is_written() -> TestResult {
                 bindings.join(" "),
                 names.join(" ")
             ),
-            "0",
+            "2100",
         )
     })
 }

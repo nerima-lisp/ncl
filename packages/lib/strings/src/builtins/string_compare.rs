@@ -272,8 +272,10 @@ fn check_element_type(
     {
         return Err(type_error(ctx, specifier.get(), ObjectType::Character));
     }
-    let Ok(parsed) = ncl_types::parse_type_specifier_with_runtime(ctx, runtime, expanded) else {
-        return Err(type_error(ctx, specifier.get(), ObjectType::Character));
+    let parsed = match ncl_types::parse_type_specifier_with_runtime(ctx, runtime, expanded) {
+        Ok(parsed) => parsed,
+        Err(ncl_types::TypeError::Object(error @ ObjectError::Storage(_))) => return Err(error),
+        Err(_) => return Err(type_error(ctx, specifier.get(), ObjectType::Character)),
     };
     if character_subtype(&parsed) == Some(false) {
         return Err(type_error(ctx, specifier.get(), ObjectType::Character));

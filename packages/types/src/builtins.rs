@@ -195,6 +195,8 @@ fn subtypep_builtin(
     // rather than a hard error, matching CLHS's permission for SUBTYPEP to
     // report uncertainty via its second value.
     let (is_sub, definite) = match (spec1, spec2) {
+        (Err(crate::TypeError::Object(error @ ObjectError::Storage(_))), _)
+        | (_, Err(crate::TypeError::Object(error @ ObjectError::Storage(_)))) => return Err(error),
         (Ok(spec1), Ok(spec2)) => {
             subtypep_with_class_graph(ctx, runtime, &spec1, &spec2).unwrap_or_default()
         }

@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::RuntimeError;
 
-pub use crate::evaluator::NativeInvocation;
+pub use ncl_object::NativeInvocation;
 mod declaration_warning;
 mod macro_caller;
 mod write_barrier;
@@ -191,7 +191,9 @@ pub extern "C" fn native_make_closure(
     entry: Word,
 ) -> Word {
     ncl_sys::with_native_context(thread, |invocation: &mut NativeInvocation<'_>| {
-        let evaluator_access = invocation.evaluator_access();
+        let evaluator_access = invocation
+            .context
+            .evaluator_access::<crate::evaluator::EvaluatorAccess>();
         let ctx = &mut *invocation.context;
         let Ok(entry) = usize::try_from(entry.bits()) else {
             ctx.set_pending(ObjectError::Layout);

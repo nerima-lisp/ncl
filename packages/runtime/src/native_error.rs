@@ -214,8 +214,15 @@ pub fn report_unhandled(runtime: &mut crate::Runtime, error: &mut RuntimeError) 
     }
     let object = std::rc::Rc::clone(&runtime.object);
     let mut text = Ok(None);
-    let ended = runtime.invoke_native(|context| {
-        text = ncl_conditions::unhandled_report(context, &object, condition);
+    let ended = runtime.invoke_native(|thread| {
+        if let Some(result) = ncl_sys::with_native_context(
+            thread,
+            |invocation: &mut ncl_object::NativeInvocation<'_>| {
+                ncl_conditions::unhandled_report(invocation.context, &object, condition)
+            },
+        ) {
+            text = result;
+        }
         (Word::NIL.bits(), 0)
     });
     if let (Ok(Some(text)), Ok(_)) = (text, ended) {

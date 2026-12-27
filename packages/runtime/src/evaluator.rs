@@ -3,7 +3,7 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use ncl_object::{HeapRootedWord, Runtime as ObjectRuntime, ThreadContext, Word};
+use ncl_object::{HeapRootedWord, Runtime as ObjectRuntime, Word};
 use ncl_sys::CodePtr;
 
 use crate::RuntimeError;
@@ -160,16 +160,8 @@ impl EvaluatorService {
     }
 }
 
-pub struct NativeInvocation<'a> {
-    pub(crate) object: &'a ObjectRuntime,
-    pub(crate) context: &'a mut ThreadContext,
-}
-
-impl NativeInvocation<'_> {
-    pub(crate) fn evaluator_access(&self) -> Option<Rc<EvaluatorAccess>> {
-        self.context.evaluator_access::<EvaluatorAccess>()
-    }
-}
+#[cfg(test)]
+use ncl_object::NativeInvocation;
 
 /// Typed services available to native callbacks during an evaluator invocation.
 pub struct EvaluatorAccess {

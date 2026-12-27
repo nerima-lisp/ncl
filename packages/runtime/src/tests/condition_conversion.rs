@@ -80,6 +80,79 @@ fn successful_condition_conversion_reports_and_clears_pending_object_error() {
     assert_eq!(runtime.format_result(value), "42");
 }
 
+#[test]
+fn native_entry_propagates_an_object_error_left_by_a_condition_converter()
+-> Result<(), RuntimeError> {
+    fn convert(
+        context: &mut ThreadContext,
+        _: &ObjectRuntime,
+        error: LispError,
+    ) -> Result<Word, ObjectError> {
+        context.set_pending(ObjectError::ControlError);
+        match error {
+            LispError::EndOfFile => Ok(Word::NIL),
+            _ => Err(ObjectError::Layout),
+        }
+    }
+
+    let mut runtime = Runtime::new()?;
+    runtime.object.register_lisp_error_converter(convert);
+    let result = runtime.evaluation().invoke_native(|thread| {
+        let invocation = ncl_sys::with_native_context(
+            thread,
+            |invocation: &mut crate::support::NativeInvocation<'_>| {
+                invocation
+                    .context
+                    .set_pending_lisp_error(LispError::EndOfFile);
+            },
+        );
+        assert!(invocation.is_some());
+        (Word::NIL.bits(), 0)
+    });
+    assert!(matches!(
+        result,
+        Err(RuntimeError::Object(ObjectError::ControlError))
+    ));
+    assert_eq!(runtime.context.take_pending_condition(), Some(Word::NIL));
+    assert!(runtime.context.pending_is_none());
+    Ok(())
+}
+
+#[test]
+fn native_entry_preserves_an_undefined_function_condition() -> Result<(), RuntimeError> {
+    let mut runtime = Runtime::new()?;
+    let condition = ncl_conditions::condition_from_lisp_error(
+        &mut runtime.context,
+        &runtime.object,
+        LispError::CellError(ncl_object::CellError::UndefinedFunction { name: Word::NIL }),
+    )?;
+    let result = runtime.evaluation().invoke_native(|thread| {
+        let invocation = ncl_sys::with_native_context(
+            thread,
+            |invocation: &mut crate::support::NativeInvocation<'_>| {
+                invocation.context.set_pending_condition(condition);
+                invocation
+                    .context
+                    .set_pending(ObjectError::UndefinedFunction);
+            },
+        );
+        assert!(invocation.is_some());
+        (Word::NIL.bits(), 0)
+    });
+    assert!(matches!(
+        result,
+        Err(RuntimeError::UndefinedFunction { .. })
+    ));
+    assert_eq!(
+        runtime
+            .access
+            .evaluator
+            .pending_undefined_function_condition(),
+        Some(condition)
+    );
+    Ok(())
+}
+
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 fn native_entry_code(address: usize) -> Result<ncl_sys::CodePtr, Box<dyn std::error::Error>> {
     #[cfg(target_arch = "aarch64")]
@@ -117,23 +190,22 @@ fn native_entry_code(address: usize) -> Result<ncl_sys::CodePtr, Box<dyn std::er
     Ok(native)
 }
 
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+extern "C" fn record_error(thread: std::ptr::NonNull<ncl_sys::Thread>, _: Word) -> Word {
+    let _ = ncl_sys::with_native_context(
+        thread,
+        |invocation: &mut crate::support::NativeInvocation<'_>| {
+            invocation
+                .context
+                .set_pending_lisp_error(LispError::EndOfFile);
+        },
+    );
+    Word::NIL
+}
+
 #[test]
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::error::Error>> {
-    use ncl_sys::Thread;
-    use std::ptr::NonNull;
-
-    extern "C" fn record_error(thread: NonNull<Thread>, _: Word) -> Word {
-        let _ = ncl_sys::with_native_context(
-            thread,
-            |invocation: &mut crate::support::NativeInvocation<'_>| {
-                invocation
-                    .context
-                    .set_pending_lisp_error(LispError::EndOfFile);
-            },
-        );
-        Word::NIL
-    }
     fn fail_conversion(
         _: &mut ThreadContext,
         _: &ObjectRuntime,
@@ -191,6 +263,16 @@ fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::erro
     runtime
         .object
         .register_lisp_error_converter(fail_conversion);
+    assert_eq!(
+        crate::support::call_macro_function(
+            &mut runtime.context,
+            &runtime.object,
+            ncl_object::FunctionObject::try_from(function.get())?,
+            &[],
+        ),
+        Err(ObjectError::Layout),
+    );
+    assert!(!runtime.context.thread_access().runtime_error_pending());
     assert!(matches!(
         runtime
             .evaluation()
@@ -210,6 +292,16 @@ fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::erro
             ..
         })
     ));
+    assert!(!runtime.context.thread_access().runtime_error_pending());
+    assert_eq!(
+        crate::support::call_macro_function(
+            &mut runtime.context,
+            &runtime.object,
+            ncl_object::FunctionObject::try_from(function.get())?,
+            &[],
+        ),
+        Err(ObjectError::Layout),
+    );
     assert!(!runtime.context.thread_access().runtime_error_pending());
     Ok(())
 }

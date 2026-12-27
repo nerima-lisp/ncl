@@ -103,6 +103,38 @@ fn reinitialize_instance_updates_only_supplied_slots() {
 }
 
 #[test]
+fn reinitialization_rejects_unknown_keys_without_mutating_other_instances() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defparameter *ncl-reinit-allow-called* nil)",
+        "(defclass ncl-reinit-allow () ((value :initarg :value)))",
+        "(defclass ncl-reinit-reject () ((value :initarg :value)))",
+        "(defmethod reinitialize-instance :after ((object ncl-reinit-allow) &key &allow-other-keys) (setq *ncl-reinit-allow-called* t))",
+        "(defparameter *ncl-reinit-rejected* (make-instance 'ncl-reinit-reject :value 17))",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let allowed = runtime
+        .eval("(let ((object (make-instance 'ncl-reinit-allow :value 17))) (reinitialize-instance object :value 23 :extra 42) (and *ncl-reinit-allow-called* (= (slot-value object 'value) 23)))")
+        .unwrap_or_else(|error| panic!("allowed reinitialization: {error}"));
+    assert_eq!(allowed, Word::TRUE);
+    let rejected = runtime
+        .eval("(handler-case (progn (reinitialize-instance *ncl-reinit-rejected* :value 23 :extra 42) nil) (program-error () t))")
+        .unwrap_or_else(|error| panic!("rejected reinitialization: {error}"));
+    assert_eq!(rejected, Word::TRUE);
+    let unchanged = runtime
+        .eval("(= (slot-value *ncl-reinit-rejected* 'value) 17)")
+        .unwrap_or_else(|error| panic!("rejected instance: {error}"));
+    assert_eq!(unchanged, Word::TRUE);
+    let valid = runtime
+        .eval("(progn (reinitialize-instance *ncl-reinit-rejected* :value 23) (= (slot-value *ncl-reinit-rejected* 'value) 23))")
+        .unwrap_or_else(|error| panic!("valid reinitialization: {error}"));
+    assert_eq!(valid, Word::TRUE);
+}
+
+#[test]
 fn reinitialization_calls_shared_initialize_with_nil() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for form in [

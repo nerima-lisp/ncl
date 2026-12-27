@@ -59,7 +59,7 @@ fn call_native_car_under_handler(handler: &str) -> Result<CarCall, Box<dyn std::
     values.set(&[STALE_VALUE]);
     let result = runtime.with_evaluator_access(|runtime| {
         Ok(RuntimeFunctionCaller.call_function(
-            &mut runtime.context,
+            runtime.context,
             &runtime.access.object,
             FunctionDesignator::Function(function),
             FunctionArguments::new(&[]),

@@ -1593,7 +1593,7 @@ fn package_iteration_expansion_propagates_heap_capacity_failures() -> Result<(),
 #[test]
 fn hash_iteration_binding_one_name_twice_signals_program_error() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
-    ncl_conditions::register(&runtime)?;
+    ncl_conditions::register(&runtime, &mut ctx)?;
     let key = symbol(&mut ctx, &runtime, "KEY")?;
     let table = symbol(&mut ctx, &runtime, "TABLE")?;
     let ast = LoopAst {

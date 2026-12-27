@@ -157,9 +157,9 @@ fn duplicate_variable_requires_a_registered_program_error_class() -> Result<(), 
 #[test]
 fn duplicate_variable_condition_propagates_allocation_failures() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
-    ncl_conditions::register(&runtime)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    ncl_conditions::register(&runtime, &mut ctx)?;
     let with = symbol(&mut ctx, &runtime, "WITH")?;
     let name = symbol(&mut ctx, &runtime, "X")?;
     let input = [with, name, with, name];

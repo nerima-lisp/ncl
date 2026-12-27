@@ -393,7 +393,7 @@ fn compilation_propagates_failure_to_hold_a_macro_condition() {
 #[test]
 fn compilation_defers_a_macro_condition_as_a_held_object() {
     let mut f = Fixture::new();
-    ncl_conditions::register(&f.runtime).unwrap();
+    ncl_conditions::register(&f.runtime, &mut f.ctx).unwrap();
     let macro_name = f.user("FAILING-MACRO");
     set_symbol_macro(&mut f.ctx, macro_name, true).unwrap();
     let form = f.list(&[macro_name]);

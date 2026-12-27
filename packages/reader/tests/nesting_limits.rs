@@ -58,7 +58,7 @@ fn read_from_string_builtin_returns_storage_exhaustion() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_reader::register(&runtime).unwrap();
+    ncl_reader::register(&runtime, &mut ctx).unwrap();
     let user = runtime
         .ensure_package(&mut ctx, "COMMON-LISP-USER")
         .unwrap();
@@ -113,7 +113,7 @@ fn custom_reader_macro_reentry_shares_the_depth_limit() {
             let runtime = Runtime::new().unwrap();
             let mut ctx = ThreadContext::new();
             ctx.register(&runtime).unwrap();
-            ncl_reader::register(&runtime).unwrap();
+            ncl_reader::register(&runtime, &mut ctx).unwrap();
             ncl_lib_streams::register_with_context(&runtime, &mut ctx).unwrap();
             let user = runtime
                 .ensure_package(&mut ctx, "COMMON-LISP-USER")

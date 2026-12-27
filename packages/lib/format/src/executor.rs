@@ -9,6 +9,7 @@ use ncl_printer::{
 };
 
 use crate::model::{ControlPart, Directive, DirectiveKind, FormatControl, Parameter};
+use crate::output_size::{CHARACTER_BYTES, storage};
 use crate::parser::ParseErrorKind;
 
 /// A FORMAT failure retains its location and typed cause.
@@ -89,26 +90,6 @@ impl std::error::Error for FormatError {
             | FormatErrorKind::LabelledTail => None,
         }
     }
-}
-
-/// The bytes one output character takes in the buffers of this crate.
-const CHARACTER_BYTES: usize = size_of::<char>();
-
-/// `count` copies of `character`, when `room` admits them.
-pub fn repeated(
-    room: SizeLimit,
-    character: char,
-    count: usize,
-    directive: &Directive,
-) -> Result<String, FormatError> {
-    let count = room
-        .admit(count, CHARACTER_BYTES)
-        .map_err(|error| storage(directive, error))?;
-    Ok(std::iter::repeat_n(character, count.get()).collect())
-}
-
-fn storage(directive: &Directive, error: ObjectError) -> FormatError {
-    FormatError::at(directive, FormatErrorKind::Print(PrintError::Object(error)))
 }
 
 /// Execution may escape the current enclosing control construct.

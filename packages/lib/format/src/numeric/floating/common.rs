@@ -2,9 +2,10 @@ use ncl_object::{ObjectRef, SizeLimit, Word, classify_object, real_to_f64};
 use ncl_printer::PrintOptions;
 
 use crate::executor::{
-    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter, repeated,
+    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter,
 };
 use crate::model::Directive;
+use crate::output_size::repeated;
 
 const MAX_PRECISION: usize = 10_000;
 

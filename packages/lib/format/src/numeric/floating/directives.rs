@@ -6,9 +6,10 @@ use super::common::{
 };
 use crate::dispatch::FloatingDirective;
 use crate::executor::{
-    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter, repeated,
+    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter,
 };
 use crate::model::Directive;
+use crate::output_size::repeated;
 
 pub(super) fn execute(
     kind: FloatingDirective,

@@ -257,7 +257,11 @@ fn call_delete_tree(
     let pathname = scope.root::<Word>(Local::from_word(pathname));
     let args = [
         scope.get(pathname).as_word(),
-        if ignore_missing { Word::TRUE } else { Word::NIL },
+        if ignore_missing {
+            Word::TRUE
+        } else {
+            Word::NIL
+        },
     ];
     delete_directory_tree_builtin(
         scope.context_mut(),

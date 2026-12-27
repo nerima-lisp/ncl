@@ -104,14 +104,12 @@ fn main() -> std::process::ExitCode {
                     .compile_file(&path)
                     .map(|(fasl, failure)| (Some(fasl.display().to_string()), failure))
             } else {
-                runtime
-                    .load_file(&path)
-                    .map(|value| {
-                        (
-                            (mode != "--script").then(|| runtime.format_result(value)),
-                            false,
-                        )
-                    })
+                runtime.load_file(&path).map(|value| {
+                    (
+                        (mode != "--script").then(|| runtime.format_result(value)),
+                        false,
+                    )
+                })
             };
             match result {
                 Ok((printed, failure)) => {

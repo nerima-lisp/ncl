@@ -60,14 +60,12 @@ const HOST: &[Parameter] = &[Parameter {
     name: BuiltinName::new("HOST"),
     ty: ParameterType::Any,
 }];
-const EXTENSION_BUILTINS: [(BuiltinPackage, &str, u8, ncl_object::RustBuiltin); 1] = [
-    (
-        BuiltinPackage::NclExt,
-        "DELETE-DIRECTORY-TREE",
-        2,
-        delete_directory_tree_builtin,
-    ),
-];
+const EXTENSION_BUILTINS: [(BuiltinPackage, &str, u8, ncl_object::RustBuiltin); 1] = [(
+    BuiltinPackage::NclExt,
+    "DELETE-DIRECTORY-TREE",
+    2,
+    delete_directory_tree_builtin,
+)];
 
 /// Register the host pathname class, variables, and startup file operations.
 ///

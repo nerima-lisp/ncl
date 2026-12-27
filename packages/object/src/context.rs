@@ -177,10 +177,7 @@ impl ThreadContext {
     ///
     /// # Errors
     /// Returns an object-layer error if package creation or initialization fails.
-    pub fn ensure_standard_packages(
-        &mut self,
-        runtime: &Runtime,
-    ) -> Result<(), ObjectError> {
+    pub fn ensure_standard_packages(&mut self, runtime: &Runtime) -> Result<(), ObjectError> {
         // "NCL-NLX" homes the compiler-generated tokens `return-from`/`go`
         // desugar to when they escape into a closure (see
         // `ncl_compiler_front`'s `Context::token`, which interns

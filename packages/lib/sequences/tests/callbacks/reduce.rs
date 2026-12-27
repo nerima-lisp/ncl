@@ -6,7 +6,8 @@ fn reduce_roots_options_and_accumulator_across_gc() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx)
+        .unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let (functions, _, _) = callback_setup(&runtime, &mut ctx);
     let mut package = runtime
         .find_package(&ctx, "KEYWORD")

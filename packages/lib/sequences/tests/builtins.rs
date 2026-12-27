@@ -78,7 +78,8 @@ fn registered_builtins_survive_gc_stress_and_strict_forwarding() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx)
+        .unwrap_or_else(|error| panic!("sequences: {error:?}"));
 
     let names = [
         "ATOM",
@@ -468,7 +469,8 @@ fn remove_duplicates_keeps_the_last_occurrence() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx)
+        .unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let functions = ["LIST", "REMOVE-DUPLICATES"]
         .into_iter()
         .map(|name| {

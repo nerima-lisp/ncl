@@ -56,7 +56,8 @@ fn registers_and_composes_all_cadr_family_builtins() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx)
+        .unwrap_or_else(|error| panic!("sequences: {error:?}"));
 
     let names = [
         "CAAR", "CADR", "CDAR", "CDDR", "CAAAR", "CAADR", "CADAR", "CADDR", "CDAAR", "CDADR",

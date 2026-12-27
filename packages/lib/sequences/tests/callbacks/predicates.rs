@@ -6,7 +6,8 @@ fn predicate_operations_use_allocating_keys_under_gc_stress() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    ncl_lib_sequences::register(&runtime, &mut ctx).unwrap_or_else(|error| panic!("sequences: {error:?}"));
+    ncl_lib_sequences::register(&runtime, &mut ctx)
+        .unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let (functions, _, key) = callback_setup(&runtime, &mut ctx);
     let mut key = key;
     let key_root = ncl_object::push_root(&mut ctx, &mut key);

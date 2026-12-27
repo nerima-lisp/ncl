@@ -22,7 +22,10 @@ fn nested_registration_panics_and_unwinding_restores_the_guard()
         .downcast_ref::<String>()
         .map(String::as_str)
         .or_else(|| payload.downcast_ref::<&str>().copied());
-    assert_eq!(message, Some("nested context registration during initialization"));
+    assert_eq!(
+        message,
+        Some("nested context registration during initialization")
+    );
     drop(context);
     let mut next = ThreadContext::new();
     next.register(&runtime)?;

@@ -27,8 +27,7 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
         register_symbol(runtime, ctx, row)?;
     }
     install_classes(runtime, ctx)?;
-    sap::install_sap_builtins(runtime, ctx)
-        .and_then(|()| environment::install(runtime, ctx))?;
+    sap::install_sap_builtins(runtime, ctx).and_then(|()| environment::install(runtime, ctx))?;
     Ok(())
 }
 

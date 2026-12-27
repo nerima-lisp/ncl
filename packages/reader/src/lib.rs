@@ -152,28 +152,19 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
     let mut standard_readtable = readtable::standard_readtable_object(ctx, runtime)?
         .object()
         .as_word();
-    with_root(
-        ctx,
-        &mut standard_readtable,
-        |ctx, standard_readtable| {
-            let mut common_lisp = runtime
-                .find_package(ctx, "COMMON-LISP")
-                .ok_or(ObjectError::Layout)?;
-            with_root(ctx, &mut common_lisp, |ctx, common_lisp| {
-                let (mut symbol, _) =
-                    Package::from_word(common_lisp.get()).intern(ctx, runtime, "*READTABLE*")?;
-                with_root(ctx, &mut symbol, |ctx, symbol| {
-                    set_symbol_value(ctx, symbol.get(), standard_readtable.get())
-                })
+    with_root(ctx, &mut standard_readtable, |ctx, standard_readtable| {
+        let mut common_lisp = runtime
+            .find_package(ctx, "COMMON-LISP")
+            .ok_or(ObjectError::Layout)?;
+        with_root(ctx, &mut common_lisp, |ctx, common_lisp| {
+            let (mut symbol, _) =
+                Package::from_word(common_lisp.get()).intern(ctx, runtime, "*READTABLE*")?;
+            with_root(ctx, &mut symbol, |ctx, symbol| {
+                set_symbol_value(ctx, symbol.get(), standard_readtable.get())
             })
-        },
-    )?;
-    set_common_lisp_variable_value(
-        ctx,
-        runtime,
-        "*READ-BASE*",
-        ncl_object::Word::fixnum(10),
-    )?;
+        })
+    })?;
+    set_common_lisp_variable_value(ctx, runtime, "*READ-BASE*", ncl_object::Word::fixnum(10))?;
     let mut common_lisp = runtime
         .find_package(ctx, "COMMON-LISP")
         .ok_or(ObjectError::Layout)?;

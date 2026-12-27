@@ -1,3 +1,5 @@
+//! Regression tests for the RT1 external followups.
+
 use ncl_runtime::Runtime;
 
 fn check(source: &str, expected: &str) {
@@ -22,6 +24,15 @@ fn call_arguments_limit_is_available_at_read_time() {
 
 #[test]
 fn find_class_accepts_nil_errorp_at_read_time() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let actual = runtime
+        .eval("#.(find-class 'symbol nil)")
+        .unwrap_or_else(|error| panic!("read-time FIND-CLASS: {error}"));
+    let actual = runtime.format_result(actual);
+    let expected = runtime
+        .eval("(find-class 'symbol)")
+        .unwrap_or_else(|error| panic!("FIND-CLASS: {error}"));
+    assert_eq!(actual, runtime.format_result(expected));
     check(
         "(eq '#.(find-class 'symbol nil) (find-class 'symbol))",
         "T",

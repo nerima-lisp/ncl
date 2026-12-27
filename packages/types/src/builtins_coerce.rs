@@ -26,8 +26,7 @@ pub(super) fn coerce_builtin(
     let expanded = crate::expand_deftype_specifier(ctx, runtime, args.required(1)?)
         .map_err(|_| ObjectError::TypeError)?;
     let expanded = HeapRootedWord::new(ctx, expanded)?;
-    let spec = crate::parse_type_specifier_with_runtime(ctx, runtime, expanded.get())
-        .map_err(|_| ObjectError::TypeError)?;
+    let spec = crate::parse_type_specifier_with_runtime(ctx, runtime, expanded.get())?;
     if is_of_type(ctx, runtime, object.get(), expanded.get(), &spec)? {
         return Ok(object.get());
     }

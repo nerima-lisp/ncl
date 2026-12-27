@@ -10,6 +10,8 @@ use crate::symbols::SymbolRef;
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum LowerError {
+    /// The form nests deeper than the control stack can lower.
+    ControlStackExhausted,
     /// The IR has no representation for this form yet.
     Unsupported {
         /// The Lisp name of the form.
@@ -45,6 +47,7 @@ impl std::fmt::Display for LowerError {
                 write!(f, "{name} escapes the function being lowered")
             }
             Self::Ir { detail } => write!(f, "IR builder error: {detail}"),
+            Self::ControlStackExhausted => f.write_str("control stack exhausted"),
         }
     }
 }

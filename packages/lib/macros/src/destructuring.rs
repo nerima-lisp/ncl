@@ -97,6 +97,7 @@ fn bind_target(
     value: usize,
     bindings: &mut Vec<(usize, usize)>,
 ) -> std::result::Result<(), ObjectError> {
+    ctx.check_control_stack()?;
     let word = held_get(held, target)?;
     if word.is_cons() || word == Word::NIL {
         let cursor = held_fresh(ctx, runtime, held)?;

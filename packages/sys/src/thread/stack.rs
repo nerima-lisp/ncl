@@ -176,6 +176,12 @@ impl super::Thread {
         self.stack_limit = self.limit_above(MARGIN_RESERVE_BYTES);
     }
 
+    /// Whether the calling thread's stack has grown below `limit`.
+    #[must_use]
+    pub fn stack_is_below(limit: usize) -> bool {
+        current_stack_pointer() < limit
+    }
+
     /// The lowest address a frame may reach, or zero when unchecked.
     #[must_use]
     pub const fn stack_limit(&self) -> usize {

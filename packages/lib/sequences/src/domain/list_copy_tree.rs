@@ -24,6 +24,7 @@ fn copy_tree_inner(
     runtime: &Runtime,
     value: Word,
 ) -> Result<Word, ObjectError> {
+    ctx.check_control_stack()?;
     if !value.is_cons() {
         return Ok(value);
     }

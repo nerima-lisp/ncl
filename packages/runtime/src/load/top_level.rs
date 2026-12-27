@@ -69,6 +69,7 @@ fn process(
     enclosing: &mut Vec<HeapRootedWords>,
     mode: TopLevelMode,
 ) -> Result<Word, RuntimeError> {
+    runtime.context.check_control_stack()?;
     // Evaluation expands the local macros itself, and nothing else here
     // depends on the forms inside.
     if mode == TopLevelMode::Execute && !enclosing.is_empty() {

@@ -184,6 +184,7 @@ fn subst_tree<'scope, C: FunctionCaller>(
     options: RootedOptions<'scope>,
     destructive: bool,
 ) -> Result<Handle<'scope>, ObjectError> {
+    scope.context().check_control_stack()?;
     let mut cursor = tree;
     let mut frames = Vec::new();
     loop {

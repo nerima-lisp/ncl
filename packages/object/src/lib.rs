@@ -44,6 +44,7 @@ pub mod scope;
 mod simple_vector;
 mod size_limit;
 mod stack_reserve;
+pub use stack_reserve::check_stack_limit;
 mod string;
 mod structure;
 mod structure_registry;

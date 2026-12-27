@@ -40,7 +40,6 @@ const TYPEP_OPTIONAL: &[ncl_object::Parameter] = &[ENVIRONMENT];
 
 #[derive(Clone, Copy)]
 enum StandardGeneric {
-    Ordinary(&'static str),
     MakeInstance,
     AllocateInstance,
     InitializeInstance,
@@ -53,7 +52,6 @@ enum StandardGeneric {
 impl StandardGeneric {
     const fn name(self) -> &'static str {
         match self {
-            Self::Ordinary(name) => name,
             Self::MakeInstance => "MAKE-INSTANCE",
             Self::AllocateInstance => "ALLOCATE-INSTANCE",
             Self::InitializeInstance => "INITIALIZE-INSTANCE",
@@ -66,7 +64,6 @@ impl StandardGeneric {
 
     const fn leading(self) -> Option<usize> {
         match self {
-            Self::Ordinary(_) => None,
             Self::MakeInstance | Self::AllocateInstance | Self::InitializeInstance | Self::ReinitializeInstance => Some(1),
             Self::SharedInitialize | Self::ChangeClass | Self::UpdateDifferentClass => Some(2),
         }
@@ -78,9 +75,24 @@ impl StandardGeneric {
             Self::AllocateInstance => Some("%ALLOCATE-INSTANCE-DEFAULT"),
             Self::InitializeInstance => Some("%INITIALIZE-INSTANCE-DEFAULT"),
             Self::SharedInitialize => Some("%SHARED-INITIALIZE-DEFAULT"),
-            Self::Ordinary(_) | Self::ReinitializeInstance | Self::ChangeClass | Self::UpdateDifferentClass => None,
+            Self::ReinitializeInstance | Self::ChangeClass | Self::UpdateDifferentClass => None,
         }
     }
+}
+
+macro_rules! ordinary_generic_entry {
+    ($function:ident, $name:literal) => {
+        fn $function(
+            ctx: &mut ThreadContext,
+            runtime: &Runtime,
+            args: &BuiltinArgs<'_>,
+            values: &mut MultipleValues,
+        ) -> Result<Word, ObjectError> {
+            lib_method_combination_registration::dispatch_standard_generic_function(
+                ctx, runtime, $name, args, values,
+            )
+        }
+    };
 }
 
 macro_rules! standard_generic_entry {
@@ -156,11 +168,11 @@ fn call_internal_initialization(
     (descriptor.callback)(scope.context_mut(), runtime, &BuiltinArgs::new(&words), values).map(Some)
 }
 
-standard_generic_entry!(add_method_generic, StandardGeneric::Ordinary("ADD-METHOD"));
-standard_generic_entry!(remove_method_generic, StandardGeneric::Ordinary("REMOVE-METHOD"));
-standard_generic_entry!(compute_applicable_methods_generic, StandardGeneric::Ordinary("COMPUTE-APPLICABLE-METHODS"));
-standard_generic_entry!(make_instances_obsolete_generic, StandardGeneric::Ordinary("MAKE-INSTANCES-OBSOLETE"));
-standard_generic_entry!(method_qualifiers_generic, StandardGeneric::Ordinary("METHOD-QUALIFIERS"));
+ordinary_generic_entry!(add_method_generic, "ADD-METHOD");
+ordinary_generic_entry!(remove_method_generic, "REMOVE-METHOD");
+ordinary_generic_entry!(compute_applicable_methods_generic, "COMPUTE-APPLICABLE-METHODS");
+ordinary_generic_entry!(make_instances_obsolete_generic, "MAKE-INSTANCES-OBSOLETE");
+ordinary_generic_entry!(method_qualifiers_generic, "METHOD-QUALIFIERS");
 fn find_method_generic(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

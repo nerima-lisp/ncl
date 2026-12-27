@@ -5,7 +5,7 @@ fn initialization_dispatch_recovers_after_capacity_exhaustion() -> Result<(), Ob
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let class = runtime
         .class(&mut ctx, "STANDARD-OBJECT")
         .ok_or(ObjectError::Layout)?;

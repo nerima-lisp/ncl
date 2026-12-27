@@ -7,7 +7,7 @@ fn clos_registers_without_a_condition_hierarchy() -> Result<(), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     assert!(runtime.class(&mut ctx, "CONDITION").is_none());
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     assert!(runtime.class(&mut ctx, "CONDITION").is_none());
     assert!(
         runtime
@@ -57,7 +57,7 @@ fn startup_registration_rejects_invalid_method_descriptions() -> Result<(), Obje
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register(&runtime)?;
+    register(&runtime, &mut ctx)?;
     let mut scope = Scope::new(&mut ctx);
     let name = scope.intern(&runtime, COMMON_LISP, "MAKE-INSTANCE")?;
     let function = symbol_function(scope.context(), scope.get(name).as_word())?;

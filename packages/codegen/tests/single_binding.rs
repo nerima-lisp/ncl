@@ -3,8 +3,8 @@
 use std::cell::Cell;
 
 use ncl_codegen::{
-    Aarch64Abi, AbiError, ContextField, RuntimeAbi, RuntimeFunction, compile_function_aarch64,
-    compile_function_x86_64,
+    Aarch64Abi, AbiError, CodegenError, ContextField, RuntimeAbi, RuntimeFunction,
+    compile_function_aarch64, compile_function_x86_64,
 };
 use ncl_ir::{
     BlockId, Constant, Convert, Function, FunctionBuilder, FunctionId, HandlerKind, HandlerRegion,
@@ -15,8 +15,10 @@ use ncl_ir::{
 struct BindingAbi {
     entered: Cell<bool>,
     entered_progv: Cell<bool>,
+    entered_value_cell: Cell<bool>,
     left: Cell<bool>,
     reject_progv: bool,
+    reject_value_cell: bool,
 }
 
 impl RuntimeAbi for BindingAbi {
@@ -32,11 +34,17 @@ impl RuntimeAbi for BindingAbi {
         if function == RuntimeFunction::EnterProgv && self.reject_progv {
             return Err(AbiError::UnsupportedRuntimeFunction(function));
         }
+        if function == RuntimeFunction::MakeValueCell && self.reject_value_cell {
+            return Err(AbiError::UnsupportedRuntimeFunction(function));
+        }
         if function == RuntimeFunction::EnterSingleBinding {
             self.entered.set(true);
         }
         if function == RuntimeFunction::EnterProgv {
             self.entered_progv.set(true);
+        }
+        if function == RuntimeFunction::MakeValueCell {
+            self.entered_value_cell.set(true);
         }
         if function == RuntimeFunction::LeaveProgv {
             self.left.set(true);
@@ -113,7 +121,43 @@ fn both_targets_report_an_unavailable_progv_entry() -> Result<(), Box<dyn std::e
         reject_progv: true,
         ..BindingAbi::default()
     };
-    assert!(compile_function_aarch64(&function, &abi).is_err());
-    assert!(compile_function_x86_64(&function, &abi).is_err());
+    for error in [
+        compile_function_aarch64(&function, &abi).err(),
+        compile_function_x86_64(&function, &abi).err(),
+    ] {
+        assert!(
+            matches!(error, Some(CodegenError::Abi(message)) if message.contains("EnterProgv"))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn value_cell_lowering_uses_the_runtime_entry_and_propagates_its_failure()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut builder = FunctionBuilder::new(FunctionId(2), "value-cell", Vec::new(), vec![Ty::Word]);
+    let nil = builder.add_constant(Constant::Nil);
+    let value = builder.push_op(OpKind::Const { result: nil }, &[Ty::Word])?[0];
+    let cell = builder.push_op(OpKind::MakeValueCell { value }, &[Ty::Word])?[0];
+    builder.terminate(Terminator::Return { values: vec![cell] })?;
+    let function = builder.finish();
+    let arm = BindingAbi::default();
+    compile_function_aarch64(&function, &arm)?;
+    assert!(arm.entered_value_cell.get());
+    let x86 = BindingAbi::default();
+    compile_function_x86_64(&function, &x86)?;
+    assert!(x86.entered_value_cell.get());
+    let unavailable = BindingAbi {
+        reject_value_cell: true,
+        ..BindingAbi::default()
+    };
+    for error in [
+        compile_function_aarch64(&function, &unavailable).err(),
+        compile_function_x86_64(&function, &unavailable).err(),
+    ] {
+        assert!(
+            matches!(error, Some(CodegenError::Abi(message)) if message.contains("MakeValueCell"))
+        );
+    }
     Ok(())
 }

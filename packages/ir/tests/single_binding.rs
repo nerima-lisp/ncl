@@ -88,7 +88,7 @@ fn single_binding_round_trips_with_source_locations() {
 #[test]
 fn parser_rejects_a_source_location_outside_the_id_range() {
     let mut function = binding_function();
-    function.blocks[0].ops[2].loc = Some(DebugLocationId(0xabcdef12));
+    function.blocks[0].ops[2].loc = Some(DebugLocationId(0xabcd_ef12));
     let source = function.to_string();
     assert_eq!(source.matches(",abcdef12,").count(), 1);
     let invalid = source.replace(",abcdef12,", ",100000000,");

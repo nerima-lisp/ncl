@@ -7,7 +7,7 @@ use ncl_object::{
     Function, FunctionObject, HeapRootedWord, ObjectError, Package, Runtime as ObjectRuntime,
     ThreadContext, Word, car, cdr, function_entry, make_cons, symbol_function,
 };
-use ncl_sys::{invoke_entry_with_function_address, replace_native_context};
+use ncl_sys::{StorageCondition, invoke_entry_with_function_address, replace_native_context};
 
 use super::NativeInvocation;
 use crate::macro_error::{expansion, pending_condition_message};
@@ -327,6 +327,13 @@ pub fn call_macro_function(
 pub fn call_failure(ctx: &mut ThreadContext, name: &SymbolRef, error: ObjectError) -> FrontError {
     if error == ObjectError::NonLocalExit {
         return FrontError::Object(error);
+    }
+    // A builtin expander returns this error without a condition. Make the
+    // reserved one pending so that EVAL signals it as a STORAGE-CONDITION.
+    if error == ObjectError::Storage(StorageCondition::CapacityExceeded)
+        && let Some(condition) = crate::signal::reserved_storage_condition(ctx)
+    {
+        ctx.set_pending_condition(condition);
     }
     let detail = pending_condition_message(ctx, || error.to_string());
     expansion(name, &detail)

@@ -18,11 +18,11 @@ pub(super) type Expander = fn(
     &BuiltinArgs<'_>,
     &mut MultipleValues,
 ) -> Result<Word, ObjectError>;
-type Prepare = fn(&Runtime) -> Result<(), ObjectError>;
+type Prepare = fn(&Runtime, &mut ThreadContext) -> Result<(), ObjectError>;
 type Definition<'a> = (Expander, &'a [Datum<'a>]);
 
 /// The expansions of DEFGENERIC and DEFMETHOD look up no class or function.
-const WITHOUT_BUILTINS: Prepare = |_| Ok(());
+const WITHOUT_BUILTINS: Prepare = |_, _| Ok(());
 
 const fn number(value: i64) -> Datum<'static> {
     Datum::Word(Word::fixnum(value))
@@ -59,7 +59,7 @@ fn sweep(
         let runtime = Runtime::new()?;
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
-        prepare(&runtime)?;
+        prepare(&runtime, &mut ctx)?;
         let mut scope = Scope::new(&mut ctx);
         for (expander, form) in before {
             let form = build(&mut scope, &runtime, L(form))?;

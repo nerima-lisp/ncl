@@ -12,7 +12,7 @@ fn find_symbol_reads_a_young_package_under_gc_stress() -> Result<(), ObjectError
     ctx.register(&runtime)?;
     // A conservative scan of the test thread's stack would pin the package.
     ctx.thread_access().set_conservative_scan_for_test(false);
-    register_package_builtins(&runtime)?;
+    register_package_builtins(&runtime, &mut ctx)?;
     let find = runtime
         .function(&mut ctx, "COMMON-LISP", "FIND-SYMBOL")
         .ok_or(ObjectError::UndefinedFunction)?;

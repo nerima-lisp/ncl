@@ -35,7 +35,7 @@ impl Lisp {
         ctx.register(&runtime).expect("context");
         ncl_conditions::register(&runtime, &mut ctx).expect("conditions");
         ncl_lib_streams::register(&runtime).expect("streams");
-    register(&runtime, &mut ctx).expect("format");
+        register(&runtime, &mut ctx).expect("format");
         runtime
             .register_builtin(
                 &mut ctx,

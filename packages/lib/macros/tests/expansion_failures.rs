@@ -135,7 +135,7 @@ fn registration_reports_each_failed_allocation() -> Result<(), ObjectError> {
         "registration",
         unregistered,
         |_, ctx| HeapRootedWord::new(ctx, Word::NIL),
-        |runtime, _, _| register(runtime),
+        |runtime, ctx, _| register(runtime, ctx),
     )?;
     assert!(allocations > 0);
     Ok(())

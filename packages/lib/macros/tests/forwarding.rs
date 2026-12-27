@@ -34,7 +34,8 @@ fn register_stale_target(runtime: &Arc<Runtime>) -> u64 {
     setup
         .register(runtime)
         .unwrap_or_else(|error| panic!("register setup context: {error:?}"));
-    register(runtime).unwrap_or_else(|error| panic!("register FUNCALL/APPLY: {error:?}"));
+    register(runtime, &mut setup)
+        .unwrap_or_else(|error| panic!("register FUNCALL/APPLY: {error:?}"));
     let function = runtime
         .register_builtin(
             &mut setup,

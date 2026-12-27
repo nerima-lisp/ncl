@@ -26,7 +26,7 @@ fn package_error_package_reads_the_package_slot_and_packagep_tells_packages_apar
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_conditions::register(&runtime, &mut ctx).unwrap();
-    register_package_builtins(&runtime).unwrap();
+    register_package_builtins(&runtime, &mut ctx).unwrap();
     let package = runtime.ensure_package(&mut ctx, "QUERIED").unwrap();
     let class = condition_class(&mut ctx, &runtime, "PACKAGE-ERROR").unwrap();
     let condition = make_condition(&mut ctx, &runtime, class, &[package]).unwrap();
@@ -67,7 +67,7 @@ fn package_iterator_rejects_a_dotted_package_list() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    register_package_builtins(&runtime).unwrap();
+    register_package_builtins(&runtime, &mut ctx).unwrap();
     let dotted = make_cons(&mut ctx, &runtime, Word::NIL, Word::fixnum(1)).unwrap();
     assert!(
         call(
@@ -87,7 +87,7 @@ fn makunbound_and_remprop_change_only_what_they_name() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_conditions::register(&runtime, &mut ctx).unwrap();
-    register_package_builtins(&runtime).unwrap();
+    register_package_builtins(&runtime, &mut ctx).unwrap();
     let package = runtime.ensure_package(&mut ctx, "PROPERTY-TESTS").unwrap();
     let (symbol, _) = ncl_object::Package::from_word(package)
         .intern(&mut ctx, &runtime, "PROPERTIES")

@@ -121,7 +121,7 @@ const FUNCTIONS: &[(&str, &str)] = &[
 /// # Errors
 ///
 /// Propagates package, intern, and registration failures.
-pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+pub fn register(runtime: &Runtime, mut ctx: &mut ThreadContext) -> Result<(), ObjectError> {
     ctx.ensure_standard_packages(runtime)?;
 
     for &(package, name) in SYMBOLS {
@@ -136,7 +136,7 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
     }
 
     for &(package, name) in FUNCTIONS {
-        runtime.define_function(ctx, package, name, Word::UNBOUND)?;
+        runtime.define_function(&mut ctx, package, name, Word::UNBOUND)?;
     }
 
     Ok(())

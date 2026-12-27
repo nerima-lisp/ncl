@@ -339,7 +339,7 @@ fn package_iteration_fixture(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
 ) -> Result<PackageIterationFixture, ObjectError> {
-    register(runtime)?;
+    register(runtime, ctx)?;
     let target = Package::from_word(runtime.ensure_package(ctx, "N25-ITERATION-TARGET")?);
     let source = Package::from_word(runtime.ensure_package(ctx, "N25-ITERATION-SOURCE")?);
     let (local, _) = target.intern(ctx, runtime, "LOCAL")?;

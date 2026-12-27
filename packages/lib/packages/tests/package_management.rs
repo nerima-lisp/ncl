@@ -13,7 +13,7 @@ fn locked_delete_leaves_the_package_object_and_registered_names_unchanged()
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    register_package_builtins(&runtime)?;
+    register_package_builtins(&runtime, &mut ctx)?;
 
     let package = runtime.ensure_package(&mut ctx, "OO35-LOCKED-DELETE-OLD")?;
     let mut rooted_package = package;

@@ -185,6 +185,27 @@ fn change_class_preserves_shared_slots_and_calls_the_update_method() {
 }
 
 #[test]
+fn applicable_reinitialization_method_can_accept_other_keys() {
+    check(
+        &[
+            "(defclass ncl-reinit-permits-extra () ())",
+            "(defclass ncl-reinit-refuses-extra () ())",
+            "(defparameter *ncl-reinit-extra-called* nil)",
+            "(defmethod reinitialize-instance :after \
+                ((object ncl-reinit-permits-extra) &rest args &key &allow-other-keys) \
+               (setq *ncl-reinit-extra-called* t))",
+        ],
+        "(let ((object (make-instance 'ncl-reinit-permits-extra))) \
+           (list (eq (reinitialize-instance object :extra 42) object) \
+                 *ncl-reinit-extra-called* \
+                 (handler-case \
+                     (progn (reinitialize-instance (make-instance 'ncl-reinit-refuses-extra) :extra 42) nil) \
+                   (program-error () t))))",
+        "(T T T)",
+    );
+}
+
+#[test]
 fn find_method_default_distinguishes_omitted_errorp_from_nil() {
     check(
         &[],

@@ -74,6 +74,30 @@ fn directory_returns_sorted_matches_for_nested_wildcards() {
     assert_eq!(actual_paths, [first_file, second_file]);
 }
 
+#[test]
+fn directory_rejects_parent_after_wild_inferiors() -> Result<(), Box<dyn std::error::Error>> {
+    let root = TestDirectory::new()?;
+    let keep = root.0.join("keep");
+    std::fs::write(&keep, "contents")?;
+    let (runtime, mut ctx) = runtime_and_context();
+    let mut scope = Scope::new(&mut ctx);
+    let pattern = root.0.join("**").join("..").join("*");
+    let pattern = scope.make_string(
+        &runtime,
+        &pattern.to_string_lossy().chars().collect::<Vec<_>>(),
+    )?;
+    let args = [scope.get(pattern).as_word()];
+    let result = directory_builtin(
+        scope.context_mut(),
+        &runtime,
+        &BuiltinArgs::new(&args),
+        &mut MultipleValues::new(),
+    );
+    assert_file_error(scope.context_mut(), result);
+    assert_eq!(std::fs::read_to_string(keep)?, "contents");
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn directory_reports_exhausted_file_descriptors() -> Result<(), Box<dyn std::error::Error>> {

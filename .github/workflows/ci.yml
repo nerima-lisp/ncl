@@ -315,6 +315,12 @@ jobs:
           name: coverage-lcov
           path: lcov.info
           if-no-files-found: error
+      - run: cargo llvm-cov report --locked --workspace --json --output-path coverage-regions.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: coverage-regions
+          path: coverage-regions.json
+          if-no-files-found: error
       - run: cargo llvm-cov report --locked --workspace --json --summary-only --output-path coverage-summary.json
       - name: Summarize region coverage
         if: always()

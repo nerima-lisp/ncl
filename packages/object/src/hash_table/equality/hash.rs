@@ -57,10 +57,7 @@ fn content_hash_compute(
 ) -> Result<u64, ObjectError> {
     if let Some(view) = ArrayView::new(ctx, word)? {
         if fold {
-            let mut hash = view
-                .dimensions
-                .iter()
-                .fold(0xcbf2_9ce4_8422_2325_u64, |h, d| mix(h, *d as u64));
+            let mut hash = dimensions_hash(&view.dimensions)?;
             for index in 0..view.total()? {
                 hash = mix(
                     hash,
@@ -118,6 +115,15 @@ const fn mix(hash: u64, value: u64) -> u64 {
     (hash ^ value).wrapping_mul(0x0100_0000_01b3)
 }
 
+fn dimensions_hash(dimensions: &[usize]) -> Result<u64, ObjectError> {
+    dimensions
+        .iter()
+        .try_fold(0xcbf2_9ce4_8422_2325, |hash, dimension| {
+            let dimension = u64::try_from(*dimension).map_err(|_| ObjectError::Layout)?;
+            Ok(mix(hash, dimension))
+        })
+}
+
 fn flat_array_hash(
     ctx: &ThreadContext,
     word: Word,
@@ -130,9 +136,7 @@ fn flat_array_hash(
         return Ok(None);
     }
     let mut hash = if fold {
-        view.dimensions
-            .iter()
-            .fold(0xcbf2_9ce4_8422_2325, |h, d| mix(h, *d as u64))
+        dimensions_hash(&view.dimensions)?
     } else if view.kind == ArrayKind::String {
         0xcbf2_9ce4_8422_2325
     } else {
@@ -228,6 +232,6 @@ fn numeric_hash(ctx: &ThreadContext, word: Word, fold: bool) -> Result<Option<u6
             )?
             .rotate_left(11),
         ),
-        _ => None,
+        Some(_) | None => None,
     })
 }

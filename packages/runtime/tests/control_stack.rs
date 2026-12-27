@@ -4,7 +4,7 @@ use ncl_runtime::Runtime;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-const CAUGHT: &str = "(handler-case (f 0) (storage-condition () :caught))";
+const CAUGHT: &str = "(handler-case (f 1000000) (storage-condition () :caught))";
 
 fn on_a_small_stack(test: fn() -> TestResult) -> TestResult {
     std::thread::Builder::new()
@@ -15,9 +15,11 @@ fn on_a_small_stack(test: fn() -> TestResult) -> TestResult {
     Ok(())
 }
 
-fn assert_caught_twice(definition: &str) -> TestResult {
+fn assert_caught_twice(definition: &str, expected: &str) -> TestResult {
     let mut runtime = Runtime::new()?;
     runtime.eval(definition)?;
+    let result = runtime.eval("(f 0)")?;
+    assert_eq!(runtime.format_result(result), expected);
     for _ in 0..2 {
         let result = runtime.eval(CAUGHT)?;
         assert_eq!(runtime.format_result(result), ":CAUGHT");
@@ -30,11 +32,14 @@ fn a_frame_larger_than_a_page_stops_before_it_is_written() -> TestResult {
     on_a_small_stack(|| {
         let names: Vec<String> = (0..2100).map(|index| format!("v{index}")).collect();
         let bindings: Vec<String> = names.iter().map(|name| format!("({name} n)")).collect();
-        assert_caught_twice(&format!(
-            "(defun f (n) (let ({}) (f n) (list {})))",
-            bindings.join(" "),
-            names[..20].join(" ")
-        ))
+        assert_caught_twice(
+            &format!(
+                "(defun f (n) (let ({}) (unless (zerop n) (f (1- n))) (+ {})))",
+                bindings.join(" "),
+                names.join(" ")
+            ),
+            "0",
+        )
     })
 }
 
@@ -42,9 +47,12 @@ fn a_frame_larger_than_a_page_stops_before_it_is_written() -> TestResult {
 fn many_arguments_stop_with_the_condition() -> TestResult {
     on_a_small_stack(|| {
         let arguments = " n".repeat(4000);
-        assert_caught_twice(&format!(
-            "(progn (defun g (&rest r) (f (car r))) (defun f (n) (1+ (g{arguments}))))"
-        ))
+        assert_caught_twice(
+            &format!(
+                "(progn (defun g (&rest r) (if (zerop (car r)) (length r) (f (1- (car r))))) (defun f (n) (g{arguments})))"
+            ),
+            "4000",
+        )
     })
 }
 

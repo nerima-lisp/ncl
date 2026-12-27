@@ -5,6 +5,29 @@ use ncl_object::{
 };
 
 #[test]
+fn capture_rejects_excessive_vector_depth() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let deep = runtime.eval(
+        "(loop with value = 0 repeat 256 do (setf value (vector value)) finally (return value))",
+    )?;
+    let deep = HeapRootedWord::new(&runtime.context, deep)?;
+    let mut capture = Capture::new(&mut runtime)?;
+    assert!(
+        runtime
+            .with_evaluator_access(|runtime| capture.form(runtime, deep.get()))
+            .is_err()
+    );
+
+    let shallow = runtime.eval(
+        "(loop with value = 0 repeat 255 do (setf value (vector value)) finally (return value))",
+    )?;
+    let shallow = HeapRootedWord::new(&runtime.context, shallow)?;
+    let mut capture = Capture::new(&mut runtime)?;
+    runtime.with_evaluator_access(|runtime| capture.form(runtime, shallow.get()))?;
+    Ok(())
+}
+
+#[test]
 fn pathname_literal_round_trips_through_capture_and_restore()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;

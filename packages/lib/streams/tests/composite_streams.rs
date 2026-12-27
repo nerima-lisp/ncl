@@ -519,7 +519,13 @@ fn read_sequence_rejects_bytes_in_a_character_vector() {
 #[test]
 fn write_sequence_rejects_a_dotted_list_without_changing_it_or_the_stream() {
     let mut lisp = Lisp::new();
-    let list = make_cons(&mut lisp.ctx, &lisp.runtime, character('a'), Word::fixnum(7)).unwrap();
+    let list = make_cons(
+        &mut lisp.ctx,
+        &lisp.runtime,
+        character('a'),
+        Word::fixnum(7),
+    )
+    .unwrap();
     let list = lisp.keep(list);
     let output = lisp.output();
     let original = lisp.string("original");

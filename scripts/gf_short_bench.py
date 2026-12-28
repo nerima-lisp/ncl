@@ -17,6 +17,10 @@ NAMES = (
     "CLOS/method+after",
     "CLOS/complex-methods",
     "EQL-SPECIALIZED-FIB",
+    "GF/symbol-key",
+    "GF/symbol-no-key",
+    "GF/class-key",
+    "GF/class-no-key",
 )
 
 
@@ -35,14 +39,41 @@ def main() -> int:
     shutil.copytree(candidate / "conformance/cl-bench", temporary / "driver")
     source = temporary / "corpus/files/clos.lisp"
     original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
-    replace_exact(source, "(dotimes (i 5000)", "(dotimes (i 50)", 5)
+    replace_exact(source, "(dotimes (i 5000)", "(dotimes (i 5)", 5)
     replace_exact(source, "(eql-fib 30)", "(eql-fib 20)", 1)
+    with source.open("a") as stream:
+        stream.write('''
+(defun gf-symbol-key ()
+  (dotimes (i 50) (make-instance 'a-derived-class :attribute-one "The first attribute"))
+  (dotimes (i 50) (make-instance 'a-derived-class :attribute-one "The non-defaulting attribute")))
+(defun gf-symbol-no-key ()
+  (dotimes (i 50) (make-instance 'a-derived-class))
+  (dotimes (i 50) (make-instance 'a-derived-class)))
+(defun gf-class-key ()
+  (let ((class (find-class 'a-derived-class)))
+    (dotimes (i 50) (make-instance class :attribute-one "The first attribute"))
+    (dotimes (i 50) (make-instance class :attribute-one "The non-defaulting attribute"))))
+(defun gf-class-no-key ()
+  (let ((class (find-class 'a-derived-class)))
+    (dotimes (i 50) (make-instance class))
+    (dotimes (i 50) (make-instance class))))
+''')
+    registrations = temporary / "corpus/tests.lisp"
+    with registrations.open("a") as stream:
+        for name, function in (
+            ("GF/symbol-key", "gf-symbol-key"),
+            ("GF/symbol-no-key", "gf-symbol-no-key"),
+            ("GF/class-key", "gf-class-key"),
+            ("GF/class-no-key", "gf-class-no-key"),
+        ):
+            stream.write(f'\n(defbench {function} :short "{name}" :function \'cl-bench.clos::{function} :runs 1)\n')
     supervisor = temporary / "driver/driver_supervisor.py"
     replace_exact(supervisor, "MAX_BENCHMARK_WORKERS = 4", "MAX_BENCHMARK_WORKERS = 1", 1)
     manifest = {
         "corpus_original_sha256": original_hash,
         "corpus_short_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
-        "loop_iterations": 50,
+        "loop_iterations": 5,
+        "control_loop_iterations": 50,
         "fib_input": 20,
         "driver_runs": 1,
         "rounds": 3,

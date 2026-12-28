@@ -150,6 +150,8 @@ fn object_keys_and_values_survive_table_restoration() -> Result<(), ImageError> 
             Some(*value),
             "{test:?} {weakness:?}"
         );
+        assert_eq!(simple_vector_ref(&ctx, *key, 0)?, Word::fixnum(1));
+        assert_eq!(simple_vector_ref(&ctx, *value, 0)?, Word::fixnum(2));
     }
     Ok(())
 }
@@ -227,6 +229,20 @@ fn truncated_and_corrupt_image_files_are_rejected() -> Result<(), Box<dyn std::e
         "corrupt object tag: {result:?}"
     );
     std::fs::remove_file(path)?;
+    Ok(())
+}
+
+#[test]
+fn image_format_known_limitation_does_not_detect_changed_immediate_number() -> Result<(), ImageError>
+{
+    let (runtime, mut ctx) = setup()?;
+    let mut image = save(&runtime, &mut ctx, &[Word::fixnum(42)], &[])?;
+    assert_eq!(image[64], 0);
+    assert_eq!(&image[65..73], &Word::fixnum(42).bits().to_le_bytes());
+    image[65..73].copy_from_slice(&Word::fixnum(43).bits().to_le_bytes());
+    let (runtime, mut ctx) = setup()?;
+    let loaded = load(&image, &runtime, &mut ctx)?;
+    assert_eq!(loaded.roots, [Word::fixnum(43)]);
     Ok(())
 }
 

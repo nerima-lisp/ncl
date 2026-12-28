@@ -88,6 +88,9 @@ pub(super) fn fill_objects(
             } => {
                 let element_type =
                     ArrayElementType::from_word(Word::fixnum(i64::from(*element_type)))?;
+                if element_type == ArrayElementType::T {
+                    return Err(invalid("array element type"));
+                }
                 put(
                     ctx,
                     word,
@@ -100,7 +103,10 @@ pub(super) fn fill_objects(
                     specialized_array_offset::LENGTH,
                     fix(elements.len())?,
                 )?;
-                let elements: Vec<Word> = elements.iter().copied().map(Word::from_bits).collect();
+                let elements = elements
+                    .iter()
+                    .map(|bits| immediate(*bits))
+                    .collect::<Result<Vec<_>, _>>()?;
                 ctx.write_object_words(
                     word,
                     widetag::SPECIALIZED_ARRAY,
@@ -125,8 +131,10 @@ pub(super) fn fill_objects(
                 class,
                 slots: fields,
             } => {
-                let class = resolve(slots, *class)?;
                 let vector = make_simple_vector(ctx, runtime, &vec![Word::NIL; fields.len()])?;
+                // That allocation can move objects, so references are read after it.
+                let word = resolve(slots, object_ref(id)?)?;
+                let class = resolve(slots, *class)?;
                 put_ref(ctx, word, instance_offset::CLASS, class)?;
                 put_ref(ctx, word, instance_offset::SLOT_VECTOR, vector)?;
                 put(ctx, word, instance_offset::GENERATION, Word::fixnum(0))?;
@@ -203,6 +211,12 @@ pub(super) fn fill_objects(
                 numerator,
                 denominator,
             } => {
+                if !is_integer(objects, *numerator) || !is_integer(objects, *denominator) {
+                    return Err(ImageError::InvalidRecord {
+                        kind: "ratio",
+                        reason: "component is not an integer",
+                    });
+                }
                 let numerator = resolve(slots, *numerator)?;
                 let denominator = resolve(slots, *denominator)?;
                 put_ref(ctx, word, number_offset::RATIO_NUMERATOR, numerator)?;
@@ -217,6 +231,12 @@ pub(super) fn fill_objects(
                 )?;
             }
             Record::Complex { real, imag } => {
+                if !is_real(objects, *real) || !is_real(objects, *imag) {
+                    return Err(ImageError::InvalidRecord {
+                        kind: "complex",
+                        reason: "component is not a real number",
+                    });
+                }
                 let real = resolve(slots, *real)?;
                 let imag = resolve(slots, *imag)?;
                 put_ref(ctx, word, number_offset::COMPLEX_REAL, real)?;
@@ -241,7 +261,7 @@ pub(super) fn fill_objects(
 /// Resolve a reference against the restored object table.
 pub(super) fn resolve(slots: &[Word], reference: Ref) -> Result<Word, ImageError> {
     match reference {
-        Ref::Immediate(bits) => Ok(Word::from_bits(bits)),
+        Ref::Immediate(bits) => immediate(bits),
         Ref::Object(id) => {
             let index = usize::try_from(id).map_err(|_| invalid("object reference"))?;
             slots
@@ -250,6 +270,50 @@ pub(super) fn resolve(slots: &[Word], reference: Ref) -> Result<Word, ImageError
                 .ok_or_else(|| invalid("object reference"))
         }
     }
+}
+
+/// Accept only the words that carry no heap address, which are the only ones a
+/// save writes inline.
+fn immediate(bits: u64) -> Result<Word, ImageError> {
+    let word = Word::from_bits(bits);
+    if word.is_fixnum()
+        || word.is_character()
+        || word.is_unbound()
+        || word == Word::NIL
+        || word == Word::TRUE
+    {
+        Ok(word)
+    } else {
+        Err(invalid("immediate reference"))
+    }
+}
+
+fn object_ref(id: usize) -> Result<Ref, ImageError> {
+    u32::try_from(id)
+        .map(Ref::Object)
+        .map_err(|_| invalid("object reference"))
+}
+
+fn record(objects: &[Record], reference: Ref) -> Option<&Record> {
+    match reference {
+        Ref::Immediate(_) => None,
+        Ref::Object(id) => objects.get(usize::try_from(id).ok()?),
+    }
+}
+
+fn is_integer(objects: &[Record], reference: Ref) -> bool {
+    match reference {
+        Ref::Immediate(bits) => Word::from_bits(bits).is_fixnum(),
+        Ref::Object(_) => matches!(record(objects, reference), Some(Record::Bignum { .. })),
+    }
+}
+
+fn is_real(objects: &[Record], reference: Ref) -> bool {
+    is_integer(objects, reference)
+        || matches!(
+            record(objects, reference),
+            Some(Record::Ratio { .. } | Record::DoubleFloat { .. })
+        )
 }
 
 /// Write a reference slot and record the write barrier.

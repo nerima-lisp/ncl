@@ -9,8 +9,9 @@ use crate::image_builtin_support::{BUILTIN, BUILTIN_ID, BUILTIN_NAME, image_buil
 use crate::record::{BuiltinIdentity, Record, Ref};
 use ncl_object::hash_table::{HashTable, HashTest, Weakness};
 use ncl_object::{
-    BuiltinImplementation, Function, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word,
-    function_entry, function_name, function_offset, make_cons, make_simple_vector,
+    ArrayElementType, BuiltinImplementation, Function, HeapRootedWord, ObjectError, Runtime,
+    ThreadContext, Word, function_entry, function_name, function_offset, make_cons,
+    make_simple_vector, make_specialized_array,
 };
 
 #[test]
@@ -61,12 +62,12 @@ fn builtin_fill_skips_registered_object_even_without_descriptor_lookup() {
 }
 
 #[test]
-fn hash_table_rejects_missing_key_and_value_references() -> Result<(), ImageError> {
-    let runtime = Runtime::new()?;
+fn hash_table_rejects_missing_key_and_value_references() {
+    let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
-    ctx.register(&runtime)?;
-    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None)?;
-    let table = HeapRootedWord::new(&ctx, table.as_word())?;
+    ctx.register(&runtime).unwrap();
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None).unwrap();
+    let table = HeapRootedWord::new(&ctx, table.as_word()).unwrap();
     let valid = Ref::Immediate(Word::fixnum(42).bits());
     let missing = Ref::Object(1);
     for (key, value) in [(missing, valid), (valid, missing)] {
@@ -81,20 +82,19 @@ fn hash_table_rejects_missing_key_and_value_references() -> Result<(), ImageErro
                 field: "object reference"
             })
         );
-        assert_eq!(HashTable::from_word(table.get()).count(&ctx)?, 0);
+        assert_eq!(HashTable::from_word(table.get()).count(&ctx).unwrap(), 0);
     }
-    Ok(())
 }
 
 #[test]
-fn hash_table_does_not_insert_partially_restored_keys() -> Result<(), ImageError> {
-    let runtime = Runtime::new()?;
+fn hash_table_does_not_insert_partially_restored_keys() {
+    let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
-    ctx.register(&runtime)?;
-    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None)?;
-    let table = HeapRootedWord::new(&ctx, table.as_word())?;
-    let cons = make_cons(&mut ctx, &runtime, Word::NIL, Word::NIL)?;
-    let cons = HeapRootedWord::new(&ctx, cons)?;
+    ctx.register(&runtime).unwrap();
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None).unwrap();
+    let table = HeapRootedWord::new(&ctx, table.as_word()).unwrap();
+    let cons = make_cons(&mut ctx, &runtime, Word::NIL, Word::NIL).unwrap();
+    let cons = HeapRootedWord::new(&ctx, cons).unwrap();
     let valid = Ref::Immediate(Word::NIL.bits());
     let missing = Ref::Object(2);
     for (car, cdr) in [(missing, valid), (valid, missing)] {
@@ -112,10 +112,10 @@ fn hash_table_does_not_insert_partially_restored_keys() -> Result<(), ImageError
                 field: "object reference"
             })
         );
-        assert_eq!(HashTable::from_word(table.get()).count(&ctx)?, 0);
+        assert_eq!(HashTable::from_word(table.get()).count(&ctx).unwrap(), 0);
     }
-    let vector = make_simple_vector(&mut ctx, &runtime, &[Word::NIL])?;
-    let vector = HeapRootedWord::new(&ctx, vector)?;
+    let vector = make_simple_vector(&mut ctx, &runtime, &[Word::NIL]).unwrap();
+    let vector = HeapRootedWord::new(&ctx, vector).unwrap();
     let records = [
         Record::HashTable {
             test: 3,
@@ -130,17 +130,16 @@ fn hash_table_does_not_insert_partially_restored_keys() -> Result<(), ImageError
             field: "object reference"
         })
     );
-    assert_eq!(HashTable::from_word(table.get()).count(&ctx)?, 0);
-    Ok(())
+    assert_eq!(HashTable::from_word(table.get()).count(&ctx).unwrap(), 0);
 }
 
 #[test]
-fn hash_table_restore_propagates_allocation_failure_and_can_retry() -> Result<(), ImageError> {
-    let runtime = Runtime::new()?;
+fn hash_table_restore_propagates_allocation_failure_and_can_retry() {
+    let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
-    ctx.register(&runtime)?;
-    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None)?;
-    let table = HeapRootedWord::new(&ctx, table.as_word())?;
+    ctx.register(&runtime).unwrap();
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None).unwrap();
+    let table = HeapRootedWord::new(&ctx, table.as_word()).unwrap();
     let entries = (0..16)
         .map(|n| {
             (
@@ -156,24 +155,58 @@ fn hash_table_restore_propagates_allocation_failure_and_can_retry() -> Result<()
     }];
     ctx.thread_access()
         .set_fail_allocation_after_for_test(0)
-        .map_err(ncl_object::ObjectError::from)?;
+        .unwrap();
     let result = fill_objects(&runtime, &mut ctx, &records, &[table.get()]);
     ctx.thread_access()
         .set_fail_allocation_after_for_test(usize::MAX)
-        .map_err(ncl_object::ObjectError::from)?;
-    assert!(matches!(
+        .unwrap();
+    assert_eq!(
         result,
         Err(ImageError::Object(ObjectError::Storage(
             ncl_sys::StorageCondition::CapacityExceeded
         )))
-    ));
-    assert!(HashTable::from_word(table.get()).count(&ctx)? < 16);
-    fill_objects(&runtime, &mut ctx, &records, &[table.get()])?;
+    );
+    assert!(HashTable::from_word(table.get()).count(&ctx).unwrap() < 16);
+    fill_objects(&runtime, &mut ctx, &records, &[table.get()]).unwrap();
     for n in 0..16 {
         assert_eq!(
-            HashTable::from_word(table.get()).get(&mut ctx, Word::fixnum(n))?,
+            HashTable::from_word(table.get())
+                .get(&mut ctx, Word::fixnum(n))
+                .unwrap(),
             Some(Word::fixnum(n + 100))
         );
     }
-    Ok(())
+}
+
+#[test]
+fn hash_table_does_not_insert_an_invalid_bit_vector_key() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None).unwrap();
+    let table = HeapRootedWord::new(&ctx, table.as_word()).unwrap();
+    let bits = make_specialized_array(
+        &mut ctx,
+        &runtime,
+        ArrayElementType::Bit,
+        &[Word::fixnum(0)],
+    )
+    .unwrap();
+    let bits = HeapRootedWord::new(&ctx, bits).unwrap();
+    let records = [
+        Record::HashTable {
+            test: 3,
+            weakness: 0,
+            entries: vec![(Ref::Object(1), Ref::Immediate(Word::NIL.bits()))],
+        },
+        Record::SpecializedArray {
+            element_type: 1,
+            elements: vec![Word::fixnum(2).bits()],
+        },
+    ];
+    assert_eq!(
+        fill_objects(&runtime, &mut ctx, &records, &[table.get(), bits.get()]),
+        Err(ImageError::Object(ObjectError::TypeError))
+    );
+    assert_eq!(HashTable::from_word(table.get()).count(&ctx).unwrap(), 0);
 }

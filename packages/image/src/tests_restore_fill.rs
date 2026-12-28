@@ -4,11 +4,13 @@
 )]
 
 use super::fill_objects;
+use crate::ImageError;
 use crate::image_builtin_support::{BUILTIN, BUILTIN_ID, BUILTIN_NAME, image_builtin};
 use crate::record::{BuiltinIdentity, Record, Ref};
+use ncl_object::hash_table::{HashTable, HashTest, Weakness};
 use ncl_object::{
-    BuiltinImplementation, Function, Runtime, ThreadContext, Word, function_entry, function_name,
-    function_offset,
+    BuiltinImplementation, Function, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word,
+    function_entry, function_name, function_offset, make_cons, make_simple_vector,
 };
 
 #[test]
@@ -56,4 +58,122 @@ fn builtin_fill_skips_registered_object_even_without_descriptor_lookup() {
         function_entry(&ctx, Function::from_word(function_word)).unwrap(),
         original_entry
     );
+}
+
+#[test]
+fn hash_table_rejects_missing_key_and_value_references() -> Result<(), ImageError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None)?;
+    let table = HeapRootedWord::new(&ctx, table.as_word())?;
+    let valid = Ref::Immediate(Word::fixnum(42).bits());
+    let missing = Ref::Object(1);
+    for (key, value) in [(missing, valid), (valid, missing)] {
+        let records = [Record::HashTable {
+            test: 3,
+            weakness: 0,
+            entries: vec![(key, value)],
+        }];
+        assert_eq!(
+            fill_objects(&runtime, &mut ctx, &records, &[table.get()]),
+            Err(ImageError::InvalidLayout {
+                field: "object reference"
+            })
+        );
+        assert_eq!(HashTable::from_word(table.get()).count(&ctx)?, 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn hash_table_does_not_insert_partially_restored_keys() -> Result<(), ImageError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None)?;
+    let table = HeapRootedWord::new(&ctx, table.as_word())?;
+    let cons = make_cons(&mut ctx, &runtime, Word::NIL, Word::NIL)?;
+    let cons = HeapRootedWord::new(&ctx, cons)?;
+    let valid = Ref::Immediate(Word::NIL.bits());
+    let missing = Ref::Object(2);
+    for (car, cdr) in [(missing, valid), (valid, missing)] {
+        let records = [
+            Record::HashTable {
+                test: 3,
+                weakness: 0,
+                entries: vec![(Ref::Object(1), valid)],
+            },
+            Record::Cons { car, cdr },
+        ];
+        assert_eq!(
+            fill_objects(&runtime, &mut ctx, &records, &[table.get(), cons.get()]),
+            Err(ImageError::InvalidLayout {
+                field: "object reference"
+            })
+        );
+        assert_eq!(HashTable::from_word(table.get()).count(&ctx)?, 0);
+    }
+    let vector = make_simple_vector(&mut ctx, &runtime, &[Word::NIL])?;
+    let vector = HeapRootedWord::new(&ctx, vector)?;
+    let records = [
+        Record::HashTable {
+            test: 3,
+            weakness: 0,
+            entries: vec![(Ref::Object(1), valid)],
+        },
+        Record::Vector(vec![missing]),
+    ];
+    assert_eq!(
+        fill_objects(&runtime, &mut ctx, &records, &[table.get(), vector.get()]),
+        Err(ImageError::InvalidLayout {
+            field: "object reference"
+        })
+    );
+    assert_eq!(HashTable::from_word(table.get()).count(&ctx)?, 0);
+    Ok(())
+}
+
+#[test]
+fn hash_table_restore_propagates_allocation_failure_and_can_retry() -> Result<(), ImageError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None)?;
+    let table = HeapRootedWord::new(&ctx, table.as_word())?;
+    let entries = (0..16)
+        .map(|n| {
+            (
+                Ref::Immediate(Word::fixnum(n).bits()),
+                Ref::Immediate(Word::fixnum(n + 100).bits()),
+            )
+        })
+        .collect();
+    let records = [Record::HashTable {
+        test: 3,
+        weakness: 0,
+        entries,
+    }];
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(0)
+        .map_err(ncl_object::ObjectError::from)?;
+    let result = fill_objects(&runtime, &mut ctx, &records, &[table.get()]);
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)
+        .map_err(ncl_object::ObjectError::from)?;
+    assert!(matches!(
+        result,
+        Err(ImageError::Object(ObjectError::Storage(
+            ncl_sys::StorageCondition::CapacityExceeded
+        )))
+    ));
+    assert!(HashTable::from_word(table.get()).count(&ctx)? < 16);
+    fill_objects(&runtime, &mut ctx, &records, &[table.get()])?;
+    for n in 0..16 {
+        assert_eq!(
+            HashTable::from_word(table.get()).get(&mut ctx, Word::fixnum(n))?,
+            Some(Word::fixnum(n + 100))
+        );
+    }
+    Ok(())
 }

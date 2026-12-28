@@ -41,6 +41,9 @@ def main() -> int:
     original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
     replace_exact(source, "(dotimes (i 5000)", "(dotimes (i 5)", 5)
     replace_exact(source, "(eql-fib 30)", "(eql-fib 20)", 1)
+    janderson = temporary / "corpus/files/clos-janderson.lisp"
+    janderson_original_hash = hashlib.sha256(janderson.read_bytes()).hexdigest()
+    replace_exact(janderson, "(dotimes (i 5000)", "(dotimes (i 5)", 6)
     with source.open("a") as stream:
         stream.write('''
 (defun gf-symbol-key ()
@@ -72,6 +75,8 @@ def main() -> int:
     manifest = {
         "corpus_original_sha256": original_hash,
         "corpus_short_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+        "janderson_original_sha256": janderson_original_hash,
+        "janderson_short_sha256": hashlib.sha256(janderson.read_bytes()).hexdigest(),
         "loop_iterations": 5,
         "control_loop_iterations": 50,
         "fib_input": 20,

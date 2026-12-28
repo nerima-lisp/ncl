@@ -398,3 +398,48 @@ jobs:
             ${{ runner.temp }}/cl-bench-ncl.json
             ${{ runner.temp }}/cl-bench-ncl-checkpoint.jsonl
           if-no-files-found: warn
+
+  shortened-gf-comparison:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bench/m1-gf-short' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 459077e9dab533cbb811a77c463eb588cf34f11e
+          path: baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: ad5f58aa8ed6ba7a53175ae58cfc828500d61892
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - name: Build baseline
+        working-directory: baseline
+        run: cargo build --locked --release
+      - name: Build candidate
+        working-directory: candidate
+        run: cargo build --locked --release
+      - name: Obtain the pinned cl-bench corpus
+        id: corpus
+        run: |
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/gf-corpus-cache")"
+          printf 'path=%s\n' "$corpus" >> "$GITHUB_OUTPUT"
+      - name: Run shortened paired measurements
+        env:
+          CORPUS_PATH: ${{ steps.corpus.outputs.path }}
+        run: |
+          python3 scripts/gf_short_bench.py "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/candidate" "$CORPUS_PATH" "$RUNNER_TEMP/gf-short-results"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gf-short-paired
+          path: |
+            ${{ runner.temp }}/gf-short-results/*.json
+            ${{ runner.temp }}/gf-short-results/*.stderr
+          if-no-files-found: warn

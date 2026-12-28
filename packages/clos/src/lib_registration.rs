@@ -77,7 +77,7 @@ macro_rules! ordinary_generic_entry {
             args: &BuiltinArgs<'_>,
             values: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
-            dispatch_cached_initialization(ctx, runtime, $name, $default, args, values, DispatchCachePolicy::DirectDefault)
+            dispatch_cached_initialization(ctx, runtime, $name, $default, args, values)
         }
     };
 }
@@ -111,7 +111,7 @@ fn standard_generic_dispatch(
         return Ok(result);
     }
     if let Some(default) = generic.default() {
-        return dispatch_cached_initialization(ctx, runtime, name, default, args, values, DispatchCachePolicy::Cache);
+        return dispatch_cached_initialization(ctx, runtime, name, default, args, values);
     }
     lib_method_combination_registration::dispatch_standard_generic_function(ctx, runtime, name, args, values)
 }

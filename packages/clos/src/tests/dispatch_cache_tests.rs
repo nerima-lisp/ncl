@@ -100,11 +100,10 @@ fn initialization_cache_and_normal_dispatch_make_equivalent_instances() -> Resul
             "%MAKE-INSTANCE-DEFAULT",
             &BuiltinArgs::new(&words),
             &mut MultipleValues::new(),
-            DispatchCachePolicy::DirectDefault,
         )?;
         if value == 11 {
             let name_word = scope.get(name).as_word();
-            assert!(current_dispatch_cache(scope.context_mut(), name_word)?.is_none());
+            assert!(current_dispatch_cache(scope.context_mut(), name_word)?.is_some());
         }
         let object: Handle<'_, Word> = scope.root(Local::from_word(object));
         let actual = instance_class(
@@ -142,6 +141,115 @@ fn initialization_cache_and_normal_dispatch_make_equivalent_instances() -> Resul
     }
     let name_word = scope.get(name).as_word();
     assert!(current_dispatch_cache(scope.context_mut(), name_word)?.is_some());
+    Ok(())
+}
+
+#[test]
+fn initialization_lookup_resolves_a_second_specialized_argument() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let parent = runtime
+        .class(scope.context_mut(), "STANDARD-OBJECT")
+        .ok_or(ObjectError::Layout)?;
+    let class =
+        super::class_memo_tests::class_with_slot(&mut scope, &runtime, parent, Word::fixnum(501))?;
+    let name = scope.intern(&runtime, COMMON_LISP, "MAKE-INSTANCE")?;
+    let x = scope.intern(&runtime, "NCL", "X")?;
+    let y = scope.intern(&runtime, "NCL", "Y")?;
+    let top = scope.intern(&runtime, COMMON_LISP, "T")?;
+    let eql = scope.intern(&runtime, COMMON_LISP, "EQL")?;
+    let nine = scope.root(Local::from_word(Word::fixnum(9)));
+    let exact = make_form(&mut scope, &runtime, &[eql, nine])?;
+    let first = make_form(&mut scope, &runtime, &[x, top])?;
+    let second = make_form(&mut scope, &runtime, &[y, exact])?;
+    let specializers = make_form(&mut scope, &runtime, &[first, second])?;
+    let function = scope.intern(&runtime, COMMON_LISP, "%ARGUMENT-COUNT")?;
+    let function = symbol_function(scope.context(), scope.get(function).as_word())?;
+    let function = scope.root(Local::from_word(function));
+    let nil = scope.root(Local::from_word(Word::NIL));
+    let entry = make_form(
+        &mut scope,
+        &runtime,
+        &[specializers, nil, function, nil, nil, nil, nil],
+    )?;
+    let registry = make_form(&mut scope, &runtime, &[entry])?;
+    set_method_registry(&mut scope, &runtime, name, registry)?;
+    let words = [scope.get(class).as_word(), Word::fixnum(9)];
+    assert_eq!(
+        dispatch_cached_initialization(
+            scope.context_mut(),
+            &runtime,
+            "MAKE-INSTANCE",
+            "%MAKE-INSTANCE-DEFAULT",
+            &BuiltinArgs::new(&words),
+            &mut MultipleValues::new(),
+        )?,
+        Word::fixnum(2)
+    );
+    let words = [scope.get(class).as_word(), Word::fixnum(9)];
+    let arguments = root_words(&mut scope, &words);
+    let selected = cached_initialization_call(&mut scope, &runtime, name, &arguments, true)?;
+    assert!(
+        matches!(selected, Some(SelectedCall::Method { function: found, .. }) if found == scope.get(function).as_word())
+    );
+    Ok(())
+}
+
+#[test]
+fn make_instance_caches_class_and_symbol_designators() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let parent = runtime
+        .class(scope.context_mut(), "STANDARD-OBJECT")
+        .ok_or(ObjectError::Layout)?;
+    let class =
+        super::class_memo_tests::class_with_slot(&mut scope, &runtime, parent, Word::fixnum(501))?;
+    let class_word = scope.get(class).as_word();
+    runtime.define_class(scope.context_mut(), "NCL-CACHED-INSTANCE", class_word)?;
+    let symbol = scope.intern(&runtime, "NCL", "NCL-CACHED-INSTANCE")?;
+    let generic = scope.intern(&runtime, COMMON_LISP, "MAKE-INSTANCE")?;
+    for designator in [class, symbol] {
+        for _ in 0..2 {
+            let words = [scope.get(designator).as_word()];
+            dispatch_cached_initialization(
+                scope.context_mut(),
+                &runtime,
+                "MAKE-INSTANCE",
+                "%MAKE-INSTANCE-DEFAULT",
+                &BuiltinArgs::new(&words),
+                &mut MultipleValues::new(),
+            )?;
+            let words = [scope.get(designator).as_word()];
+            let arguments = root_words(&mut scope, &words);
+            assert!(
+                cached_initialization_call(&mut scope, &runtime, generic, &arguments, true)?
+                    .is_some()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn failed_class_preparation_keeps_the_missing_cache_result() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let bad_name = scope.intern(&runtime, "NCL", "BROKEN-CLASS-NAME")?;
+    let bad_name_word = scope.get(bad_name).as_word();
+    scope.context_mut().write_object_slot(
+        bad_name_word,
+        ncl_object::symbol_offset::NAME,
+        Word::fixnum(9),
+    )?;
+    let bad_name_word = scope.get(bad_name).as_word();
+    let fields = root_words(&mut scope, &[bad_name_word, Word::NIL, Word::NIL]);
+    let malformed = scope.make_simple_vector(&runtime, &fields)?;
+    let malformed_word = scope.get(malformed).as_word();
+    assert!(class_of(scope.context_mut(), &runtime, malformed_word).is_err());
+    let malformed_word = scope.get(malformed).as_word();
+    let arguments = root_words(&mut scope, &[malformed_word]);
+    let name = scope.intern(&runtime, "NCL", "NO-CACHE-HERE")?;
+    assert!(cached_initialization_call(&mut scope, &runtime, name, &arguments, true)?.is_none());
     Ok(())
 }
 

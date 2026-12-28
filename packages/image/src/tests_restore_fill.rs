@@ -5,6 +5,7 @@
 
 use super::fill_objects;
 use crate::ImageError;
+use crate::format::ImageFile;
 use crate::image_builtin_support::{BUILTIN, BUILTIN_ID, BUILTIN_NAME, image_builtin};
 use crate::record::{BuiltinIdentity, Record, Ref};
 use ncl_object::hash_table::{HashTable, HashTest, Weakness};
@@ -13,6 +14,179 @@ use ncl_object::{
     ThreadContext, Word, function_entry, function_name, function_offset, make_cons,
     make_simple_vector, make_specialized_array,
 };
+
+fn crafted_image(objects: Vec<Record>, roots: Vec<Ref>) -> Result<Vec<u8>, ImageError> {
+    ImageFile {
+        architecture: if cfg!(target_arch = "x86_64") {
+            ncl_objfile::Architecture::X86_64
+        } else {
+            ncl_objfile::Architecture::Aarch64
+        },
+        gc_epoch: 0,
+        objects,
+        roots,
+        code: vec![],
+        features: vec![],
+    }
+    .to_bytes()
+}
+
+fn rejection(image: &[u8]) -> Result<Option<ImageError>, ImageError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    Ok(crate::load(image, &runtime, &mut ctx).err())
+}
+
+fn immediate(word: Word) -> Ref {
+    Ref::Immediate(word.bits())
+}
+
+#[test]
+fn rejects_number_components_of_the_wrong_kind() -> Result<(), ImageError> {
+    let one = immediate(Word::fixnum(1));
+    let double = Record::DoubleFloat {
+        bits: 1.5_f64.to_bits(),
+    };
+    let invalid = |kind, reason| Some(ImageError::InvalidRecord { kind, reason });
+    for (objects, expected) in [
+        (
+            vec![Record::Complex {
+                real: one,
+                imag: Ref::Object(0),
+            }],
+            invalid("complex", "component is not a real number"),
+        ),
+        (
+            vec![Record::Ratio {
+                numerator: one,
+                denominator: Ref::Object(0),
+            }],
+            invalid("ratio", "component is not an integer"),
+        ),
+        (
+            vec![
+                Record::Ratio {
+                    numerator: Ref::Object(1),
+                    denominator: one,
+                },
+                double,
+            ],
+            invalid("ratio", "component is not an integer"),
+        ),
+        (
+            vec![Record::Complex {
+                real: immediate(Word::NIL),
+                imag: one,
+            }],
+            invalid("complex", "component is not a real number"),
+        ),
+    ] {
+        let image = crafted_image(objects, vec![Ref::Object(0)])?;
+        assert_eq!(rejection(&image)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn rejects_references_that_name_no_restored_object() -> Result<(), ImageError> {
+    let pointer = Ref::Immediate(0x1000_0007);
+    let bad_immediate = Some(ImageError::InvalidLayout {
+        field: "immediate reference",
+    });
+    for (objects, root, expected) in [
+        (vec![], pointer, bad_immediate.clone()),
+        (
+            vec![Record::Vector(vec![pointer])],
+            Ref::Object(0),
+            bad_immediate.clone(),
+        ),
+        (
+            vec![Record::SpecializedArray {
+                element_type: 8,
+                elements: vec![0x1000_0007],
+            }],
+            Ref::Object(0),
+            bad_immediate,
+        ),
+        (
+            vec![Record::SpecializedArray {
+                element_type: 0,
+                elements: vec![],
+            }],
+            Ref::Object(0),
+            Some(ImageError::InvalidLayout {
+                field: "array element type",
+            }),
+        ),
+        (
+            vec![],
+            Ref::Object(0),
+            Some(ImageError::InvalidLayout {
+                field: "object reference",
+            }),
+        ),
+    ] {
+        let image = crafted_image(objects, vec![root])?;
+        assert_eq!(rejection(&image)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn rejects_payload_bytes_that_no_count_covers() -> Result<(), ImageError> {
+    let mut image = crafted_image(vec![], vec![immediate(Word::NIL)])?;
+    image[20] = 0;
+    assert_eq!(
+        rejection(&image)?,
+        Some(ImageError::InvalidLayout {
+            field: "payload size",
+        })
+    );
+    let mut image = crafted_image(vec![], vec![])?;
+    image.push(0);
+    assert_eq!(
+        rejection(&image)?,
+        Some(ImageError::InvalidLayout {
+            field: "payload size",
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn rejects_unknown_flag_bytes() -> Result<(), ImageError> {
+    let nil = immediate(Word::NIL);
+    for (record, space) in [
+        (
+            Record::Function {
+                closure: false,
+                entry: 0,
+                name: nil,
+                lambda_list: nil,
+                code: nil,
+                captures: vec![],
+                builtin: None,
+            },
+            "closure flag",
+        ),
+        (
+            Record::Bignum {
+                negative: false,
+                limbs: vec![1],
+            },
+            "bignum sign",
+        ),
+    ] {
+        let mut image = crafted_image(vec![record], vec![])?;
+        image[65] = 2;
+        assert_eq!(
+            rejection(&image)?,
+            Some(ImageError::UnknownTag { space, tag: 2 })
+        );
+    }
+    Ok(())
+}
 
 #[test]
 fn builtin_fill_skips_registered_object_even_without_descriptor_lookup() {

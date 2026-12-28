@@ -68,6 +68,8 @@ The container is little-endian. This overview lists the header, shared encodings
 
 The saved collection epoch is parsed but not used by =load=. =load= rejects an image written for another architecture.
 
+=load= returns an error for a truncated image and for an invalid kind, length, or reference. The image carries no checksum, so =load= cannot detect a rewrite that changes only a value and leaves the format valid.
+
 ** Records
 One record per reachable object, in index order. A record is a kind byte followed by kind-specific fields. Kinds are cons (0), symbol (1), package (2), string (3), simple vector (4), specialized array (5), hash table (6), structure (7), instance (8), function (9), code object (10), bignum (11), ratio (12), double float (13), and complex (14).
 
@@ -86,12 +88,12 @@ Version 2 adds an optional package/name identity to simple-function records for 
 - =save= walks the graph reachable from =roots=, records each object once, and stores references as record indices. It performs no managed-heap allocation, so the roots need no =RootToken=.
 - =load= runs four passes in the supplied destination =Runtime=: create packages, intern symbols, allocate placeholder objects, then write every payload slot and hash-table entry. It reuses packages by name and symbols returned by =Package::intern=; restored symbol flags, value, function, and property list replace those fields on reused symbols. It does not reset the destination runtime. Register matching builtins in that runtime before loading an image that contains them, using =ncl-stdlib= initialization or =Runtime::register_builtin=. The object table is held in a =Vec<Word>= rooted for the whole rebuild, so allocation cannot lose a partially built object.
 - A failed =load= can leave the destination runtime changed because reconstruction has no rollback. Use a disposable runtime when a failed load must not affect existing state.
-- Each serialized reference resolves to =Word::from_bits= for immediates and to the restored object for indices. Every reference store goes through =ncl_sys::write_object_word= and =ncl_sys::write_barrier=.
+- Each serialized reference resolves to =Word::from_bits= for immediates and to the restored object for indices. =load= rejects an immediate that could be a heap address: it accepts fixnums, characters, =NIL=, =T=, and the unbound marker. Every reference store goes through =ncl_sys::write_object_word= and =ncl_sys::write_barrier=.
 
 * Supported and rejected kinds
 Supported: cons, symbol, package, string, simple vector, specialized array, hash table, structure, instance, simple function, closure, code object, bignum, ratio, double float, and complex.
 
-=save= returns =ImageError::UnsupportedKind= when traversal reaches a non-simple array, readtable, or stream. General arrays created with =ncl_object::make_array= use the rejected non-simple array kind; the separate =SpecializedArray= object type is supported.
+=save= returns =ImageError::UnsupportedKind= when traversal reaches a non-simple array, readtable, or stream, or a specialized array that holds a heap object such as a bignum or a double float. General arrays created with =ncl_object::make_array= use the rejected non-simple array kind; the separate =SpecializedArray= object type is supported.
 
 * ncl-sys / ncl-object API gaps
 =save= handles only the graph reachable from supplied roots. The public API cannot enumerate every heap object or stop the world without collecting, so it cannot produce a whole-heap snapshot. Preserving runtime registries and code metadata is also beyond the current APIs. The following are possible API additions, not current functionality or planned work.

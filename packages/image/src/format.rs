@@ -124,6 +124,11 @@ impl ImageFile {
         let gc_epoch = reader.u64()?;
         let payload_offset = reader.u32()? as usize;
         let payload_size = reader.u32()? as usize;
+        if payload_offset != HEADER_SIZE {
+            return Err(ImageError::InvalidField {
+                field: "payload offset",
+            });
+        }
         let end = payload_offset
             .checked_add(payload_size)
             .ok_or_else(|| invalid("payload bounds"))?;
@@ -150,6 +155,9 @@ impl ImageFile {
         let mut features = checked_section(&reader, feature_count, 4, "feature count")?;
         for _ in 0..feature_count {
             features.push(reader.string()?);
+        }
+        if reader.pos != payload.len() || end != bytes.len() {
+            return Err(invalid("payload size"));
         }
         Ok(Self {
             architecture,

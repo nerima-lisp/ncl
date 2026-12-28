@@ -213,6 +213,14 @@ pub fn get_code(reader: &mut Reader<'_>) -> Result<CodeImage, ImageError> {
     CodeImage::from_raw(bytes, entry_offset, frame_words, function_name)
 }
 
+fn get_flag(reader: &mut Reader<'_>, space: &'static str) -> Result<bool, ImageError> {
+    match reader.u8()? {
+        0 => Ok(false),
+        1 => Ok(true),
+        tag => Err(ImageError::UnknownTag { space, tag }),
+    }
+}
+
 /// Decode one reference.
 pub fn get_ref(reader: &mut Reader<'_>) -> Result<Ref, ImageError> {
     match reader.u8()? {
@@ -297,7 +305,7 @@ pub fn get_record(reader: &mut Reader<'_>) -> Result<Record, ImageError> {
             slots: get_refs(reader)?,
         },
         KIND_FUNCTION => {
-            let closure = reader.u8()? != 0;
+            let closure = get_flag(reader, "closure flag")?;
             let entry = reader.u64()?;
             let name = get_ref(reader)?;
             let lambda_list = get_ref(reader)?;
@@ -340,7 +348,7 @@ pub fn get_record(reader: &mut Reader<'_>) -> Result<Record, ImageError> {
             debug: get_ref(reader)?,
         },
         KIND_BIGNUM => {
-            let negative = reader.u8()? != 0;
+            let negative = get_flag(reader, "bignum sign")?;
             let count = reader.u32()? as usize;
             let mut limbs = Vec::with_capacity(count.min(1024));
             for _ in 0..count {

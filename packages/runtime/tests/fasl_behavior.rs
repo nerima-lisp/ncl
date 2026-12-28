@@ -189,13 +189,18 @@ fn truncated_fasl_files_fail_in_another_process() -> TestResult {
     let (fasl, _) = runtime.compile_file(&source)?;
     let bytes = std::fs::read(&fasl)?;
     child(&fasl, "t", "T")?;
-    for end in [8, 63] {
+    for end in [0, 1, 8, 63, bytes.len() / 2, bytes.len() - 1] {
         std::fs::write(&fasl, &bytes[..end])?;
-        child(
-            &fasl,
-            "truncated-header",
-            &format!("object file error: truncated input at {end}, need 64 bytes"),
-        )?;
+        let expected = if end < 8 {
+            "invalid FASL magic".to_owned()
+        } else if end < 64 {
+            format!("object file error: truncated input at {end}, need 64 bytes")
+        } else if end < 91 {
+            "invalid runtime FASL payload magic".to_owned()
+        } else {
+            "invalid runtime FASL payload length".to_owned()
+        };
+        child(&fasl, "truncated-header", &expected)?;
     }
     std::fs::remove_file(fasl)?;
     std::fs::remove_file(source)?;

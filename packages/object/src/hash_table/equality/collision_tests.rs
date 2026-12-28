@@ -1,7 +1,7 @@
 use super::{equal, hash_key};
 use crate::hash_table::HashTest;
 use crate::{
-    ArrayElementType, ObjectError, Runtime, ThreadContext, Word, fix, make_cons,
+    ArrayElementType, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, fix, make_cons,
     make_simple_vector, make_specialized_array, make_string, simple_vector_set,
 };
 use std::collections::HashSet;
@@ -150,5 +150,40 @@ fn equivalent_cycles_with_different_sharing_have_equal_hashes() -> Result<(), Ob
         hash_key(&ctx, HashTest::Equalp, single)?,
         hash_key(&ctx, HashTest::Equalp, first)?
     );
+    Ok(())
+}
+
+#[test]
+fn deep_list_hashes_preserve_atomic_values_and_shared_vector_identity() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let vector = make_simple_vector(&mut ctx, &runtime, &[Word::fixnum(7)])?;
+    let vector = HeapRootedWord::new(&ctx, vector)?;
+    for (test, left, right) in [
+        (HashTest::Equal, vector.get(), vector.get()),
+        (
+            HashTest::Equalp,
+            Word::character(u32::from('A')),
+            Word::character(u32::from('a')),
+        ),
+        (HashTest::Equalp, Word::fixnum(7), Word::fixnum(7)),
+    ] {
+        let (mut left, mut right) = (
+            HeapRootedWord::new(&ctx, left)?,
+            HeapRootedWord::new(&ctx, right)?,
+        );
+        for _ in 0..65 {
+            let next = make_cons(&mut ctx, &runtime, left.get(), Word::NIL)?;
+            left = HeapRootedWord::new(&ctx, next)?;
+            let next = make_cons(&mut ctx, &runtime, right.get(), Word::NIL)?;
+            right = HeapRootedWord::new(&ctx, next)?;
+        }
+        assert!(equal(&ctx, test, left.get(), right.get())?);
+        assert_eq!(
+            hash_key(&ctx, test, left.get())?,
+            hash_key(&ctx, test, right.get())?
+        );
+    }
     Ok(())
 }

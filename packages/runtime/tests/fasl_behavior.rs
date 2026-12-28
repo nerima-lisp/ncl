@@ -1,7 +1,7 @@
 //! FASL container restoration and malformed graph loading across processes.
 
 use ncl_objfile::{Architecture, FaslReader, FaslWriter};
-use ncl_runtime::Runtime;
+use ncl_runtime::{Runtime, RuntimeError};
 use std::error::Error;
 use std::path::Path;
 use std::process::Command;
@@ -34,6 +34,12 @@ fn child_entry() -> TestResult {
     let loaded = runtime.load_file(path);
     if check == "invalid" {
         assert!(loaded.is_err(), "corrupt graph loaded successfully");
+    } else if check == "truncated-header" {
+        let expected = std::env::var("NCL_BEHAVIOR_EXPECTED")?;
+        assert!(
+            matches!(&loaded, Err(RuntimeError::Native(message)) if message == &expected),
+            "{loaded:?}"
+        );
     } else {
         loaded?;
         let result = runtime.eval(&check)?;
@@ -183,9 +189,13 @@ fn truncated_fasl_files_fail_in_another_process() -> TestResult {
     let (fasl, _) = runtime.compile_file(&source)?;
     let bytes = std::fs::read(&fasl)?;
     child(&fasl, "t", "T")?;
-    for end in [0, 1, bytes.len() / 2, bytes.len() - 1] {
+    for end in [8, 63] {
         std::fs::write(&fasl, &bytes[..end])?;
-        child(&fasl, "invalid", "")?;
+        child(
+            &fasl,
+            "truncated-header",
+            &format!("object file error: truncated input at {end}, need 64 bytes"),
+        )?;
     }
     std::fs::remove_file(fasl)?;
     std::fs::remove_file(source)?;

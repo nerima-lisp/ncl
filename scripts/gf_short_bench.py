@@ -83,6 +83,7 @@ def main() -> int:
         "loop_iterations": iterations,
         "control_loop_iterations": 50,
         "fib_input": fib_input,
+        "child_timeout_seconds": 900 if full else 20,
         "driver_runs": 1,
         "rounds": 3,
         "orders": [["baseline", "candidate"], ["candidate", "baseline"], ["baseline", "candidate"]],
@@ -99,6 +100,7 @@ def main() -> int:
                 "--driver", str(temporary / "driver/ncl-driver.lisp"),
                 "--cwd", str(temporary / "corpus"), "--runs", "1",
                 "--minimum-sample-seconds", "0.000001", "--include-sample-metadata",
+                "--child-timeout-seconds", str(manifest["child_timeout_seconds"]),
                 *NAMES,
             ]
             environment = os.environ.copy()

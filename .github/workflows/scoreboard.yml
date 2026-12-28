@@ -402,7 +402,7 @@ jobs:
   shortened-gf-comparison:
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bench/m1-gf-short' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4

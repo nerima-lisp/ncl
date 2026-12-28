@@ -172,3 +172,23 @@ fn malformed_graphs_fail_through_file_loading() -> TestResult {
     std::fs::remove_dir(directory)?;
     Ok(())
 }
+
+#[test]
+fn truncated_fasl_files_fail_in_another_process() -> TestResult {
+    let directory = std::env::temp_dir().join(format!("ncl-truncated-fasl-{}", std::process::id()));
+    std::fs::create_dir(&directory)?;
+    let source = directory.join("source.lisp");
+    std::fs::write(&source, "42")?;
+    let mut runtime = Runtime::new()?;
+    let (fasl, _) = runtime.compile_file(&source)?;
+    let bytes = std::fs::read(&fasl)?;
+    child(&fasl, "t", "T")?;
+    for end in [0, 1, bytes.len() / 2, bytes.len() - 1] {
+        std::fs::write(&fasl, &bytes[..end])?;
+        child(&fasl, "invalid", "")?;
+    }
+    std::fs::remove_file(fasl)?;
+    std::fs::remove_file(source)?;
+    std::fs::remove_dir(directory)?;
+    Ok(())
+}

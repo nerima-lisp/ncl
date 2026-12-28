@@ -116,6 +116,45 @@ fn every_test_and_weakness_of_a_hash_table_survives() -> Result<(), ImageError> 
 }
 
 #[test]
+fn object_keys_and_values_survive_table_restoration() -> Result<(), ImageError> {
+    for (test, weakness) in [
+        (HashTest::Eq, Weakness::None),
+        (HashTest::Eql, Weakness::None),
+        (HashTest::Eq, Weakness::Key),
+        (HashTest::Eq, Weakness::Value),
+        (HashTest::Eq, Weakness::KeyAndValue),
+        (HashTest::Eq, Weakness::KeyOrValue),
+    ] {
+        let (runtime, mut ctx) = setup()?;
+        let key = make_simple_vector(&mut ctx, &runtime, &[Word::fixnum(1)])?;
+        let key = HeapRootedWord::new(&ctx, key)?;
+        let value = make_simple_vector(&mut ctx, &runtime, &[Word::fixnum(2)])?;
+        let value = HeapRootedWord::new(&ctx, value)?;
+        let table = HashTable::new(&mut ctx, &runtime, test, weakness)?;
+        let table = HeapRootedWord::new(&ctx, table.as_word())?;
+        HashTable::from_word(table.get()).insert(&mut ctx, &runtime, key.get(), value.get())?;
+        let image = save(
+            &runtime,
+            &mut ctx,
+            &[table.get(), key.get(), value.get()],
+            &[],
+        )?;
+
+        let (runtime, mut ctx) = setup()?;
+        let roots = load(&image, &runtime, &mut ctx)?.roots;
+        let [table, key, value] = roots.as_slice() else {
+            return Err(ImageError::Object(ObjectError::Layout));
+        };
+        assert_eq!(
+            HashTable::from_word(*table).get(&mut ctx, *key)?,
+            Some(*value),
+            "{test:?} {weakness:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn restored_equalp_table_finds_equivalent_array_keys() -> Result<(), ImageError> {
     let (runtime, mut ctx) = setup()?;
     let key = make_simple_vector(&mut ctx, &runtime, &[Word::character(u32::from('A'))])?;
@@ -167,15 +206,22 @@ fn truncated_and_corrupt_image_files_are_rejected() -> Result<(), Box<dyn std::e
     load(&std::fs::read(&path)?, &runtime, &mut ctx)?;
     for end in 0..image.len() {
         std::fs::write(&path, &image[..end])?;
+        let result = load(&std::fs::read(&path)?, &runtime, &mut ctx);
         assert!(
-            load(&std::fs::read(&path)?, &runtime, &mut ctx).is_err(),
-            "truncation at {end}"
+            matches!(result, Err(ImageError::Truncated { .. })),
+            "truncation at {end}: {result:?}"
         );
     }
     let mut corrupt = image;
     corrupt[64] = 255;
     std::fs::write(&path, corrupt)?;
-    assert!(load(&std::fs::read(&path)?, &runtime, &mut ctx).is_err());
+    assert!(matches!(
+        load(&std::fs::read(&path)?, &runtime, &mut ctx),
+        Err(ImageError::UnknownTag {
+            space: "object kind",
+            tag: 255
+        })
+    ));
     std::fs::remove_file(path)?;
     Ok(())
 }

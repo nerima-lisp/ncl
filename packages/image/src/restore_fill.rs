@@ -2,10 +2,10 @@
 
 use ncl_hash_tables::HashTable;
 use ncl_object::{
-    ArrayElementType, ObjectError, Runtime, ThreadContext, Word, code_offset, function_offset,
-    instance_offset, make_simple_vector, number_offset, rplaca, rplacd, simple_vector_offset,
-    simple_vector_set, specialized_array_offset, string_offset, structure_offset, symbol_offset,
-    widetag,
+    ArrayElementType, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, code_offset,
+    function_offset, instance_offset, make_simple_vector, number_offset, rplaca, rplacd,
+    simple_vector_offset, simple_vector_set, specialized_array_offset, string_offset,
+    structure_offset, symbol_offset, widetag,
 };
 use ncl_sys::StorageCondition;
 
@@ -20,13 +20,10 @@ pub(super) fn fill_objects(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     objects: &[Record],
-    slots: &[Word],
+    slots: &[HeapRootedWord],
 ) -> Result<(), ImageError> {
     for (id, record) in objects.iter().enumerate() {
-        let word = slots
-            .get(id)
-            .copied()
-            .ok_or_else(|| invalid("object reference"))?;
+        let word = slot(slots, id)?.get();
         match record {
             Record::Symbol {
                 flags,
@@ -133,7 +130,7 @@ pub(super) fn fill_objects(
             } => {
                 let vector = make_simple_vector(ctx, runtime, &vec![Word::NIL; fields.len()])?;
                 // That allocation can move objects, so references are read after it.
-                let word = resolve(slots, object_ref(id)?)?;
+                let word = slot(slots, id)?.get();
                 let class = resolve(slots, *class)?;
                 put_ref(ctx, word, instance_offset::CLASS, class)?;
                 put_ref(ctx, word, instance_offset::SLOT_VECTOR, vector)?;
@@ -153,13 +150,19 @@ pub(super) fn fill_objects(
                 builtin,
                 ..
             } => {
+                if !*closure && !captures.is_empty() {
+                    return Err(ImageError::InvalidRecord {
+                        kind: "function",
+                        reason: "captures on a function that is not a closure",
+                    });
+                }
+                let name = resolve(slots, *name)?;
+                let lambda_list = resolve(slots, *lambda_list)?;
+                let code = resolve(slots, *code)?;
                 if !*closure && builtin.is_some() {
                     continue;
                 }
                 put(ctx, word, function_offset::ENTRY, fix_u64(*entry)?)?;
-                let name = resolve(slots, *name)?;
-                let lambda_list = resolve(slots, *lambda_list)?;
-                let code = resolve(slots, *code)?;
                 put_ref(ctx, word, function_offset::NAME, name)?;
                 put_ref(ctx, word, function_offset::LAMBDA_LIST, lambda_list)?;
                 put_ref(ctx, word, function_offset::CODE, code)?;
@@ -248,9 +251,7 @@ pub(super) fn fill_objects(
     for (id, record) in objects.iter().enumerate() {
         if let Record::HashTable { entries, .. } = record {
             for (key, value) in entries {
-                let table = HashTable::from_word(
-                    *slots.get(id).ok_or_else(|| invalid("object reference"))?,
-                );
+                let table = HashTable::from_word(slot(slots, id)?.get());
                 table.insert(ctx, runtime, resolve(slots, *key)?, resolve(slots, *value)?)?;
             }
         }
@@ -259,17 +260,19 @@ pub(super) fn fill_objects(
 }
 
 /// Resolve a reference against the restored object table.
-pub(super) fn resolve(slots: &[Word], reference: Ref) -> Result<Word, ImageError> {
+pub(super) fn resolve(slots: &[HeapRootedWord], reference: Ref) -> Result<Word, ImageError> {
     match reference {
         Ref::Immediate(bits) => immediate(bits),
         Ref::Object(id) => {
             let index = usize::try_from(id).map_err(|_| invalid("object reference"))?;
-            slots
-                .get(index)
-                .copied()
-                .ok_or_else(|| invalid("object reference"))
+            Ok(slot(slots, index)?.get())
         }
     }
+}
+
+/// The root that holds the object with this ID.
+pub(super) fn slot(slots: &[HeapRootedWord], id: usize) -> Result<&HeapRootedWord, ImageError> {
+    slots.get(id).ok_or_else(|| invalid("object reference"))
 }
 
 /// Accept only the words that carry no heap address, which are the only ones a
@@ -286,12 +289,6 @@ fn immediate(bits: u64) -> Result<Word, ImageError> {
     } else {
         Err(invalid("immediate reference"))
     }
-}
-
-fn object_ref(id: usize) -> Result<Ref, ImageError> {
-    u32::try_from(id)
-        .map(Ref::Object)
-        .map_err(|_| invalid("object reference"))
 }
 
 fn record(objects: &[Record], reference: Ref) -> Option<&Record> {

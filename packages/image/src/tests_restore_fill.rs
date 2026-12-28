@@ -10,9 +10,9 @@ use crate::image_builtin_support::{BUILTIN, BUILTIN_ID, BUILTIN_NAME, image_buil
 use crate::record::{BuiltinIdentity, Record, Ref};
 use ncl_object::hash_table::{HashTable, HashTest, Weakness};
 use ncl_object::{
-    ArrayElementType, BuiltinImplementation, Function, HeapRootedWord, ObjectError, Runtime,
-    ThreadContext, Word, function_entry, function_name, function_offset, make_cons,
-    make_simple_vector, make_specialized_array,
+    ArrayElementType, BuiltinImplementation, Function, HeapRootedWord, HeapRootedWords,
+    ObjectError, Runtime, ThreadContext, Word, function_entry, function_name, function_offset,
+    make_cons, make_simple_vector, make_specialized_array,
 };
 
 fn crafted_image(objects: Vec<Record>, roots: Vec<Ref>) -> Result<Vec<u8>, ImageError> {
@@ -36,6 +36,10 @@ fn rejection(image: &[u8]) -> Result<Option<ImageError>, ImageError> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     Ok(crate::load(image, &runtime, &mut ctx).err())
+}
+
+fn rooted(ctx: &ThreadContext, words: &[Word]) -> Result<HeapRootedWords, ImageError> {
+    Ok(HeapRootedWords::new(ctx, words)?)
 }
 
 fn immediate(word: Word) -> Ref {
@@ -189,7 +193,7 @@ fn rejects_unknown_flag_bytes() -> Result<(), ImageError> {
 }
 
 #[test]
-fn builtin_fill_skips_registered_object_even_without_descriptor_lookup() {
+fn builtin_fill_skips_registered_object_even_without_descriptor_lookup() -> Result<(), ImageError> {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
@@ -227,12 +231,14 @@ fn builtin_fill_skips_registered_object_even_without_descriptor_lookup() {
             name: BUILTIN_NAME.to_owned(),
         }),
     }];
-    fill_objects(&runtime, &mut ctx, &records, &[function_word]).unwrap();
+    let roots = rooted(&ctx, &[function_word])?;
+    fill_objects(&runtime, &mut ctx, &records, roots.as_slice())?;
 
     assert_eq!(
         function_entry(&ctx, Function::from_word(function_word)).unwrap(),
         original_entry
     );
+    Ok(())
 }
 
 #[test]
@@ -251,7 +257,7 @@ fn hash_table_rejects_missing_key_and_value_references() {
             entries: vec![(key, value)],
         }];
         assert_eq!(
-            fill_objects(&runtime, &mut ctx, &records, &[table.get()]),
+            fill_objects(&runtime, &mut ctx, &records, std::slice::from_ref(&table)),
             Err(ImageError::InvalidLayout {
                 field: "object reference"
             })
@@ -280,8 +286,9 @@ fn hash_table_does_not_insert_partially_restored_keys() {
             },
             Record::Cons { car, cdr },
         ];
+        let roots = rooted(&ctx, &[table.get(), cons.get()])?;
         assert_eq!(
-            fill_objects(&runtime, &mut ctx, &records, &[table.get(), cons.get()]),
+            fill_objects(&runtime, &mut ctx, &records, roots.as_slice()),
             Err(ImageError::InvalidLayout {
                 field: "object reference"
             })
@@ -298,8 +305,9 @@ fn hash_table_does_not_insert_partially_restored_keys() {
         },
         Record::Vector(vec![missing]),
     ];
+    let roots = rooted(&ctx, &[table.get(), vector.get()])?;
     assert_eq!(
-        fill_objects(&runtime, &mut ctx, &records, &[table.get(), vector.get()]),
+        fill_objects(&runtime, &mut ctx, &records, roots.as_slice()),
         Err(ImageError::InvalidLayout {
             field: "object reference"
         })
@@ -330,7 +338,7 @@ fn hash_table_restore_propagates_allocation_failure_and_can_retry() {
     ctx.thread_access()
         .set_fail_allocation_after_for_test(0)
         .unwrap();
-    let result = fill_objects(&runtime, &mut ctx, &records, &[table.get()]);
+    let result = fill_objects(&runtime, &mut ctx, &records, std::slice::from_ref(&table));
     ctx.thread_access()
         .set_fail_allocation_after_for_test(usize::MAX)
         .unwrap();
@@ -341,7 +349,7 @@ fn hash_table_restore_propagates_allocation_failure_and_can_retry() {
         )))
     );
     assert!(HashTable::from_word(table.get()).count(&ctx).unwrap() < 16);
-    fill_objects(&runtime, &mut ctx, &records, &[table.get()]).unwrap();
+    fill_objects(&runtime, &mut ctx, &records, std::slice::from_ref(&table)).unwrap();
     for n in 0..16 {
         assert_eq!(
             HashTable::from_word(table.get())
@@ -383,4 +391,70 @@ fn hash_table_does_not_insert_an_invalid_bit_vector_key() {
         Err(ImageError::Object(ObjectError::TypeError))
     );
     assert_eq!(HashTable::from_word(table.get()).count(&ctx).unwrap(), 0);
+}
+
+#[test]
+fn rejects_references_in_a_builtin_record_that_name_no_restored_object() -> Result<(), ImageError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let function = runtime.register_builtin(
+        &mut ctx,
+        BUILTIN_ID,
+        BuiltinImplementation::direct(BUILTIN, image_builtin),
+    )?;
+    let nil = immediate(Word::NIL);
+    let missing = Ref::Object(1);
+    for (name, lambda_list, code) in [
+        (missing, nil, nil),
+        (nil, missing, nil),
+        (nil, nil, missing),
+    ] {
+        let records = [Record::Function {
+            closure: false,
+            entry: 0,
+            name,
+            lambda_list,
+            code,
+            captures: vec![],
+            builtin: Some(BuiltinIdentity {
+                package: "NCL-TEST".to_owned(),
+                name: BUILTIN_NAME.to_owned(),
+            }),
+        }];
+        let roots = rooted(&ctx, &[function.as_word()])?;
+        assert_eq!(
+            fill_objects(&runtime, &mut ctx, &records, roots.as_slice()),
+            Err(ImageError::InvalidLayout {
+                field: "object reference"
+            })
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn rejects_captures_on_a_function_that_is_not_a_closure() -> Result<(), ImageError> {
+    let nil = immediate(Word::NIL);
+    for count in [1, 2] {
+        let record = Record::Function {
+            closure: false,
+            entry: 0,
+            name: nil,
+            lambda_list: nil,
+            code: nil,
+            captures: vec![nil; count],
+            builtin: None,
+        };
+        let image = crafted_image(vec![record], vec![Ref::Object(0)])?;
+        assert_eq!(
+            rejection(&image)?,
+            Some(ImageError::InvalidRecord {
+                kind: "function",
+                reason: "captures on a function that is not a closure",
+            }),
+            "{count} captures"
+        );
+    }
+    Ok(())
 }

@@ -85,7 +85,13 @@ fn short_array_storage_and_bad_characters_are_rejected() -> Result<(), ObjectErr
         ctx.register(&runtime)?;
         let table = HashTable::new(&mut ctx, &runtime, HashTest::Equal, Weakness::None)?;
         let table = HeapRootedWord::new(&ctx, table.as_word())?;
-        let key = array(&mut ctx, &runtime, &[1], &[value], ArrayElementType::Character)?;
+        let key = array(
+            &mut ctx,
+            &runtime,
+            &[1],
+            &[value],
+            ArrayElementType::Character,
+        )?;
         assert_eq!(
             HashTable::from_word(table.get()).get(&mut ctx, key),
             Err(ObjectError::Layout)

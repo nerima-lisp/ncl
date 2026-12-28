@@ -5,8 +5,8 @@ use ncl_image::{ImageError, load, save};
 use ncl_object::{
     ArrayElementType, HeapRootedWord, ObjectError, Package, Runtime, ThreadContext, Word, car,
     make_bignum_from_i128, make_cons, make_double, make_instance, make_simple_vector,
-    make_specialized_array, make_string, make_symbol, string_length, string_ref, symbol_name,
-    symbol_package,
+    make_specialized_array, make_string, make_symbol, simple_vector_ref, simple_vector_set,
+    string_length, string_ref, symbol_name, symbol_package,
 };
 use ncl_packages::PackageOperations;
 
@@ -132,6 +132,51 @@ fn restored_equalp_table_finds_equivalent_array_keys() -> Result<(), ImageError>
         HashTable::from_word(*table).get(&mut ctx, probe)?,
         Some(Word::fixnum(42))
     );
+    Ok(())
+}
+
+#[test]
+fn cyclic_vectors_survive_image_round_trip() -> Result<(), ImageError> {
+    let (runtime, mut ctx) = setup()?;
+    let first = make_simple_vector(&mut ctx, &runtime, &[Word::NIL])?;
+    let first = HeapRootedWord::new(&ctx, first)?;
+    let second = make_simple_vector(&mut ctx, &runtime, &[Word::NIL])?;
+    let second = HeapRootedWord::new(&ctx, second)?;
+    simple_vector_set(&mut ctx, first.get(), 0, second.get())?;
+    simple_vector_set(&mut ctx, second.get(), 0, first.get())?;
+    let image = save(&runtime, &mut ctx, &[first.get()], &[])?;
+    let (runtime, mut ctx) = setup()?;
+    let roots = load(&image, &runtime, &mut ctx)?.roots;
+    let [first] = roots.as_slice() else {
+        return Err(ImageError::Object(ObjectError::Layout));
+    };
+    let second = simple_vector_ref(&ctx, *first, 0)?;
+    assert_ne!(*first, second);
+    assert_eq!(simple_vector_ref(&ctx, second, 0)?, *first);
+    Ok(())
+}
+
+#[test]
+fn truncated_and_corrupt_image_files_are_rejected() -> Result<(), Box<dyn std::error::Error>> {
+    let (runtime, mut ctx) = setup()?;
+    let vector = make_simple_vector(&mut ctx, &runtime, &[Word::fixnum(42)])?;
+    let image = save(&runtime, &mut ctx, &[vector], &[])?;
+    let path = std::env::temp_dir().join(format!("ncl-image-corrupt-{}", std::process::id()));
+    std::fs::write(&path, &image)?;
+    let (runtime, mut ctx) = setup()?;
+    load(&std::fs::read(&path)?, &runtime, &mut ctx)?;
+    for end in 0..image.len() {
+        std::fs::write(&path, &image[..end])?;
+        assert!(
+            load(&std::fs::read(&path)?, &runtime, &mut ctx).is_err(),
+            "truncation at {end}"
+        );
+    }
+    let mut corrupt = image;
+    corrupt[64] = 255;
+    std::fs::write(&path, corrupt)?;
+    assert!(load(&std::fs::read(&path)?, &runtime, &mut ctx).is_err());
+    std::fs::remove_file(path)?;
     Ok(())
 }
 

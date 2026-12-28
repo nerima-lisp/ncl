@@ -71,8 +71,11 @@ fn generic_function_name<'ctx>(
     function: ncl_object::Handle<'ctx>,
 ) -> Result<Option<ncl_object::Handle<'ctx>>, ObjectError> {
     let mapping = generic_function_mapping(scope, runtime)?;
-    let entries = dispatch_list_to_handles(scope, mapping)?;
-    for entry in entries.iter().copied() {
+    let mut cursor = scope.get(mapping).as_word();
+    while cursor != Word::NIL {
+        let entry = car(scope.context(), cursor)?;
+        cursor = cdr(scope.context(), cursor)?;
+        let entry = scope.root(Local::from_word(entry));
         let fields = dispatch_list_to_handles(scope, entry)?;
         let registered_function = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
         if scope.get(registered_function).as_word() == scope.get(function).as_word() {

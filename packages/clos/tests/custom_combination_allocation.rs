@@ -43,9 +43,10 @@ fn eval(
 fn effective(
     _: &mut ThreadContext,
     _: &Runtime,
-    _: &BuiltinArgs<'_>,
+    args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    args.get(0).ok_or(ObjectError::Layout)?;
     Ok(Word::fixnum(17))
 }
 

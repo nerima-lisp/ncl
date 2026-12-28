@@ -80,17 +80,15 @@ fn change_class_fixture_succeeds_without_injected_failures() -> Result<(), Objec
     let old = standard_class(&mut scope, &runtime)?;
     let new = standard_class(&mut scope, &runtime)?;
     let old_word = scope.get(old).as_word();
-    let instance =
-        ncl_clos::make_instance(scope.context_mut(), &runtime, old_word, &[]).map_err(|error| {
+    let instance = ncl_clos::make_instance(scope.context_mut(), &runtime, old_word, &[])
+        .inspect_err(|error| {
             eprintln!("baseline instance setup: {error:?}");
-            error
         })?;
     let instance = scope.root::<Word>(Local::from_word(instance));
     let function = builtin(&mut scope, &runtime, "%CHANGE-CLASS-DEFAULT")?;
     let args = [instance, new].map(|value| scope.get(value).as_word());
-    call(&mut scope, &runtime, function, &args, usize::MAX).map_err(|error| {
+    call(&mut scope, &runtime, function, &args, usize::MAX).inspect_err(|error| {
         eprintln!("baseline CHANGE-CLASS: {error:?}");
-        error
     })?;
     let actual = ncl_object::instance_class(
         scope.context(),
@@ -131,9 +129,8 @@ fn change_class_reports_each_failed_allocation_and_recovers() -> Result<(), Obje
                 let retry = ncl_clos::make_instance(scope.context_mut(), &runtime, old_word, &[])?;
                 let retry = scope.root::<Word>(Local::from_word(retry));
                 let args = [retry, new].map(|value| scope.get(value).as_word());
-                call(&mut scope, &runtime, function, &args, usize::MAX).map_err(|error| {
+                call(&mut scope, &runtime, function, &args, usize::MAX).inspect_err(|error| {
                     eprintln!("retry after allocation {count}: {error:?}");
-                    error
                 })?;
                 let actual = ncl_object::instance_class(
                     scope.context(),

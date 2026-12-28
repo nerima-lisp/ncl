@@ -192,7 +192,7 @@ fn make_instance_alias(
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let arguments = root_words(&mut scope, args.as_slice());
-    let name = scope.intern(runtime, COMMON_LISP, "MAKE-INSTANCE")?;
+    let name = existing_or_intern(&mut scope, runtime, COMMON_LISP, "MAKE-INSTANCE")?;
     let function = symbol_function(scope.context(), scope.get(name).as_word())?;
     let function = scope.root(Local::from_word(function));
     let result = scope.call_function(runtime, function, &arguments, &mut BuiltinFunctionCaller, values)?;

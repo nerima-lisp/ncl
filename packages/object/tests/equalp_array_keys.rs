@@ -89,6 +89,7 @@ fn array(
     element_type: ArrayElementType,
 ) -> Result<Word, ObjectError> {
     let storage = make_simple_vector(ctx, runtime, values)?;
+    let storage = HeapRootedWord::new(ctx, storage)?;
     let array = allocate(
         ctx,
         runtime,
@@ -107,7 +108,7 @@ fn array(
     }
     let base = array_offset::DYNAMIC_BASE + dims.len();
     put(ctx, array, base, fill.map_or(Ok(Word::fixnum(-1)), fix)?)?;
-    put(ctx, array, base + 1, storage)?;
+    put(ctx, array, base + 1, storage.get())?;
     put(ctx, array, base + 2, Word::fixnum(0))?;
     put(
         ctx,
@@ -128,6 +129,73 @@ fn lookup(
     let table = HashTable::new(ctx, runtime, test, Weakness::None)?;
     table.insert(ctx, runtime, left, Word::fixnum(42))?;
     Ok(table.get(ctx, right)? == Some(Word::fixnum(42)))
+}
+
+#[test]
+fn malformed_arrays_at_hash_depth_limit_are_rejected() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    for value in [Word::fixnum(1), Word::character(0x11_0000)] {
+        let key = array(
+            &mut ctx,
+            &runtime,
+            &[1],
+            None,
+            &[value],
+            ArrayElementType::Character,
+        )?;
+        let mut key = HeapRootedWord::new(&ctx, key)?;
+        for _ in 0..65 {
+            let next = make_cons(&mut ctx, &runtime, key.get(), Word::NIL)?;
+            key = HeapRootedWord::new(&ctx, next)?;
+        }
+        let table = HashTable::new(&mut ctx, &runtime, HashTest::Equal, Weakness::None)?;
+        assert!(matches!(
+            table.insert(&mut ctx, &runtime, key.get(), Word::NIL),
+            Err(ObjectError::Layout)
+        ));
+    }
+    for deep in [false, true] {
+        for invalid_fill in [false, true] {
+            let key = if invalid_fill {
+                array(
+                    &mut ctx,
+                    &runtime,
+                    &[1],
+                    Some(2),
+                    &[Word::NIL],
+                    ArrayElementType::T,
+                )?
+            } else {
+                let cycle = array(
+                    &mut ctx,
+                    &runtime,
+                    &[1],
+                    None,
+                    &[Word::NIL],
+                    ArrayElementType::T,
+                )?;
+                let base = array_offset::DYNAMIC_BASE + 1;
+                put(&mut ctx, cycle, base + 1, cycle)?;
+                put(&mut ctx, cycle, base + 3, Word::fixnum(4))?;
+                cycle
+            };
+            let mut key = HeapRootedWord::new(&ctx, key)?;
+            if deep {
+                for _ in 0..65 {
+                    let next = make_cons(&mut ctx, &runtime, key.get(), Word::NIL)?;
+                    key = HeapRootedWord::new(&ctx, next)?;
+                }
+            }
+            let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None)?;
+            assert_eq!(
+                table.insert(&mut ctx, &runtime, key.get(), Word::NIL),
+                Err(ObjectError::Layout)
+            );
+        }
+    }
+    Ok(())
 }
 
 #[test]

@@ -206,8 +206,8 @@ fn generic_method_combination<'ctx>(
         let options = *fields.as_slice().get(2).ok_or(ObjectError::TypeError)?;
         return Ok((combination, order, options));
     }
-    let standard = scope.intern(runtime, COMMON_LISP, "STANDARD")?;
-    let order = scope.intern(runtime, "KEYWORD", "MOST-SPECIFIC-FIRST")?;
+    let standard = existing_or_intern(scope, runtime, COMMON_LISP, "STANDARD")?;
+    let order = existing_or_intern(scope, runtime, "KEYWORD", "MOST-SPECIFIC-FIRST")?;
     let options = scope.root(Local::from_word(Word::NIL));
     Ok((standard, order, options))
 }
@@ -248,6 +248,20 @@ fn method_definition_parts<'ctx>(
     let origin = scope.root(Local::from_word(Word::NIL));
     let lambda_list = scope.root(Local::from_word(Word::TRUE));
     Ok((encoded, qualifier, qualifier_list, origin, lambda_list))
+}
+
+fn existing_or_intern<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    package: &str,
+    name: &str,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    if let Some(package) = runtime.find_package(scope.context(), package)
+        && let Some((symbol, _)) = Package::from_word(package).find_symbol_by_name(scope.context_mut(), name)?
+    {
+        return Ok(scope.root(Local::from_word(symbol)));
+    }
+    scope.intern(runtime, package, name)
 }
 
 fn intern_names<'ctx, const N: usize>(

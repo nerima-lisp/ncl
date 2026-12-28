@@ -1,6 +1,6 @@
 use super::{
     MethodCombination, ObjectError, Runtime, Scope, Word, argument_precedence,
-    dispatch_list_to_handles, dispatch_method_match, specificity_in_order,
+    dispatch_list_to_handles, dispatch_method_match, existing_or_intern, specificity_in_order,
 };
 
 pub struct ApplicableMethods {
@@ -61,9 +61,9 @@ pub fn collect_applicable_methods<'ctx>(
     order: ncl_object::Handle<'ctx>,
     applicable: Vec<ApplicableEntry<'ctx>>,
 ) -> Result<ApplicableMethods, ObjectError> {
-    let around_qualifier = scope.intern(runtime, "KEYWORD", "AROUND")?;
-    let before_qualifier = scope.intern(runtime, "KEYWORD", "BEFORE")?;
-    let after_qualifier = scope.intern(runtime, "KEYWORD", "AFTER")?;
+    let around_qualifier = existing_or_intern(scope, runtime, "KEYWORD", "AROUND")?;
+    let before_qualifier = existing_or_intern(scope, runtime, "KEYWORD", "BEFORE")?;
+    let after_qualifier = existing_or_intern(scope, runtime, "KEYWORD", "AFTER")?;
     let mut groups = ApplicableMethods {
         before: Vec::new(),
         primary: Vec::new(),
@@ -113,7 +113,7 @@ pub fn collect_applicable_methods<'ctx>(
         }
     }
     groups.after.reverse();
-    let most_specific_last = scope.intern(runtime, "KEYWORD", "MOST-SPECIFIC-LAST")?;
+    let most_specific_last = existing_or_intern(scope, runtime, "KEYWORD", "MOST-SPECIFIC-LAST")?;
     if combination_kind != MethodCombination::Standard
         && scope.get(order).as_word() == scope.get(most_specific_last).as_word()
     {

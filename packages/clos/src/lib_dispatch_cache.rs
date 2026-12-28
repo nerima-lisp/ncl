@@ -151,7 +151,7 @@ fn has_method_for_one_object(
 ) -> Result<bool, ObjectError> {
     let first = count_word(0)?;
     for generic in generics {
-        let name = scope.intern(runtime, COMMON_LISP, generic)?;
+        let name = existing_or_intern(scope, runtime, COMMON_LISP, generic)?;
         let registry = method_registry(scope, runtime, name)?;
         let entries = dispatch_list_to_handles(scope, registry)?;
         let (_, eql_values) = specialized_positions(scope, runtime, &entries)?;

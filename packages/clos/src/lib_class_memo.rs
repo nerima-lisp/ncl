@@ -115,7 +115,7 @@ fn memo_state<'ctx>(
     let mut state = root_words(scope, &[scope.get(cell).as_word(), generation]);
     dispatch_push_handle(scope, &mut state, registry_key);
     for generic in generics {
-        let name = scope.intern(runtime, COMMON_LISP, generic)?;
+        let name = existing_or_intern(scope, runtime, COMMON_LISP, generic)?;
         let registry = method_registry(scope, runtime, name)?;
         dispatch_push_handle(scope, &mut state, name);
         dispatch_push_handle(scope, &mut state, registry);

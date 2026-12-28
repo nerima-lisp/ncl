@@ -208,9 +208,31 @@ fn dispatch_uncached_initialization<'ctx>(
     let primary = methods_with_generic_name(scope, &groups.primary, name);
     let after = root_words(scope, &groups.after);
     let around = root_words(scope, &groups.around);
-    let continuation = dispatch_continuation(scope, runtime, combination, &before, &primary, &after, &around)?;
+    let single_builtin = if before.is_empty() && after.is_empty() && around.is_empty() && groups.primary.len() == 1 {
+        let function = *primary.as_slice().first().ok_or(ObjectError::Layout)?;
+        is_builtin_method(scope.context(), runtime, scope.get(function).as_word())?.then_some(function)
+    } else {
+        None
+    };
+    let continuation = match dispatch_continuation(scope, runtime, combination, &before, &primary, &after, &around) {
+        Ok(continuation) => continuation,
+        Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) if single_builtin.is_some() => {
+            let function = scope.get(single_builtin.ok_or(ObjectError::Layout)?).as_word();
+            let selected = SelectedCall::Method { function, next: Word::NIL, builtin: true };
+            return invoke_initialization_selection(scope, runtime, selected, arguments, default_name, values).map(Some);
+        }
+        Err(error) => return Err(error),
+    };
     if combination_is_cacheable(scope, runtime, combination, MethodCombination::Standard)? {
-        cache_continuation(scope, runtime, name, arguments, &entries, &state, continuation)?;
+        match cache_continuation(scope, runtime, name, arguments, &entries, &state, continuation) {
+            Ok(()) => {}
+            Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) if single_builtin.is_some() => {
+                let function = scope.get(single_builtin.ok_or(ObjectError::Layout)?).as_word();
+                let selected = SelectedCall::Method { function, next: Word::NIL, builtin: true };
+                return invoke_initialization_selection(scope, runtime, selected, arguments, default_name, values).map(Some);
+            }
+            Err(error) => return Err(error),
+        }
     }
     let continuation = scope.get(continuation).as_word();
     let selected = selected_call(scope.context(), runtime, continuation)?;
@@ -253,8 +275,8 @@ fn dispatch_uncached<'ctx>(
         return Ok(scope.get(result).as_word());
     }
     let combination_kind = dispatch_combination_kind(scope, runtime, combination)?;
-    let most_specific_first = scope.intern(runtime, "KEYWORD", "MOST-SPECIFIC-FIRST")?;
-    let most_specific_last = scope.intern(runtime, "KEYWORD", "MOST-SPECIFIC-LAST")?;
+    let most_specific_first = existing_or_intern(scope, runtime, "KEYWORD", "MOST-SPECIFIC-FIRST")?;
+    let most_specific_last = existing_or_intern(scope, runtime, "KEYWORD", "MOST-SPECIFIC-LAST")?;
     if combination_kind != MethodCombination::Standard
         && scope.get(order).as_word() != scope.get(most_specific_first).as_word()
         && scope.get(order).as_word() != scope.get(most_specific_last).as_word()

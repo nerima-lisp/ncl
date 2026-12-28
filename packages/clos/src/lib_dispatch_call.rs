@@ -232,7 +232,7 @@ fn dispatch_continuation<'ctx>(
         .iter()
         .position(|known| *known == kind)
         .ok_or(ObjectError::Layout)?;
-    let tag = scope.intern(runtime, "KEYWORD", "CLOS-CORE")?;
+    let tag = existing_or_intern(scope, runtime, "KEYWORD", "CLOS-CORE")?;
     let before_list = scope.make_list(runtime, before)?;
     let primary_list = scope.make_list(runtime, primary)?;
     let after_list = scope.make_list(runtime, after)?;

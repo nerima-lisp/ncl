@@ -82,7 +82,7 @@ fn parameter_keyword<'ctx>(
         }
     }
     let name = symbol_name_string(scope.context(), word)?;
-    scope.intern(runtime, "KEYWORD", &name)
+    existing_or_intern(scope, runtime, "KEYWORD", &name)
 }
 
 fn contains_word<'ctx>(
@@ -213,7 +213,7 @@ fn check_generic_call<'ctx>(
         CallKeywords::Any => (true, Vec::new()),
         CallKeywords::Only(keywords) => (false, keywords),
     };
-    let allow = scope.intern(runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;
+    let allow = existing_or_intern(scope, runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;
     let words = arguments
         .iter()
         .skip(positional)
@@ -251,7 +251,7 @@ pub fn accepted_initialization_arguments<'ctx>(
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     let mut keywords = declared;
     for (name, arguments) in calls {
-        let name = scope.intern(runtime, COMMON_LISP, name)?;
+        let name = existing_or_intern(scope, runtime, COMMON_LISP, name)?;
         let registry = method_registry(scope, runtime, name)?;
         let entries = dispatch_list_to_handles(scope, registry)?;
         let applicable = lib_dispatch_selection::applicable_entries(scope, runtime, name, arguments, &entries)?;
@@ -277,7 +277,7 @@ pub fn allocation_has_user_method<'ctx>(
     runtime: &Runtime,
     class: ncl_object::Handle<'ctx>,
 ) -> Result<bool, ObjectError> {
-    let name = scope.intern(runtime, COMMON_LISP, "ALLOCATE-INSTANCE")?;
+    let name = existing_or_intern(scope, runtime, COMMON_LISP, "ALLOCATE-INSTANCE")?;
     let current = symbol_function(scope.context(), scope.get(name).as_word())?;
     let current = scope.root(Local::from_word(current));
     if generic_function_name(scope, runtime, current)?
@@ -285,7 +285,7 @@ pub fn allocation_has_user_method<'ctx>(
     {
         return Ok(true);
     }
-    let default = scope.intern(runtime, "NCL-MOP", "%ALLOCATE-INSTANCE-DEFAULT")?;
+    let default = existing_or_intern(scope, runtime, "NCL-MOP", "%ALLOCATE-INSTANCE-DEFAULT")?;
     let function = symbol_function(scope.context(), scope.get(default).as_word())?;
     let function: Handle<'_, Word> = scope.root(Local::from_word(function));
     let class_word = scope.get(class).as_word();
@@ -328,7 +328,7 @@ pub fn accepted_new_instance_arguments<'ctx>(
     const NAMES: [&str; 3] = ["ALLOCATE-INSTANCE", "INITIALIZE-INSTANCE", "SHARED-INITIALIZE"];
     let mut keywords = declared;
     for name in NAMES {
-        let symbol = scope.intern(runtime, COMMON_LISP, name)?;
+        let symbol = existing_or_intern(scope, runtime, COMMON_LISP, name)?;
         let registry = method_registry(scope, runtime, symbol)?;
         let entries = dispatch_list_to_handles(scope, registry)?;
         for entry in entries.iter().copied() {
@@ -379,7 +379,7 @@ pub fn check_initialization_arguments<'ctx>(
     initargs: &ncl_object::HandleVec<'ctx>,
     accepted: ncl_object::Handle<'ctx>,
 ) -> Result<(), ObjectError> {
-    let allow = scope.intern(runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;
+    let allow = existing_or_intern(scope, runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;
     let words = handle_words(scope, initargs);
     let (pairs, remainder) = words.as_chunks::<2>();
     if !remainder.is_empty() {

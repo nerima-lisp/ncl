@@ -203,7 +203,7 @@ fn unregistered_class_vector_is_rejected_without_mutation() -> Result<(), Object
             "REINITIALIZE-INSTANCE" => vec![instance_word, Word::fixnum(432), NUMBER],
             _ => vec![class_word, Word::fixnum(432), NUMBER],
         };
-        assert!(call(&mut scope, &runtime, name, &words).is_err());
+        assert_eq!(call(&mut scope, &runtime, name, &words), Err(ObjectError::TypeError));
         let instance_word = scope.get(instance).as_word();
         assert_eq!(ncl_object::instance_class(scope.context(), Instance::from_word(instance_word))?, scope.get(class).as_word());
         assert!(slot_ref(scope.context(), Instance::from_word(instance_word), 0)?.is_unbound());

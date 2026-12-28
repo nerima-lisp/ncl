@@ -4,6 +4,74 @@ use ncl_runtime::Runtime;
 use ncl_sys::Word;
 
 #[test]
+fn default_initarg_reselects_initialization_method_after_definition() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defparameter *ncl-default-method-count* 0)",
+        "(defclass ncl-default-method-change () ((value :initarg :value))
+           (:default-initargs :value
+             (progn
+               (defmethod initialize-instance :after ((object ncl-default-method-change) &key)
+                 (incf *ncl-default-method-count*))
+               73)))",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime
+        .eval(
+            "(let ((object (make-instance 'ncl-default-method-change)))
+        (and (= (slot-value object 'value) 73) (= *ncl-default-method-count* 1)))",
+        )
+        .unwrap_or_else(|error| panic!("default initarg: {error}"));
+    assert_eq!(result, Word::TRUE);
+}
+
+#[test]
+fn change_class_without_added_slots_uses_nil_selection() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defparameter *ncl-empty-added-slots* 0)",
+        "(defclass ncl-empty-old () ((value :initarg :value)))",
+        "(defclass ncl-empty-new () ((value :initarg :value)))",
+        "(defmethod shared-initialize :before ((object ncl-empty-new) (slots (eql nil)) &rest args)
+           (declare (ignore args)) (incf *ncl-empty-added-slots*))",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime
+        .eval(
+            "(let* ((object (make-instance 'ncl-empty-old :value 41))
+                                     (changed (change-class object 'ncl-empty-new)))
+        (and (eq object changed) (typep changed 'ncl-empty-new)
+             (= (slot-value changed 'value) 41) (= *ncl-empty-added-slots* 1)))",
+        )
+        .unwrap_or_else(|error| panic!("change-class: {error}"));
+    assert_eq!(result, Word::TRUE);
+}
+
+#[test]
+fn obsolete_by_name_and_class_returns_same_class_and_keeps_value() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval("(defclass ncl-obsolete-return () ((value :initarg :value)))")
+        .unwrap_or_else(|error| panic!("class: {error}"));
+    let result = runtime
+        .eval(
+            "(let* ((class (find-class 'ncl-obsolete-return))
+                                     (object (make-instance class :value 67)))
+        (and (eq (make-instances-obsolete 'ncl-obsolete-return) class)
+             (eq (make-instances-obsolete class) class)
+             (= (slot-value object 'value) 67)))",
+        )
+        .unwrap_or_else(|error| panic!("make-instances-obsolete: {error}"));
+    assert_eq!(result, Word::TRUE);
+}
+
+#[test]
 fn initialization_method_without_optional_parameters_keeps_base_behavior() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for form in [

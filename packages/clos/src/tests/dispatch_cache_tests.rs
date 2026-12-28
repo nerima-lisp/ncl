@@ -44,31 +44,104 @@ fn argument_count(
 }
 
 #[test]
+fn generic_name_search_stops_at_the_matching_entry() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let symbol = scope.intern(&runtime, "NCL", GENERIC_FUNCTION_MAP_SYMBOL)?;
+    let key = scope.intern(&runtime, "NCL", GENERIC_FUNCTION_MAP_KEY)?;
+    let mut entries = Vec::new();
+    for value in 0..3 {
+        let function = scope.root(Local::from_word(Word::fixnum(value)));
+        let name = scope.root(Local::from_word(Word::fixnum(value + 10)));
+        entries.push(make_form(&mut scope, &runtime, &[function, name])?);
+    }
+    let mut tail = scope.root(Local::from_word(Word::fixnum(99)));
+    for entry in entries.iter().rev().copied() {
+        tail = scope.make_cons(&runtime, entry, tail)?;
+    }
+    set_symbol_plist_property(&mut scope, &runtime, symbol, key, tail)?;
+    for value in 0..3 {
+        let function = scope.root(Local::from_word(Word::fixnum(value)));
+        let name =
+            generic_function_name(&mut scope, &runtime, function)?.ok_or(ObjectError::Layout)?;
+        assert_eq!(scope.get(name).as_word(), Word::fixnum(value + 10));
+    }
+    let absent = scope.root(Local::from_word(Word::fixnum(42)));
+    assert!(matches!(
+        generic_function_name(&mut scope, &runtime, absent),
+        Err(ObjectError::TypeError)
+    ));
+    let proper = make_form(&mut scope, &runtime, &entries)?;
+    set_symbol_plist_property(&mut scope, &runtime, symbol, key, proper)?;
+    assert!(generic_function_name(&mut scope, &runtime, absent)?.is_none());
+    Ok(())
+}
+
+#[test]
 fn initialization_cache_and_normal_dispatch_make_equivalent_instances() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
-    let class = runtime.class(&mut ctx, "STANDARD-OBJECT").ok_or(ObjectError::Layout)?;
     let mut scope = Scope::new(&mut ctx);
-    let class: Handle<'_, Word> = scope.root(Local::from_word(class));
-    for _ in 0..2 {
-        let words = [scope.get(class).as_word()];
-        let object = dispatch_cached_initialization(
-            scope.context_mut(), &runtime, "MAKE-INSTANCE", "%MAKE-INSTANCE-DEFAULT",
-            &BuiltinArgs::new(&words), &mut MultipleValues::new(), DispatchCachePolicy::Cache,
-        )?;
-        let object: Handle<'_, Word> = scope.root(Local::from_word(object));
-        let actual = instance_class(scope.context(), Instance::from_word(scope.get(object).as_word()))?;
-        assert_eq!(actual, scope.get(class).as_word());
-    }
+    let parent = runtime
+        .class(scope.context_mut(), "STANDARD-OBJECT")
+        .ok_or(ObjectError::Layout)?;
+    let key = Word::fixnum(501);
+    let class = super::class_memo_tests::class_with_slot(&mut scope, &runtime, parent, key)?;
     let name = scope.intern(&runtime, COMMON_LISP, "MAKE-INSTANCE")?;
     let name_word = scope.get(name).as_word();
+    assert!(current_dispatch_cache(scope.context_mut(), name_word)?.is_none());
+    scope.context_mut().set_strict_forwarding(true);
+    for value in [11, 29, 47] {
+        scope.context_mut().set_gc_stress(true);
+        let words = [scope.get(class).as_word(), key, Word::fixnum(value)];
+        let object = dispatch_cached_initialization(
+            scope.context_mut(),
+            &runtime,
+            "MAKE-INSTANCE",
+            "%MAKE-INSTANCE-DEFAULT",
+            &BuiltinArgs::new(&words),
+            &mut MultipleValues::new(),
+            DispatchCachePolicy::DirectDefault,
+        )?;
+        if value == 11 {
+            let name_word = scope.get(name).as_word();
+            assert!(current_dispatch_cache(scope.context_mut(), name_word)?.is_none());
+        }
+        let object: Handle<'_, Word> = scope.root(Local::from_word(object));
+        let actual = instance_class(
+            scope.context(),
+            Instance::from_word(scope.get(object).as_word()),
+        )?;
+        assert_eq!(actual, scope.get(class).as_word());
+        assert_eq!(
+            ncl_object::slot_ref(
+                scope.context(),
+                Instance::from_word(scope.get(object).as_word()),
+                0
+            )?,
+            Word::fixnum(value)
+        );
+        let words = [scope.get(class).as_word(), key, Word::fixnum(value)];
+        let object = lib_method_combination_registration::dispatch_generic_function(
+            scope.context_mut(),
+            &runtime,
+            (COMMON_LISP, "MAKE-INSTANCE"),
+            &words,
+            &mut MultipleValues::new(),
+        )?;
+        let object: Handle<'_, Word> = scope.root(Local::from_word(object));
+        let instance = Instance::from_word(scope.get(object).as_word());
+        assert_eq!(
+            instance_class(scope.context(), instance)?,
+            scope.get(class).as_word()
+        );
+        assert_eq!(
+            ncl_object::slot_ref(scope.context(), instance, 0)?,
+            Word::fixnum(value)
+        );
+        scope.context_mut().set_gc_stress(false);
+    }
+    let name_word = scope.get(name).as_word();
     assert!(current_dispatch_cache(scope.context_mut(), name_word)?.is_some());
-    let words = [scope.get(class).as_word()];
-    let object = lib_method_combination_registration::dispatch_generic_function(
-        scope.context_mut(), &runtime, (COMMON_LISP, "MAKE-INSTANCE"), &words,
-        &mut MultipleValues::new(),
-    )?;
-    let actual = instance_class(scope.context(), Instance::from_word(object))?;
-    assert_eq!(actual, scope.get(class).as_word());
     Ok(())
 }
 

@@ -39,11 +39,14 @@ def main() -> int:
     shutil.copytree(candidate / "conformance/cl-bench", temporary / "driver")
     source = temporary / "corpus/files/clos.lisp"
     original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
-    replace_exact(source, "(dotimes (i 5000)", "(dotimes (i 5)", 5)
-    replace_exact(source, "(eql-fib 30)", "(eql-fib 20)", 1)
+    full = os.environ.get("GF_FULL_LOOPS") == "1"
+    iterations = 5000 if full else 5
+    fib_input = 30 if full else 20
+    replace_exact(source, "(dotimes (i 5000)", f"(dotimes (i {iterations})", 5)
+    replace_exact(source, "(eql-fib 30)", f"(eql-fib {fib_input})", 1)
     janderson = temporary / "corpus/files/clos-janderson.lisp"
     janderson_original_hash = hashlib.sha256(janderson.read_bytes()).hexdigest()
-    replace_exact(janderson, "(dotimes (i 5000)", "(dotimes (i 5)", 6)
+    replace_exact(janderson, "(dotimes (i 5000)", f"(dotimes (i {iterations})", 6)
     with source.open("a") as stream:
         stream.write('''
 (defun gf-symbol-key ()
@@ -77,9 +80,9 @@ def main() -> int:
         "corpus_short_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         "janderson_original_sha256": janderson_original_hash,
         "janderson_short_sha256": hashlib.sha256(janderson.read_bytes()).hexdigest(),
-        "loop_iterations": 5,
+        "loop_iterations": iterations,
         "control_loop_iterations": 50,
-        "fib_input": 20,
+        "fib_input": fib_input,
         "driver_runs": 1,
         "rounds": 3,
         "orders": [["baseline", "candidate"], ["candidate", "baseline"], ["baseline", "candidate"]],

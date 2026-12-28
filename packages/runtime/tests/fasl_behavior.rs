@@ -189,7 +189,7 @@ fn truncated_fasl_files_fail_in_another_process() -> TestResult {
     let (fasl, _) = runtime.compile_file(&source)?;
     let bytes = std::fs::read(&fasl)?;
     child(&fasl, "t", "T")?;
-    for end in [0, 1, 8, 63, bytes.len() / 2, bytes.len() - 1] {
+    for end in 0..bytes.len() {
         std::fs::write(&fasl, &bytes[..end])?;
         let expected = if end < 8 {
             "invalid FASL magic".to_owned()

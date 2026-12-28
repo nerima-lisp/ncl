@@ -448,50 +448,6 @@ impl<'a> ThreadAccess<'a> {
             rest,
         )
     }
-
-    /// Invoke a published native entry with an explicit function object.
-    ///
-    /// The argument layout and lifetime match [`Self::invoke_entry`].
-    pub fn invoke_entry_with_function(
-        &mut self,
-        code: &CodePtr,
-        entry_offset: usize,
-        function_object: u64,
-        argc: u64,
-        arguments: [u64; 4],
-        rest: u64,
-    ) -> (u64, u64) {
-        crate::invoke_entry_with_function(
-            code,
-            entry_offset,
-            self.as_non_null().as_ptr(),
-            function_object,
-            argc,
-            arguments,
-            rest,
-        )
-    }
-
-    /// Invoke a published native entry address with an explicit function object.
-    ///
-    /// The argument layout and lifetime match [`Self::invoke_entry`].
-    pub fn invoke_entry_with_function_address(
-        &mut self,
-        entry: usize,
-        function_object: u64,
-        argc: u64,
-        arguments: [u64; 4],
-        rest: u64,
-    ) -> (u64, u64) {
-        crate::invoke_entry_with_function_address(
-            entry,
-            self.as_non_null().as_ptr(),
-            function_object,
-            argc,
-            arguments,
-            rest,
-        )
-    }
 }
 
 #[cfg(test)]

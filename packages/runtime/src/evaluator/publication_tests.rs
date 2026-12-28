@@ -17,12 +17,21 @@ fn pending_undefined_function_condition_is_retained_until_cleared()
         .access
         .evaluator
         .set_pending_undefined_function_condition(root);
+    runtime
+        .context
+        .thread_access()
+        .set_conservative_scan_for_test(false);
     runtime.context.collect(true)?;
     let retained = runtime
         .access
         .evaluator
         .pending_undefined_function_condition();
     assert!(retained.is_some());
+    assert_ne!(
+        retained,
+        Some(condition),
+        "collection did not move the object"
+    );
     assert_eq!(
         ncl_object::car(&runtime.context, retained.unwrap_or(Word::NIL))?,
         Word::fixnum(42)

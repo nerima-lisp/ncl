@@ -7,6 +7,17 @@ fn start() -> Runtime {
     Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"))
 }
 
+fn start_with_counting_runner(options: RuntimeOptions) -> (Runtime, Rc<Cell<usize>>) {
+    let runs = Rc::new(Cell::new(0_usize));
+    let counter = Rc::clone(&runs);
+    let runtime = Runtime::with_options_and_pass_runner(options, move |passes, module| {
+        counter.set(counter.get() + 1);
+        passes.run(module)
+    })
+    .unwrap_or_else(|error| panic!("runtime: {error}"));
+    (runtime, runs)
+}
+
 fn assert_true(runtime: &mut Runtime, source: &str) {
     let value = runtime
         .eval(&format!("(if {source} 1 0)"))
@@ -161,14 +172,8 @@ fn the_definitions_survive_a_collection_and_keep_user_methods() {
 
 #[test]
 fn the_evaluation_bypasses_and_restores_the_pass_runner_and_options() {
-    let runs = Rc::new(Cell::new(0_usize));
-    let counter = Rc::clone(&runs);
     let options = RuntimeOptions::default();
-    let mut runtime = Runtime::with_options_and_pass_runner(options, move |passes, module| {
-        counter.set(counter.get() + 1);
-        passes.run(module)
-    })
-    .unwrap_or_else(|error| panic!("runtime: {error}"));
+    let (mut runtime, runs) = start_with_counting_runner(options);
     let mut runs_of = |source: &str| {
         let before = runs.get();
         assert_true(&mut runtime, source);
@@ -184,14 +189,9 @@ fn the_evaluation_bypasses_and_restores_the_pass_runner_and_options() {
 }
 
 #[test]
-fn a_definition_that_cannot_be_evaluated_is_reported_and_tried_again() -> Result<(), RuntimeError> {
-    let runs = Rc::new(Cell::new(0_usize));
-    let counter = Rc::clone(&runs);
+fn a_definition_that_cannot_be_evaluated_is_reported_and_tried_again() {
     let options = RuntimeOptions::default();
-    let mut runtime = Runtime::with_options_and_pass_runner(options, move |passes, module| {
-        counter.set(counter.get() + 1);
-        passes.run(module)
-    })?;
+    let (mut runtime, runs) = start_with_counting_runner(options);
     // One form, because a locked current package also rejects the reader.
     let failed = runtime.eval(
         "(progn (ncl-ext::lock-package (find-package \"COMMON-LISP-USER\"))
@@ -214,7 +214,6 @@ fn a_definition_that_cannot_be_evaluated_is_reported_and_tried_again() -> Result
     assert_true(&mut runtime, "(fboundp 'ncl-gray:stream-read-char)");
     assert!(!runtime.object.gray_protocol_unloaded());
     assert_true(&mut runtime, "(null (package-use-list \"NCL-GRAY\"))");
-    Ok(())
 }
 
 #[test]

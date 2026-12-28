@@ -26,11 +26,24 @@ fn thread_access_invokes_with_the_explicit_function_object() -> Result<(), CodeE
     let function_object = 0x1234_5678_9abc_def0_u64;
     let mut thread = crate::OwnedThread::new(Thread::new());
     let mut access = ThreadAccess::new(&mut thread);
-    let (returned_function, _) =
-        access.invoke_entry_with_function(&code, 0, function_object, 0, [0; 4], 0);
+    let (returned_function, _) = crate::invoke_entry_with_function(
+        &code,
+        0,
+        access.as_non_null().as_ptr(),
+        function_object,
+        0,
+        [0; 4],
+        0,
+    );
     assert_eq!(returned_function, function_object);
-    let (returned_function, _) =
-        access.invoke_entry_with_function_address(code.address(), function_object, 0, [0; 4], 0);
+    let (returned_function, _) = crate::invoke_entry_with_function_address(
+        code.address(),
+        access.as_non_null().as_ptr(),
+        function_object,
+        0,
+        [0; 4],
+        0,
+    );
     assert_eq!(returned_function, function_object);
     Ok(())
 }

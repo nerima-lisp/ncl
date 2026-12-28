@@ -2,8 +2,9 @@
 
 use ncl_hash_tables::{HashTable, HashTest, Weakness};
 use ncl_object::{
-    ArrayElementType, Package, Runtime, ThreadContext, Word, allocate, function_offset, make_cons,
-    make_string, make_symbol, pop_root, push_root, specialized_array_offset, widetag,
+    ArrayElementType, HeapRootedWord, HeapRootedWords, Package, Runtime, ThreadContext, Word,
+    allocate, function_offset, make_cons, make_string, make_symbol, pop_root, push_root,
+    specialized_array_offset, widetag,
 };
 use ncl_packages::PackageOperations;
 use ncl_sys::CodePtr;
@@ -43,16 +44,11 @@ pub fn load(
     let file = ImageFile::from_bytes(bytes)?;
     check_architecture(file.architecture)?;
     let count = file.objects.len();
-    let mut slots: Vec<Word> = vec![Word::NIL; count];
-    let mut tokens = Vec::with_capacity(count);
-    for slot in &mut slots {
-        tokens.push(push_root(ctx, slot));
-    }
-    let outcome = rebuild(runtime, ctx, &file, &mut slots);
-    for token in tokens.into_iter().rev() {
-        let _ = pop_root(ctx, token);
-    }
-    let roots = outcome?;
+    // The collector rewrites these slots during a load. They are interior-mutable
+    // so that an optimized build rereads them after an allocation.
+    let slots = HeapRootedWords::new(ctx, &vec![Word::NIL; count])?;
+    let roots = rebuild(runtime, ctx, &file, slots.as_slice())?;
+    drop(slots);
     let mut code = Vec::with_capacity(file.code.len());
     for image in &file.code {
         code.push(image.publish()?);
@@ -65,7 +61,7 @@ fn rebuild(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     file: &ImageFile,
-    slots: &mut [Word],
+    slots: &[HeapRootedWord],
 ) -> Result<Vec<Word>, ImageError> {
     create_packages(runtime, ctx, &file.objects, slots)?;
     intern_symbols(runtime, ctx, &file.objects, slots)?;
@@ -82,19 +78,19 @@ fn create_packages(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     objects: &[Record],
-    slots: &mut [Word],
+    slots: &[HeapRootedWord],
 ) -> Result<(), ImageError> {
     for (id, record) in objects.iter().enumerate() {
         let Record::Package { name, nicknames } = record else {
             continue;
         };
         let package = runtime.ensure_package(ctx, name)?;
-        let index = id;
-        slots[index] = package;
+        let slot = restore_fill::slot(slots, id)?;
+        slot.set(package);
         for nickname in nicknames {
             let mut word = make_string(ctx, runtime, &nickname.chars().collect::<Vec<_>>())?;
             let token = push_root(ctx, &mut word);
-            let result = Package::from_word(slots[index]).add_nickname(ctx, runtime, word);
+            let result = Package::from_word(slot.get()).add_nickname(ctx, runtime, word);
             let _ = pop_root(ctx, token);
             result?;
         }
@@ -107,7 +103,7 @@ fn intern_symbols(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     objects: &[Record],
-    slots: &mut [Word],
+    slots: &[HeapRootedWord],
 ) -> Result<(), ImageError> {
     for (id, record) in objects.iter().enumerate() {
         let Record::Symbol { package, name, .. } = record else {
@@ -121,8 +117,7 @@ fn intern_symbols(
             let (symbol, _status) = Package::from_word(package_word).intern(ctx, runtime, name)?;
             symbol
         };
-        let index = id;
-        slots[index] = symbol;
+        restore_fill::slot(slots, id)?.set(symbol);
     }
     Ok(())
 }
@@ -132,7 +127,7 @@ fn allocate_objects(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     objects: &[Record],
-    slots: &mut [Word],
+    slots: &[HeapRootedWord],
 ) -> Result<(), ImageError> {
     for (id, record) in objects.iter().enumerate() {
         let word = match record {
@@ -211,8 +206,7 @@ fn allocate_objects(
             Record::DoubleFloat { .. } => allocate(ctx, runtime, widetag::DOUBLE_FLOAT, 1)?,
             Record::Complex { .. } => allocate(ctx, runtime, widetag::COMPLEX, 2)?,
         };
-        let index = id;
-        slots[index] = word;
+        restore_fill::slot(slots, id)?.set(word);
     }
     Ok(())
 }

@@ -227,7 +227,11 @@ impl<'a> Capture<'a> {
         let length = usize::try_from(length).map_err(|_| invalid("array length"))?;
         let mut elements = Vec::with_capacity(length.min(1024));
         for index in 0..length {
-            elements.push(specialized_array_ref(ctx, word, index)?.bits());
+            let element = specialized_array_ref(ctx, word, index)?;
+            if is_heap(element) {
+                return Err(unsupported("specialized array with heap elements"));
+            }
+            elements.push(element.bits());
         }
         Ok(Record::SpecializedArray {
             element_type,

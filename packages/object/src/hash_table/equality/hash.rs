@@ -1,7 +1,7 @@
 use super::{ArrayKind, ArrayView, array_element, cons_part, double_key};
 use crate::hash_table::HashTest;
 use crate::hash_table::pathname::pathname_slots;
-use crate::{ObjectError, ThreadContext, char_downcase, fold_character_code, widetag};
+use crate::{ObjectError, ThreadContext, fold_character_code, widetag};
 use ncl_sys::Word;
 use std::collections::HashMap;
 
@@ -79,7 +79,7 @@ fn content_hash_compute(
                     .as_character()
                     .and_then(char::from_u32)
                     .ok_or(ObjectError::Layout)?;
-                update_string_hash(&mut hash, code, false);
+                update_string_hash(&mut hash, code);
             }
             return Ok(hash);
         }
@@ -154,7 +154,7 @@ fn flat_array_hash(
                 .as_character()
                 .and_then(char::from_u32)
                 .ok_or(ObjectError::Layout)?;
-            update_string_hash(&mut hash, code, false);
+            update_string_hash(&mut hash, code);
         } else {
             hash = mix(hash, atom_hash(ctx, value, false)?);
         }
@@ -179,17 +179,12 @@ fn atom_hash(ctx: &ThreadContext, word: Word, fold: bool) -> Result<u64, ObjectE
 pub(in crate::hash_table) fn string_hash(value: &str) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325;
     for character in value.chars() {
-        update_string_hash(&mut hash, character, false);
+        update_string_hash(&mut hash, character);
     }
     hash
 }
 
-fn update_string_hash(hash: &mut u64, character: char, fold: bool) {
-    let character = if fold {
-        char_downcase(character)
-    } else {
-        character
-    };
+fn update_string_hash(hash: &mut u64, character: char) {
     *hash = (*hash ^ u64::from(u32::from(character))).wrapping_mul(0x0100_0000_01b3);
 }
 

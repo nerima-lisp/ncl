@@ -430,22 +430,28 @@ jobs:
         run: |
           corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/gf-corpus-cache")"
           printf 'path=%s\n' "$corpus" >> "$GITHUB_OUTPUT"
-      - name: Compare main and candidate with short and original workloads
+      - name: Compare main and candidate with the short workload
         env:
           CORPUS_PATH: ${{ steps.corpus.outputs.path }}
-        run: |
-          short_status=0
-          python3 scripts/gf_short_bench.py "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/candidate" "$CORPUS_PATH" "$RUNNER_TEMP/gf-short-results" || short_status=$?
-          full_status=0
-          GF_FULL_LOOPS=1 python3 scripts/gf_short_bench.py "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/candidate" "$CORPUS_PATH" "$RUNNER_TEMP/gf-full-results" || full_status=$?
-          test "$short_status" -eq 0 && test "$full_status" -eq 0
+        run: python3 scripts/gf_short_bench.py "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/candidate" "$CORPUS_PATH" "$RUNNER_TEMP/gf-short-results"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: gf-short-paired
+          name: gf-short-paired-early
           path: |
             ${{ runner.temp }}/gf-short-results/*.json
             ${{ runner.temp }}/gf-short-results/*.stderr
+          if-no-files-found: warn
+      - name: Compare main and candidate with the original workload
+        if: ${{ !cancelled() && steps.corpus.outcome == 'success' }}
+        env:
+          CORPUS_PATH: ${{ steps.corpus.outputs.path }}
+        run: GF_FULL_LOOPS=1 python3 scripts/gf_short_bench.py "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/candidate" "$CORPUS_PATH" "$RUNNER_TEMP/gf-full-results"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gf-full-paired
+          path: |
             ${{ runner.temp }}/gf-full-results/*.json
             ${{ runner.temp }}/gf-full-results/*.stderr
           if-no-files-found: warn

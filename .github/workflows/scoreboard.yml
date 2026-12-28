@@ -468,10 +468,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ad5f58aa8ed6ba7a53175ae58cfc828500d61892
+      - uses: actions/checkout@v4
+        with:
+          ref: d0a215f788f38ca4116f39e54924e57a431f8f36
+          path: profile-baseline
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.98.0
       - name: Build with profiling symbols
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: '1'
+          CARGO_PROFILE_RELEASE_STRIP: none
+          RUSTFLAGS: -C force-frame-pointers=yes
+        run: cargo build --locked --release
+      - name: Build baseline with profiling symbols
+        working-directory: profile-baseline
         env:
           CARGO_PROFILE_RELEASE_DEBUG: '1'
           CARGO_PROFILE_RELEASE_STRIP: none
@@ -488,6 +499,9 @@ jobs:
           perf record -F 99 -g -o "$RUNNER_TEMP/gf-perf.data" -- target/release/ncl --load "$RUNNER_TEMP/gf-profile.lisp"
           perf report --stdio --no-children -i "$RUNNER_TEMP/gf-perf.data" > "$RUNNER_TEMP/gf-perf-self.txt"
           perf report --stdio --children -i "$RUNNER_TEMP/gf-perf.data" > "$RUNNER_TEMP/gf-perf-call.txt"
+          perf record -F 99 -g -o "$RUNNER_TEMP/gf-perf-baseline.data" -- profile-baseline/target/release/ncl --load "$RUNNER_TEMP/gf-profile.lisp"
+          perf report --stdio --no-children -i "$RUNNER_TEMP/gf-perf-baseline.data" > "$RUNNER_TEMP/gf-perf-baseline-self.txt"
+          perf report --stdio --children -i "$RUNNER_TEMP/gf-perf-baseline.data" > "$RUNNER_TEMP/gf-perf-baseline-call.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

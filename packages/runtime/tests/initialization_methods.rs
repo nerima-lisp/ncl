@@ -51,6 +51,148 @@ fn make_instance_rechecks_class_after_find_class_changes() {
 }
 
 #[test]
+fn warm_initialization_dispatch_observes_added_and_removed_methods() {
+    for (generic, parameters) in [
+        (
+            "make-instance",
+            "((class (eql (find-class 'ncl-warm-probe))) &rest args)",
+        ),
+        (
+            "allocate-instance",
+            "((class (eql (find-class 'ncl-warm-probe))) &rest args)",
+        ),
+        (
+            "initialize-instance",
+            "((object ncl-warm-probe) &rest args)",
+        ),
+        (
+            "shared-initialize",
+            "((object ncl-warm-probe) slots &rest args)",
+        ),
+    ] {
+        for qualifier in [":before", ":after", ":around"] {
+            let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+            for form in [
+                "(defclass ncl-warm-probe () ())",
+                "(defparameter *ncl-warm-count* 0)",
+                "(make-instance 'ncl-warm-probe)",
+                "(make-instance 'ncl-warm-probe)",
+            ] {
+                runtime
+                    .eval(form)
+                    .unwrap_or_else(|error| panic!("{form}: {error}"));
+            }
+            let body = if qualifier == ":around" {
+                "(incf *ncl-warm-count*) (call-next-method)"
+            } else {
+                "(incf *ncl-warm-count*)"
+            };
+            let add = format!(
+                "(defparameter *ncl-warm-method* (defmethod {generic} {qualifier} {parameters} {body}))"
+            );
+            runtime
+                .eval(&add)
+                .unwrap_or_else(|error| panic!("{add}: {error}"));
+            let called = runtime
+                .eval("(progn (make-instance 'ncl-warm-probe) (= *ncl-warm-count* 1))")
+                .unwrap_or_else(|error| panic!("{generic}: {error}"));
+            assert_eq!(called, Word::TRUE, "{generic} {qualifier}: added");
+            let remove = format!("(remove-method #'{generic} *ncl-warm-method*)");
+            runtime
+                .eval(&remove)
+                .unwrap_or_else(|error| panic!("{remove}: {error}"));
+            let result = runtime
+                .eval("(progn (make-instance 'ncl-warm-probe) (= *ncl-warm-count* 1))")
+                .unwrap_or_else(|error| panic!("{generic}: {error}"));
+            assert_eq!(result, Word::TRUE, "{generic} {qualifier}");
+        }
+    }
+}
+
+#[test]
+fn warm_make_instance_observes_unbound_inner_functions() {
+    for name in [
+        "allocate-instance",
+        "initialize-instance",
+        "shared-initialize",
+    ] {
+        let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+        for form in [
+            "(defclass ncl-unbound-inner () ())",
+            "(make-instance 'ncl-unbound-inner)",
+            "(make-instance 'ncl-unbound-inner)",
+        ] {
+            runtime
+                .eval(form)
+                .unwrap_or_else(|error| panic!("{form}: {error}"));
+        }
+        let form = format!(
+            "(let ((old (fdefinition '{name}))) \
+               (unwind-protect \
+                 (progn (fmakunbound '{name}) \
+                   (handler-case (progn (make-instance 'ncl-unbound-inner) nil) \
+                     (undefined-function () t))) \
+                 (setf (fdefinition '{name}) old)))"
+        );
+        let result = runtime
+            .eval(&form)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(result, Word::TRUE, "{name}");
+    }
+}
+
+#[test]
+fn warm_make_instance_calls_replaced_inner_functions() {
+    for name in ["allocate-instance", "initialize-instance", "shared-initialize"] {
+        let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+        for form in [
+            "(defclass ncl-replaced-inner () ())",
+            "(defparameter *ncl-inner-called* nil)",
+            "(make-instance 'ncl-replaced-inner)",
+            "(make-instance 'ncl-replaced-inner)",
+        ] {
+            runtime.eval(form).unwrap_or_else(|error| panic!("{form}: {error}"));
+        }
+        let form = format!(
+            "(let ((old (fdefinition '{name}))) \
+               (unwind-protect \
+                 (progn (setf (fdefinition '{name}) \
+                          (lambda (&rest args) (declare (ignore args)) \
+                            (setq *ncl-inner-called* t) (error \"replacement\"))) \
+                        (handler-case (make-instance 'ncl-replaced-inner) (error () nil)) \
+                        *ncl-inner-called*) \
+                 (setf (fdefinition '{name}) old)))"
+        );
+        let result = runtime.eval(&form).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(result, Word::TRUE, "{name}");
+    }
+}
+
+#[test]
+fn warm_make_instance_works_during_and_after_trace() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defclass ncl-traced-inner () ((value :initform 31)))",
+        "(make-instance 'ncl-traced-inner)",
+        "(make-instance 'ncl-traced-inner)",
+        "(trace initialize-instance)",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    for form in [
+        "(let* ((stream (make-string-output-stream)) (*trace-output* stream)) (and (= (slot-value (make-instance 'ncl-traced-inner) 'value) 31) (plusp (length (get-output-stream-string stream)))))",
+        "(progn (untrace initialize-instance) (= (slot-value (make-instance 'ncl-traced-inner) 'value) 31))",
+    ] {
+        let result = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(result, Word::TRUE);
+    }
+}
+
+#[test]
 fn default_initarg_reselects_initialization_method_after_definition() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for form in [

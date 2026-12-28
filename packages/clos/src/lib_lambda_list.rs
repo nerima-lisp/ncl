@@ -290,7 +290,7 @@ pub fn allocation_has_user_method<'ctx>(
     let function: Handle<'_, Word> = scope.root(Local::from_word(function));
     let class_word = scope.get(class).as_word();
     let arguments = root_words(scope, &[class_word]);
-    let cached = cached_initialization_call(scope, runtime, name, &arguments)?;
+    let cached = cached_initialization_call(scope, runtime, name, &arguments, true)?;
     if let Some(call) = cached {
         return Ok(!matches!(call,
             SelectedCall::Method { function: selected, next: Word::NIL, builtin: true }

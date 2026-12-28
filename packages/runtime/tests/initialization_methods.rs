@@ -4,6 +4,53 @@ use ncl_runtime::Runtime;
 use ncl_sys::Word;
 
 #[test]
+fn make_instance_works_with_standard_packages_locked() {
+    for package in ["COMMON-LISP", "NCL-MOP", "KEYWORD"] {
+        for warm in [false, true] {
+            let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+            runtime
+                .eval("(defclass ncl-lock-probe () ((value :initarg :value :initform 17)))")
+                .unwrap_or_else(|error| panic!("class: {error}"));
+            if warm {
+                runtime
+                    .eval("(make-instance 'ncl-lock-probe :value 23)")
+                    .unwrap_or_else(|error| panic!("warm: {error}"));
+            }
+            let form = format!(
+                "(let ((package (find-package \"{package}\"))) (ncl-ext:lock-package package) \
+                 (unwind-protect \
+                   (and (= (slot-value (make-instance 'ncl-lock-probe) 'value) 17) \
+                        (= (slot-value (make-instance 'ncl-lock-probe :value 23) 'value) 23)) \
+                   (ncl-ext:unlock-package package)))"
+            );
+            let result = runtime
+                .eval(&form)
+                .unwrap_or_else(|error| panic!("{package}, warm={warm}: {error}"));
+            assert_eq!(result, Word::TRUE, "{package}, warm={warm}");
+        }
+    }
+}
+
+#[test]
+fn make_instance_rechecks_class_after_find_class_changes() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defclass ncl-find-old () ((old :initform 11)))",
+        "(defclass ncl-find-new () ((new :initform 29)))",
+        "(make-instance 'ncl-find-old)",
+        "(make-instance 'ncl-find-old)",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime
+        .eval("(let ((class (find-class 'ncl-find-new))) (setf (find-class 'ncl-find-old) class) (let ((instance (make-instance 'ncl-find-old))) (and (eq (class-of instance) class) (= (slot-value instance 'new) 29))))")
+        .unwrap_or_else(|error| panic!("find-class change: {error}"));
+    assert_eq!(result, Word::TRUE);
+}
+
+#[test]
 fn default_initarg_reselects_initialization_method_after_definition() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for form in [

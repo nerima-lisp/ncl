@@ -81,29 +81,26 @@ fn clos_dispatch_builtin(
     dispatch_uncached(&mut scope, runtime, name, &arguments, argument_list, values)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DispatchCachePolicy {
-    Cache,
-    DirectDefault,
-}
-
 fn dispatch_cached_initialization(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    name: &str,
-    default_name: &str,
+    name: &'static str,
+    default_name: &'static str,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
-    cache_policy: DispatchCachePolicy,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let arguments = root_words(&mut scope, args.as_slice());
-    let symbol = scope.intern(runtime, COMMON_LISP, name)?;
-    let selected = cached_initialization_call(&mut scope, runtime, symbol, &arguments)?;
+    let identifier = BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name));
+    let symbol = match runtime.builtin_symbol(identifier) {
+        Some(symbol) => scope.root(Local::from_word(symbol)),
+        None => scope.intern(runtime, COMMON_LISP, name)?,
+    };
+    let selected = cached_initialization_call(&mut scope, runtime, symbol, &arguments, matches!(name, "MAKE-INSTANCE" | "ALLOCATE-INSTANCE"))?;
     if let Some(selected) = selected {
         return invoke_initialization_selection(&mut scope, runtime, selected, &arguments, default_name, values);
     }
-    if let Some(result) = dispatch_uncached_initialization(&mut scope, runtime, symbol, &arguments, default_name, values, cache_policy)? {
+    if let Some(result) = dispatch_uncached_initialization(&mut scope, runtime, symbol, &arguments, default_name, values)? {
         return Ok(result);
     }
     let argument_list = scope.make_list(runtime, &arguments)?;
@@ -116,10 +113,20 @@ fn cached_initialization_call<'ctx>(
     runtime: &Runtime,
     symbol: Handle<'ctx>,
     arguments: &ncl_object::HandleVec<'ctx>,
+    prefer_class: bool,
 ) -> Result<Option<SelectedCall>, ObjectError> {
     let words = handle_words(scope, arguments);
+    let prepared = if prefer_class && words.first().is_some_and(|word| {
+        matches!(classify_object(scope.context(), *word), ObjectRef::SimpleVector(_))
+    }) {
+        selector_classes(scope, runtime, arguments, 1).ok()
+    } else {
+        None
+    };
+    let classes = prepared.as_ref().map(|classes| handle_words(scope, classes));
+    let words = handle_words(scope, arguments);
     let symbol_word = scope.get(symbol).as_word();
-    let first = cached_call(scope.context_mut(), symbol_word, &words, None)?;
+    let first = cached_call(scope.context_mut(), symbol_word, &words, classes.as_deref())?;
     let selected = match first {
         CacheLookup::Found(call) => Some(call),
         CacheLookup::NeedsClasses(count) => {
@@ -142,11 +149,12 @@ fn invoke_initialization_selection<'ctx>(
     runtime: &Runtime,
     selected: SelectedCall,
     arguments: &ncl_object::HandleVec<'ctx>,
-    default_name: &str,
+    default_name: &'static str,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     if let SelectedCall::Method { function, next: Word::NIL, builtin: true } = selected
-        && runtime.function(scope.context_mut(), NCL_MOP, default_name) == Some(function)
+        && runtime.builtin_identifier(scope.context(), FunctionObject::try_from(function)?)
+            == Some(BuiltinIdentifier::new(BuiltinPackage::NclMop, BuiltinName::new(default_name)))
     {
         let implementation = runtime.builtin_implementation(scope.context(), FunctionObject::try_from(function)?)
             .ok_or(ObjectError::UndefinedFunction)?;
@@ -177,9 +185,8 @@ fn dispatch_uncached_initialization<'ctx>(
     runtime: &Runtime,
     name: ncl_object::Handle<'ctx>,
     arguments: &ncl_object::HandleVec<'ctx>,
-    default_name: &str,
+    default_name: &'static str,
     values: &mut MultipleValues,
-    cache_policy: DispatchCachePolicy,
 ) -> Result<Option<Word>, ObjectError> {
     if !has_method_registry(scope, runtime, name)? { return Ok(None); }
     let state = dispatch_state(scope, runtime, name)?;
@@ -197,16 +204,6 @@ fn dispatch_uncached_initialization<'ctx>(
     let applicable = lib_dispatch_selection::applicable_entries(scope, runtime, name, arguments, &entries)?;
     let groups = lib_dispatch_selection::collect_applicable_methods(scope, runtime, combination, MethodCombination::Standard, order, applicable)?;
     if groups.primary.is_empty() { return Ok(None); }
-    if cache_policy == DispatchCachePolicy::DirectDefault
-        && let [function] = groups.primary.as_slice()
-        && groups.before.is_empty()
-        && groups.after.is_empty()
-        && groups.around.is_empty()
-        && runtime.function(scope.context_mut(), NCL_MOP, default_name) == Some(*function)
-    {
-        let selected = SelectedCall::Method { function: *function, next: Word::NIL, builtin: true };
-        return invoke_initialization_selection(scope, runtime, selected, arguments, default_name, values).map(Some);
-    }
     let before = root_words(scope, &groups.before);
     let primary = methods_with_generic_name(scope, &groups.primary, name);
     let after = root_words(scope, &groups.after);

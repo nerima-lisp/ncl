@@ -215,13 +215,17 @@ fn truncated_and_corrupt_image_files_are_rejected() -> Result<(), Box<dyn std::e
     let mut corrupt = image;
     corrupt[64] = 255;
     std::fs::write(&path, corrupt)?;
-    assert!(matches!(
-        load(&std::fs::read(&path)?, &runtime, &mut ctx),
-        Err(ImageError::UnknownTag {
-            space: "object kind",
-            tag: 255
-        })
-    ));
+    let result = load(&std::fs::read(&path)?, &runtime, &mut ctx);
+    assert!(
+        matches!(
+            result,
+            Err(ImageError::UnknownTag {
+                space: "object kind",
+                tag: 255
+            })
+        ),
+        "corrupt object tag: {result:?}"
+    );
     std::fs::remove_file(path)?;
     Ok(())
 }

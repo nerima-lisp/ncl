@@ -402,10 +402,19 @@ fn rename_does_not_replace_a_dangling_symlink() {
             ("IF-EXISTS", "RENAME"),
             ("IF-DOES-NOT-EXIST", "CREATE"),
         ];
-        assert!(lisp.open(path, &options).is_err());
+        let stream = lisp.open(path, &options).unwrap();
+        let stream = lisp.word(stream);
+        lisp.apply("CLOSE", &[stream]);
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
         assert_eq!(std::fs::read_link(&link).unwrap(), target);
-        assert!(!target.exists());
+        assert!(std::fs::metadata(&target).unwrap().is_file());
         assert!(!directory.join("link.ncl-backup-0").exists());
+        std::fs::remove_file(&target).unwrap();
     }
     std::fs::remove_dir_all(directory).unwrap();
 }

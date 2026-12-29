@@ -2,7 +2,7 @@ use super::{
     BuiltinArgs, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
     StreamKind, ThreadContext, Unit, Word, call_gray, call_gray_values, classify_object,
     ensure_open, gray_input, is_gray, make_string, next_unit, peek_unit, position, resolve,
-    set_position, simple_vector_length, simple_vector_ref, state_kind, stream_from_args,
+    set_position, simple_vector_length, simple_vector_ref, simple_vector_set, state_kind, stream_from_args,
     stream_or_default, stream_state, string_length, string_ref, unread,
 };
 use crate::type_error::type_error;
@@ -54,6 +54,26 @@ fn read_utf8(
 }
 
 fn stdin_octet(ctx: &mut ThreadContext, state: Word) -> Result<Option<u8>, ObjectError> {
+    let pending = simple_vector_ref(ctx, state, 2)?;
+    if pending != Word::NIL {
+        let character = pending
+            .as_character()
+            .and_then(char::from_u32)
+            .ok_or(ObjectError::Layout)?;
+        let offset = position(ctx, state, 3)?;
+        let mut bytes = [0_u8; 4];
+        let encoded = character.encode_utf8(&mut bytes).as_bytes();
+        let byte = *encoded.get(offset).ok_or(ObjectError::Layout)?;
+        if offset + 1 == encoded.len() {
+            simple_vector_set(ctx, state, 2, Word::NIL)?;
+            set_position(ctx, state, 3, 0)?;
+        } else {
+            set_position(ctx, state, 3, offset + 1)?;
+        }
+        let pos = position(ctx, state, POSITION)?;
+        set_position(ctx, state, POSITION, pos.saturating_add(1))?;
+        return Ok(Some(byte));
+    }
     let mut byte = [0_u8; 1];
     let count =
         std::io::Read::read(&mut std::io::stdin(), &mut byte).map_err(|_| ObjectError::Layout)?;
@@ -186,6 +206,22 @@ pub fn leaf_unread(
 ) -> Result<(), ObjectError> {
     let state = stream_state(ctx, stream)?;
     match state_kind(ctx, state)? {
+        StreamKind::StandardInput | StreamKind::StandardTwoWay => {
+            let width = character
+                .as_character()
+                .and_then(char::from_u32)
+                .ok_or(ObjectError::TypeError)?
+                .len_utf8();
+            let previous = position(ctx, state, POSITION)?
+                .checked_sub(width)
+                .ok_or(ObjectError::TypeError)?;
+            if simple_vector_ref(ctx, state, 2)? != Word::NIL {
+                return Err(ObjectError::TypeError);
+            }
+            simple_vector_set(ctx, state, 2, character)?;
+            set_position(ctx, state, 3, 0)?;
+            set_position(ctx, state, POSITION, previous)
+        }
         StreamKind::FileInput | StreamKind::FileIo => {
             let character = character
                 .as_character()
@@ -202,9 +238,7 @@ pub fn leaf_unread(
             let previous = pos.checked_sub(1).ok_or(ObjectError::TypeError)?;
             set_position(ctx, state, POSITION, previous)
         }
-        StreamKind::StandardInput
-        | StreamKind::StandardTwoWay
-        | StreamKind::StandardOutput
+        StreamKind::StandardOutput
         | StreamKind::StandardError
         | StreamKind::StringOutput
         | StreamKind::FileOutput

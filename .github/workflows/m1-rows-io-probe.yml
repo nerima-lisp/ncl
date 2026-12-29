@@ -1,0 +1,17 @@
+name: M1 rows IO probe
+on:
+  push:
+    branches: [probe/m1-rows-io-encoding]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - name: Run encoding and permission regressions
+        run: cargo test --locked -p ncl-runtime --test file_character_encoding --test open_permission_error --no-fail-fast

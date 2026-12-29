@@ -175,9 +175,12 @@ fn walking_a_deep_value_signals_the_condition() {
 
 #[test]
 fn evaluating_a_deeply_nested_form_signals_the_condition() {
+    const EVAL_DEPTH: usize = 200_000;
     for wrap in ["(list 'progn x)", "(list '+ x 1)", "(list 'if x 1 2)"] {
         for body in ["(eval x)", "(compile nil (list 'lambda () x))"] {
-            let form = on_a_deep_value(wrap, &format!("(progn {body} :returned)"));
+            let form = format!(
+                "(let ((x 1)) (dotimes (i {EVAL_DEPTH}) (setq x {wrap})) (progn {body} :returned))"
+            );
             assert_prints(&caught(&form), ":CAUGHT");
         }
     }

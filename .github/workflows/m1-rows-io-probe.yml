@@ -1,0 +1,16 @@
+name: M1 rows IO probe
+on:
+  push:
+    branches: [probe/m1-rows-io-rename-v2]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - run: cargo test --locked -p ncl-runtime --test open_rename_preserves_file

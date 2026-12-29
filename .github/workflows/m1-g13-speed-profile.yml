@@ -1,0 +1,58 @@
+name: M1 G13 CPU profiles
+on:
+  push:
+    branches: [lane/m1-g13-speed-profile]
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac
+          path: baseline
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Build baseline with symbols
+        run: CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build --manifest-path baseline/Cargo.toml --locked --release
+      - name: Install perf
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq linux-perf
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+      - name: Profile WALK-LIST/SEQ
+        run: |
+          set -euo pipefail
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          mkdir -p "$RUNNER_TEMP/profile"
+          python3 conformance/cl-bench/driver_supervisor.py --engine sbcl --runner "$SBCL_BIN" --driver conformance/cl-bench/sbcl-driver.lisp --cwd "$corpus" --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 WALK-LIST/SEQ > "$RUNNER_TEMP/profile/walk-sbcl.json"
+          python3 .github/prof/m1_g13_walk_profile.py "$corpus" "$GITHUB_WORKSPACE/baseline/target/release/ncl" "$RUNNER_TEMP/profile/walk-sbcl.json" "$RUNNER_TEMP/profile"
+          perf report --stdio --no-children --sort comm,dso,symbol -i "$RUNNER_TEMP/profile/walk.data" > "$RUNNER_TEMP/profile/walk-report.txt"
+      - name: Profile FIND-ALL-SYMBOLS.1
+        run: |
+          set -euo pipefail
+          python3 .github/prof/m1_g13_ansi.py "$RUNNER_TEMP/profile/ansi-sbcl-time.json" baseline --policy safety-3 --source-revision d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac --command "$SBCL_BIN --script" --cache-dir "$RUNNER_TEMP/ansi" --timeout 60 --jobs 1 --output-prefix "$RUNNER_TEMP/profile/ansi-sbcl" --report "$RUNNER_TEMP/profile/ansi-sbcl.json"
+          jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and .[0].status == "passed"' "$RUNNER_TEMP/profile/ansi-sbcl.json" > /dev/null
+          status=0
+          perf record -F 99 -e cpu-clock -o "$RUNNER_TEMP/profile/ansi.data" -- python3 .github/prof/m1_g13_ansi.py "$RUNNER_TEMP/profile/ansi-time.json" compare --policy safety-3 --source-revision d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac --command "$GITHUB_WORKSPACE/baseline/target/release/ncl --load" --baseline "$RUNNER_TEMP/profile/ansi-sbcl.txt" --test FIND-ALL-SYMBOLS.1 --attempts 1 --cache-dir "$RUNNER_TEMP/ansi" --timeout 60 --jobs 1 --format json --output "$RUNNER_TEMP/profile/ansi.json" || status=$?
+          test "$status" -le 1
+          jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and (.[0].status | IN("passed", "failed", "error", "timeout"))' "$RUNNER_TEMP/profile/ansi.json" > /dev/null
+          jq -e '.process_and_setup_seconds > 0' "$RUNNER_TEMP/profile/ansi-time.json" > /dev/null
+          perf report --stdio --no-children --sort comm,dso,symbol -i "$RUNNER_TEMP/profile/ansi.data" > "$RUNNER_TEMP/profile/ansi-report.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-g13-speed-profile
+          path: ${{ runner.temp }}/profile/
+          if-no-files-found: error

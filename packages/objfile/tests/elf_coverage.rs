@@ -40,6 +40,60 @@ fn elf_symbol_references_output_section_index() {
 }
 
 #[test]
+fn elf_relocates_rodata_to_external_symbol() {
+    let mut input = object();
+    input.sections.push(ElfSection {
+        id: SectionId(2),
+        kind: ElfSectionKind::Rodata,
+        bytes: vec![0; 8],
+    });
+    input.symbols.push(ElfSymbol {
+        name: "loader".into(),
+        section: None,
+        value: 0,
+        global: true,
+    });
+    input.relocations.push(Relocation {
+        section: SectionId(2),
+        offset: 0,
+        kind: RelocKind::Abs64,
+        symbol: SymbolRef::External("loader".into()),
+        addend: 0,
+    });
+    let bytes = input.write().expect("valid ELF");
+    let shoff = u64::from_le_bytes(bytes[40..48].try_into().expect("section offset")) as usize;
+    let count = u16::from_le_bytes(bytes[60..62].try_into().expect("section count")) as usize;
+    let shstr = u16::from_le_bytes(bytes[62..64].try_into().expect("string section")) as usize;
+    let names = u64::from_le_bytes(
+        bytes[shoff + shstr * 64 + 24..shoff + shstr * 64 + 32]
+            .try_into()
+            .expect("string offset"),
+    ) as usize;
+    let header = (1..count)
+        .map(|i| shoff + i * 64)
+        .find(|&at| {
+            let name = u32::from_le_bytes(bytes[at..at + 4].try_into().expect("name")) as usize;
+            bytes[names + name..].starts_with(b".rela.rodata\0")
+        })
+        .expect("rodata relocation section");
+    let offset = u64::from_le_bytes(
+        bytes[header + 24..header + 32]
+            .try_into()
+            .expect("relocation offset"),
+    ) as usize;
+    let info = u64::from_le_bytes(
+        bytes[offset + 8..offset + 16]
+            .try_into()
+            .expect("relocation info"),
+    );
+    assert_eq!(info >> 32, 2);
+    assert_eq!(
+        u32::from_le_bytes(bytes[header + 44..header + 48].try_into().expect("target")),
+        2
+    );
+}
+
+#[test]
 fn elf_input_validation_rejects_bad_relocations() {
     let mut invalid_section = object();
     invalid_section.relocations.push(Relocation {

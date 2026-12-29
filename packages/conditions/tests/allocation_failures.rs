@@ -7,9 +7,9 @@ use ncl_conditions::{
 };
 use ncl_object::{
     BuiltinArgs, ConditionHandlerInvoker, FunctionObject, HeapRootedWord, Instance, MultipleValues,
-    ObjectError, Package, Runtime, StorageCondition, ThreadContext, Word, instance_class, make_cons,
-    make_instance, make_simple_vector, make_string, set_symbol_value, simple_vector_set, slot_set,
-    symbol_value,
+    ObjectError, Package, Runtime, StorageCondition, ThreadContext, Word, instance_class,
+    make_cons, make_instance, make_simple_vector, make_string, set_symbol_value, simple_vector_set,
+    slot_set, symbol_value,
 };
 
 const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);

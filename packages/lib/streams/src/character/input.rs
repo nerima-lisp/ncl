@@ -166,6 +166,15 @@ pub fn leaf_peek(
     }
     let pos = position(ctx, state, POSITION)?;
     let result = leaf_next(ctx, runtime, stream, Unit::Character)?;
+    if let Peeked::Unit(character) = result {
+        if state_kind(ctx, state)? == StreamKind::FileInput {
+            let character = character
+                .as_character()
+                .and_then(char::from_u32)
+                .ok_or(ObjectError::Layout)?;
+            crate::file::unread_interactive(ctx, state, character)?;
+        }
+    }
     set_position(ctx, state, POSITION, pos)?;
     Ok(result)
 }
@@ -178,13 +187,14 @@ pub fn leaf_unread(
     let state = stream_state(ctx, stream)?;
     match state_kind(ctx, state)? {
         StreamKind::FileInput | StreamKind::FileIo => {
-            let width = character
+            let character = character
                 .as_character()
                 .and_then(char::from_u32)
-                .ok_or(ObjectError::TypeError)?
-                .len_utf8();
+                .ok_or(ObjectError::TypeError)?;
+            let width = character.len_utf8();
             let pos = position(ctx, state, POSITION)?;
             let previous = pos.checked_sub(width).ok_or(ObjectError::TypeError)?;
+            crate::file::unread_interactive(ctx, state, character)?;
             set_position(ctx, state, POSITION, previous)
         }
         StreamKind::StringInput | StreamKind::Data => {

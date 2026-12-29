@@ -75,7 +75,7 @@ impl PackageOperations for Package {
                 {
                     return Err(ObjectError::PackageConflict);
                 }
-                let mut symbol = if let Some(symbol) = internal.remove(ctx, runtime, *name)? {
+                let mut symbol = if let Some(symbol) = internal.get(ctx, *name)? {
                     symbol
                 } else {
                     let external =
@@ -90,13 +90,16 @@ impl PackageOperations for Package {
                     };
                     Self::from_word(*package).import(ctx, runtime, *name, symbol)?;
                     HashTable::from_word(get(ctx, *package, widetag::PACKAGE, INTERNAL)?)
-                        .remove(ctx, runtime, *name)?
+                        .get(ctx, *name)?
                         .ok_or(ObjectError::Layout)?
                 };
                 ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {
                     HashTable::from_word(get(ctx, *package, widetag::PACKAGE, EXTERNAL)?)
                         .insert(ctx, runtime, *name, *symbol)
                 })?;
+                HashTable::from_word(get(ctx, *package, widetag::PACKAGE, INTERNAL)?)
+                    .remove(ctx, runtime, *name)?
+                    .ok_or(ObjectError::Layout)?;
                 Ok(true)
             })
         })
@@ -115,13 +118,16 @@ impl PackageOperations for Package {
             ncl_object::with_root(ctx, &mut name, |ctx, name| {
                 let external =
                     HashTable::from_word(get(ctx, *package, widetag::PACKAGE, EXTERNAL)?);
-                let Some(mut symbol) = external.remove(ctx, runtime, *name)? else {
+                let Some(mut symbol) = external.get(ctx, *name)? else {
                     return Ok(false);
                 };
                 ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {
                     HashTable::from_word(get(ctx, *package, widetag::PACKAGE, INTERNAL)?)
                         .insert(ctx, runtime, *name, *symbol)
                 })?;
+                HashTable::from_word(get(ctx, *package, widetag::PACKAGE, EXTERNAL)?)
+                    .remove(ctx, runtime, *name)?
+                    .ok_or(ObjectError::Layout)?;
                 Ok(true)
             })
         })

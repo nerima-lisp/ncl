@@ -227,6 +227,35 @@ impl Opening<'_> {
         make_file_stream(ctx, runtime, self.attributes, spec)
     }
 
+    fn writable_rename(
+        &self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        kind: StreamKind,
+        if_missing: MissingPolicy,
+    ) -> Result<Word, ObjectError> {
+        match fs::metadata(self.path) {
+            Ok(_) => self.rename_existing(ctx)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => match if_missing {
+                MissingPolicy::Nil => return Ok(Word::NIL),
+                MissingPolicy::Error => return Err(self.error(ctx, FileError::NotFound)),
+                MissingPolicy::Create => {}
+            },
+            Err(error) => return Err(self.os_error(ctx, &error)),
+        }
+        let file = fs::OpenOptions::new()
+            .read(kind == StreamKind::FileIo)
+            .write(true)
+            .create_new(true)
+            .open(self.path)
+            .map_err(|error| self.os_error(ctx, &error))?;
+        let spec = FileStreamSpec {
+            interactive: file.is_terminal(),
+            ..self.spec(kind)
+        };
+        make_file_stream(ctx, runtime, self.attributes, spec)
+    }
+
     /// Open for `:OUTPUT` or `:IO`. `if_exists` pairs the requested policy with the default.
     fn writable(
         &self,
@@ -246,25 +275,23 @@ impl Opening<'_> {
         } else {
             MissingPolicy::Create
         });
+        let policy = requested.unwrap_or(default);
+        if policy == ExistsPolicy::Rename {
+            return self.writable_rename(ctx, runtime, kind, if_missing);
+        }
         let existed = fs::metadata(self.path).is_ok();
         if !self.provide(ctx, if_missing)? {
             return Ok(Word::NIL);
         }
-        let policy = requested.unwrap_or(default);
         if existed && policy == ExistsPolicy::Error {
             return Err(self.error(ctx, FileError::InvalidPath));
         }
         if existed && policy == ExistsPolicy::Nil {
             return Ok(Word::NIL);
         }
-        let renamed = existed && policy == ExistsPolicy::Rename;
-        if renamed {
-            self.rename_existing(ctx)?;
-        }
         let (interactive, length) = fs::OpenOptions::new()
             .read(kind == StreamKind::FileIo)
             .write(true)
-            .create_new(renamed)
             .truncate(policy == ExistsPolicy::Supersede)
             .open(self.path)
             .and_then(|file| Ok((file.is_terminal(), file.metadata()?.len())))

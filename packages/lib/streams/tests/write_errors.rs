@@ -151,12 +151,25 @@ fn file_position(runtime: &Runtime, ctx: &mut ThreadContext, stream: Word) -> Op
 fn unbuffered_file_reports_full_device_writes_before_force_output() {
     use std::io::Write;
 
-    let mut file = std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap();
-    assert_eq!(file.write_all(b"x").unwrap_err().kind(), std::io::ErrorKind::StorageFull);
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    assert_eq!(
+        file.write_all(b"x").unwrap_err().kind(),
+        std::io::ErrorKind::StorageFull
+    );
     assert!(file.flush().is_ok());
 
     let (runtime, mut ctx) = session();
-    let stream = file_stream(&runtime, &mut ctx, FILE_OUTPUT, Path::new("/dev/full"), 0, CHARACTERS);
+    let stream = file_stream(
+        &runtime,
+        &mut ctx,
+        FILE_OUTPUT,
+        Path::new("/dev/full"),
+        0,
+        CHARACTERS,
+    );
     assert!(call(&runtime, &mut ctx, "WRITE-CHAR", &[character('x'), stream]).is_err());
     assert_eq!(file_position(&runtime, &mut ctx, stream), Some(0));
     assert!(call(&runtime, &mut ctx, "FORCE-OUTPUT", &[stream]).is_ok());

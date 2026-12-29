@@ -132,7 +132,11 @@ fn rename_with_all_backup_names_taken_preserves_every_file() {
     let file = directory.join("data");
     std::fs::write(&file, b"original").unwrap();
     for index in 0..1024 {
-        std::fs::write(directory.join(format!("data.ncl-backup-{index}")), b"reserved").unwrap();
+        std::fs::write(
+            directory.join(format!("data.ncl-backup-{index}")),
+            b"reserved",
+        )
+        .unwrap();
     }
     let path = lisp.string(file.to_str().unwrap());
     let options = [("DIRECTION", "OUTPUT"), ("IF-EXISTS", "RENAME")];

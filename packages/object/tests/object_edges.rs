@@ -97,6 +97,33 @@ fn string_set_rejects_a_value_that_is_not_a_string() {
 }
 
 #[test]
+fn simple_vector_ref_checks_malformed_layouts() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let vector = ncl_object::allocate(
+        &mut ctx,
+        &runtime,
+        ncl_object::layout::widetag::SIMPLE_VECTOR,
+        1,
+    )?;
+    ncl_object::put(&mut ctx, vector, 0, Word::fixnum(-1))?;
+    assert_eq!(simple_vector_ref(&ctx, vector, 0), Err(ObjectError::Layout));
+    ncl_object::put(&mut ctx, vector, 0, Word::NIL)?;
+    assert_eq!(simple_vector_ref(&ctx, vector, 0), Err(ObjectError::Layout));
+    ncl_object::put(&mut ctx, vector, 0, Word::fixnum(1))?;
+    assert_eq!(
+        simple_vector_ref(&ctx, vector, 0),
+        Err(ObjectError::Storage(StorageCondition::ThreadNotRegistered))
+    );
+    assert_eq!(
+        simple_vector_ref(&ctx, Word::NIL, 0),
+        Err(ObjectError::TypeError)
+    );
+    Ok(())
+}
+
+#[test]
 fn the_constant_bit_of_nil_and_t_cannot_be_cleared() {
     let runtime = Runtime::new().unwrap_or_else(|error| panic!("Runtime::new failed: {error:?}"));
     let mut ctx = ThreadContext::new();

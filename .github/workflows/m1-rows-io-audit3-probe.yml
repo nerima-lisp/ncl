@@ -1,0 +1,38 @@
+name: M1 IO and printer audit regressions
+on:
+  push:
+    branches: [probe/m1-rows-io-audit3-v5]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+          components: rustfmt, clippy
+      - name: Run audit regressions
+        run: cargo test --locked -p ncl --test audit3_io_pr -- --test-threads=1
+      - name: Run touched crates
+        if: always()
+        run: cargo test --locked -p ncl-lib-streams -p ncl-printer -p ncl-lib-format --no-fail-fast
+      - name: Run terminal regression
+        if: always()
+        run: cargo test --locked -p ncl --test terminal_file_input
+      - name: Check touched crate lint
+        if: always()
+        run: cargo clippy --locked -p ncl-lib-streams -p ncl-printer -p ncl-lib-format --all-targets --all-features -- -D warnings
+      - name: Check formatting
+        if: always()
+        run: cargo fmt --all -- --check
+      - name: Check standards
+        if: always()
+        run: python3 -I scripts/check_standards.py
+      - name: Check added Rust lines
+        if: always()
+        run: python3 -I scripts/check_added_lines.py --base b00892a9abfa564fa0af8184e734e548bb86e059

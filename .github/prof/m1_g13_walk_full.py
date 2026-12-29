@@ -86,6 +86,8 @@ report = supervisor._json_result((output / f"{variant}.stdout").read_text())
 row = (report or {}).get("benchmarks", {}).get("WALK-LIST/SEQ")
 if status != 0 or not row or row.get("status") != "passed":
     raise RuntimeError(f"{variant}: status={status}, row={row}")
+if len(row.get("times", [])) != 100:
+    raise RuntimeError(f"{variant}: expected 100 samples")
 phases = [re.fullmatch(r"WALK_PHASES (\d+) (\d+) (\d+) (\d+) (\d+)", line) for _, line in events if line.startswith("WALK_PHASES ")]
 if len(phases) != 1 or phases[0] is None:
     raise RuntimeError(f"{variant}: no phase counters")

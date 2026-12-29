@@ -20,14 +20,30 @@ jobs:
           platform: linux
       - name: Build diagnostic NCL
         run: cargo build --locked --release
-      - name: Measure full passes without a child timeout
+      - name: Prepare corpus
         run: |
           set -euo pipefail
           corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          echo "WALK_CORPUS=$corpus" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/walk-full"
-          python3 .github/prof/m1_g13_walk_full.py sbcl "$SBCL_BIN" "$corpus" "$RUNNER_TEMP/walk-full" sbcl
-          python3 .github/prof/m1_g13_walk_full.py ncl "$GITHUB_WORKSPACE/target/release/ncl" "$corpus" "$RUNNER_TEMP/walk-full" ncl
-          python3 .github/prof/m1_g13_walk_full.py ncl "$GITHUB_WORKSPACE/target/release/ncl" "$corpus" "$RUNNER_TEMP/walk-full" gc64
+      - name: Measure SBCL full pass
+        run: python3 .github/prof/m1_g13_walk_full.py sbcl "$SBCL_BIN" "$WALK_CORPUS" "$RUNNER_TEMP/walk-full" sbcl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-g13-walk-full-sbcl
+          path: ${{ runner.temp }}/walk-full/
+          if-no-files-found: warn
+      - name: Measure NCL full pass
+        run: python3 .github/prof/m1_g13_walk_full.py ncl "$GITHUB_WORKSPACE/target/release/ncl" "$WALK_CORPUS" "$RUNNER_TEMP/walk-full" ncl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-g13-walk-full-ncl
+          path: ${{ runner.temp }}/walk-full/
+          if-no-files-found: warn
+      - name: Measure NCL with longer GC interval
+        run: python3 .github/prof/m1_g13_walk_full.py ncl "$GITHUB_WORKSPACE/target/release/ncl" "$WALK_CORPUS" "$RUNNER_TEMP/walk-full" gc64
       - uses: actions/upload-artifact@v4
         if: always()
         with:

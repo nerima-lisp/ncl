@@ -391,7 +391,7 @@ pub fn execute(
     execute_with_line_start(control, arguments, ctx, runtime, sink, Some(true))
 }
 
-pub(crate) fn execute_with_line_start(
+pub fn execute_with_line_start(
     control: &FormatControl,
     arguments: &[Word],
     ctx: &mut ThreadContext,
@@ -401,13 +401,7 @@ pub(crate) fn execute_with_line_start(
 ) -> Result<usize, FormatError> {
     let mut output = FormatOutput::new(sink, SizeLimit::of(runtime));
     output.line_start = line_start.unwrap_or(false);
-    run(
-        control,
-        arguments,
-        ctx,
-        runtime,
-        &mut output,
-    )
+    run(control, arguments, ctx, runtime, &mut output)
 }
 
 /// Execute a parsed control string inside a logical block that the caller lays

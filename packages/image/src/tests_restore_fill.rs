@@ -62,6 +62,13 @@ fn rejects_number_components_of_the_wrong_kind() -> Result<(), ImageError> {
             invalid("complex", "component is not a real number"),
         ),
         (
+            vec![Record::Complex {
+                real: Ref::Object(0),
+                imag: one,
+            }],
+            invalid("complex", "component is not a real number"),
+        ),
+        (
             vec![Record::Ratio {
                 numerator: one,
                 denominator: Ref::Object(0),
@@ -88,6 +95,39 @@ fn rejects_number_components_of_the_wrong_kind() -> Result<(), ImageError> {
     ] {
         let image = crafted_image(objects, vec![Ref::Object(0)])?;
         assert_eq!(rejection(&image)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn loads_pathname_keys_whose_slots_refer_back_to_them() -> Result<(), ImageError> {
+    let pathname = |id| Record::Instance {
+        class: Ref::Object(1),
+        slots: vec![Ref::Object(id)],
+    };
+    for test in [HashTest::Equal, HashTest::Equalp] {
+        let objects = vec![
+            Record::String("PATHNAME".to_owned()),
+            Record::Vector(vec![Ref::Object(0)]),
+            pathname(2),
+            pathname(3),
+            Record::HashTable {
+                test: test as u8,
+                weakness: 0,
+                entries: vec![
+                    (Ref::Object(2), immediate(Word::fixnum(1))),
+                    (Ref::Object(3), immediate(Word::fixnum(2))),
+                ],
+            },
+        ];
+        let image = crafted_image(objects, vec![Ref::Object(4)])?;
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        ncl_hash_tables::register_layouts(&runtime)?;
+        let roots = crate::load(&image, &runtime, &mut ctx)?.roots;
+        let table = HashTable::from_word(*roots.first().unwrap());
+        assert_eq!(table.count(&ctx)?, 1, "{test:?}");
     }
     Ok(())
 }

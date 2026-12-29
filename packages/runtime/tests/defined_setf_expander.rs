@@ -102,11 +102,11 @@ fn defined_expander_error_returns_err() {
     runtime
         .eval("(define-setf-expander w1-broken (object) (error \"expander-marker\"))")
         .unwrap_or_else(|error| panic!("define expander: {error}"));
-    assert!(
-        runtime
-            .eval("(let ((x (list 1))) (setf (w1-broken x) 7))")
-            .is_err()
-    );
+    let error = runtime
+        .eval("(let ((x (list 1))) (setf (w1-broken x) 7))")
+        .err()
+        .unwrap_or_else(|| panic!("expander must fail"));
+    assert!(error.to_string().contains("expander-marker"), "{error}");
 }
 
 #[test]

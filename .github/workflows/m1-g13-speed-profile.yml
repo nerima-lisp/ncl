@@ -37,7 +37,10 @@ jobs:
           corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
           mkdir -p "$RUNNER_TEMP/profile"
           python3 conformance/cl-bench/driver_supervisor.py --engine sbcl --runner "$SBCL_BIN" --driver conformance/cl-bench/sbcl-driver.lisp --cwd "$corpus" --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 WALK-LIST/SEQ > "$RUNNER_TEMP/profile/walk-sbcl.json"
-          python3 .github/prof/m1_g13_walk_profile.py "$corpus" "$GITHUB_WORKSPACE/baseline/target/release/ncl" "$RUNNER_TEMP/profile/walk-sbcl.json" "$RUNNER_TEMP/profile"
+          status=0
+          NCL_CL_BENCH_SBCL_RESULTS="$RUNNER_TEMP/profile/walk-sbcl.json" perf record -F 99 -e cpu-clock -o "$RUNNER_TEMP/profile/walk.data" -- python3 conformance/cl-bench/driver_supervisor.py --engine ncl --runner "$GITHUB_WORKSPACE/baseline/target/release/ncl" --driver conformance/cl-bench/ncl-driver.lisp --cwd "$corpus" --minimum-sample-seconds 0.000001 WALK-LIST/SEQ > "$RUNNER_TEMP/profile/walk-ncl.json" || status=$?
+          test "$status" -le 1
+          jq -e '.benchmarks["WALK-LIST/SEQ"] | ((.status == "passed" and .stage == "finish") or (.status == "timeout" and .stage == "execute")) and (.applied_timeout_seconds >= 20)' "$RUNNER_TEMP/profile/walk-ncl.json" > /dev/null
           perf report --stdio --no-children --sort comm,dso,symbol -i "$RUNNER_TEMP/profile/walk.data" > "$RUNNER_TEMP/profile/walk-report.txt"
       - name: Profile FIND-ALL-SYMBOLS.1
         run: |

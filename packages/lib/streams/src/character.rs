@@ -71,3 +71,17 @@ pub fn stream_class(ctx: &ThreadContext, stream: Stream) -> Result<StreamClass, 
         StreamKind::Synonym => StreamClass::Synonym,
     })
 }
+
+/// Whether a string output stream is at the start of a line, if known.
+///
+/// # Errors
+/// Returns an object-layer error if the stream state is malformed or closed.
+pub fn known_output_line_start(
+    ctx: &ThreadContext,
+    stream: Stream,
+) -> Result<Option<bool>, ObjectError> {
+    if is_gray(ctx, stream) || kind_of(ctx, stream)? != StreamKind::StringOutput {
+        return Ok(None);
+    }
+    string_output_at_line_start(ctx, stream).map(Some)
+}

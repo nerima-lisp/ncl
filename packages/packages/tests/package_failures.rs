@@ -1,8 +1,11 @@
 //! Every package operation reports a failed read instead of continuing.
 
-use ncl_object::package::{EXTERNAL, INTERNAL, LOCAL_NICKNAMES, NICKNAMES, SHADOWING, USED_BY};
+use ncl_object::package::{
+    EXTERNAL, INTERNAL, LOCAL_NICKNAMES, LOCK, NICKNAMES, SHADOWING, USED_BY,
+};
 use ncl_object::{
-    ObjectError, Package, Runtime, StringObject, ThreadContext, Word, make_cons, make_string, put,
+    FindStatus, HeapRootedWord, ObjectError, Package, Runtime, StorageCondition, StringObject,
+    ThreadContext, Word, allocate, get, make_cons, make_string, put, widetag,
 };
 use ncl_packages::{PackageListOperations, PackageOperations};
 
@@ -59,6 +62,136 @@ impl Fixture {
     }
 }
 
+fn failed_symbol_move_preserves_status(export: bool) -> Result<(), ObjectError> {
+    let mut fixture = Fixture::new()?;
+    let package = fixture.package("MOVE")?;
+    let package = HeapRootedWord::new(&fixture.ctx, package.as_word())?;
+    let package_for = |package: &HeapRootedWord| Package::from_word(package.get());
+    if !export {
+        package_for(&package).intern(&mut fixture.ctx, &fixture.runtime, "X")?;
+        fixture.export(package_for(&package))?;
+    }
+    for index in 0..6 {
+        let name = format!("S{index}");
+        package_for(&package).intern(&mut fixture.ctx, &fixture.runtime, &name)?;
+        if export {
+            let name = fixture.string(&name)?;
+            package_for(&package).export(&mut fixture.ctx, &fixture.runtime, name)?;
+        }
+    }
+    if export {
+        package_for(&package).intern(&mut fixture.ctx, &fixture.runtime, "X")?;
+    }
+    let name = fixture.string("X")?;
+    let name = HeapRootedWord::new(&fixture.ctx, name)?;
+    let expected = package_for(&package).find_symbol(&mut fixture.ctx, name.get())?;
+    fixture
+        .ctx
+        .thread_access()
+        .set_fail_allocation_after_for_test(0)?;
+    let result = if export {
+        package_for(&package).export(&mut fixture.ctx, &fixture.runtime, name.get())
+    } else {
+        package_for(&package).unexport(&mut fixture.ctx, &fixture.runtime, name.get())
+    };
+    fixture
+        .ctx
+        .thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)?;
+    assert_eq!(
+        result,
+        Err(ObjectError::Storage(StorageCondition::CapacityExceeded))
+    );
+    assert_eq!(
+        expected.map(|(_, status)| status),
+        Some(if export {
+            FindStatus::Internal
+        } else {
+            FindStatus::External
+        })
+    );
+    assert_eq!(
+        package_for(&package).find_symbol(&mut fixture.ctx, name.get())?,
+        expected
+    );
+    Ok(())
+}
+
+#[test]
+fn failed_export_preserves_internal_symbol() -> Result<(), ObjectError> {
+    failed_symbol_move_preserves_status(true)
+}
+
+#[test]
+fn failed_unexport_preserves_external_symbol() -> Result<(), ObjectError> {
+    failed_symbol_move_preserves_status(false)
+}
+
+#[test]
+fn failed_export_of_inherited_symbol_preserves_inherited_status() -> Result<(), ObjectError> {
+    let mut fixture = Fixture::new()?;
+    let owner = fixture.package("OWNER")?;
+    let owner = HeapRootedWord::new(&fixture.ctx, owner.as_word())?;
+    let user = fixture.package("USER")?;
+    let user = HeapRootedWord::new(&fixture.ctx, user.as_word())?;
+    let package = |word: &HeapRootedWord| Package::from_word(word.get());
+    fixture.intern(package(&owner))?;
+    assert!(fixture.export(package(&owner))?);
+    package(&user).use_package(&mut fixture.ctx, &fixture.runtime, owner.get())?;
+    for index in 0..6 {
+        package(&user).intern(&mut fixture.ctx, &fixture.runtime, &format!("S{index}"))?;
+    }
+    let name = fixture.string("X")?;
+    let name = HeapRootedWord::new(&fixture.ctx, name)?;
+    let expected = package(&user).find_symbol(&mut fixture.ctx, name.get())?;
+    assert_eq!(
+        expected.map(|(_, status)| status),
+        Some(FindStatus::Inherited)
+    );
+    fixture
+        .ctx
+        .thread_access()
+        .set_fail_allocation_after_for_test(0)?;
+    let result = package(&user).export(&mut fixture.ctx, &fixture.runtime, name.get());
+    fixture
+        .ctx
+        .thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)?;
+    assert_eq!(
+        result,
+        Err(ObjectError::Storage(StorageCondition::CapacityExceeded))
+    );
+    assert_eq!(
+        package(&user).find_symbol(&mut fixture.ctx, name.get())?,
+        expected
+    );
+    Ok(())
+}
+
+#[test]
+fn symbol_moves_report_a_corrupt_source_table_count() -> Result<(), ObjectError> {
+    const HASH_TABLE_COUNT: usize = 2;
+    for export in [true, false] {
+        let mut fixture = Fixture::new()?;
+        let package = fixture.package("MOVE")?;
+        fixture.intern(package)?;
+        if !export {
+            assert!(fixture.export(package)?);
+        }
+        let name = fixture.string("X")?;
+        let slot = if export { INTERNAL } else { EXTERNAL };
+        let source = get(&fixture.ctx, package.as_word(), widetag::PACKAGE, slot)?;
+        put(&mut fixture.ctx, source, HASH_TABLE_COUNT, Word::NIL)?;
+        let result = if export {
+            package.export(&mut fixture.ctx, &fixture.runtime, name)
+        } else {
+            package.unexport(&mut fixture.ctx, &fixture.runtime, name)
+        };
+        assert_eq!(result, Err(ObjectError::Layout), "export={export}");
+    }
+    Ok(())
+}
+
 #[test]
 fn a_word_that_is_not_a_package_is_rejected() -> Result<(), ObjectError> {
     let mut fixture = Fixture::new()?;
@@ -68,6 +201,53 @@ fn a_word_that_is_not_a_package_is_rejected() -> Result<(), ObjectError> {
     assert!(
         package
             .resolve_local_nickname(&fixture.ctx, wanted)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn truncated_packages_reject_symbol_moves_and_nicknames() -> Result<(), ObjectError> {
+    let mut fixture = Fixture::new()?;
+    let name = fixture.string("X")?;
+    let name = HeapRootedWord::new(&fixture.ctx, name)?;
+    let short = allocate(&mut fixture.ctx, &fixture.runtime, widetag::PACKAGE, 1)?;
+    put(&mut fixture.ctx, short, LOCK, Word::fixnum(0))?;
+    let short = Package::from_word(short);
+    assert!(
+        short
+            .export(&mut fixture.ctx, &fixture.runtime, name.get())
+            .is_err()
+    );
+    assert!(
+        short
+            .unexport(&mut fixture.ctx, &fixture.runtime, name.get())
+            .is_err()
+    );
+    assert!(
+        short
+            .add_nickname(&mut fixture.ctx, &fixture.runtime, name.get())
+            .is_err()
+    );
+
+    let owner = fixture.package("OWNER")?;
+    fixture.intern(owner)?;
+    let internal = get(&fixture.ctx, owner.as_word(), widetag::PACKAGE, INTERNAL)?;
+    let internal = HeapRootedWord::new(&fixture.ctx, internal)?;
+    let short = allocate(
+        &mut fixture.ctx,
+        &fixture.runtime,
+        widetag::PACKAGE,
+        INTERNAL + 1,
+    )?;
+    for slot in 0..=INTERNAL {
+        put(&mut fixture.ctx, short, slot, Word::NIL)?;
+    }
+    put(&mut fixture.ctx, short, LOCK, Word::fixnum(0))?;
+    put(&mut fixture.ctx, short, INTERNAL, internal.get())?;
+    assert!(
+        Package::from_word(short)
+            .export(&mut fixture.ctx, &fixture.runtime, name.get())
             .is_err()
     );
     Ok(())

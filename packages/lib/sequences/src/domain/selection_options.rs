@@ -1,5 +1,5 @@
 use crate::domain::keywords::parse_keywords;
-use ncl_object::{ObjectError, Runtime, ThreadContext, Word};
+use ncl_object::{ObjectError, ObjectRef, Runtime, ThreadContext, Word, classify_object};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SelectionOptions {
@@ -75,14 +75,29 @@ fn parse_bound(value: Word) -> Result<Option<usize>, ObjectError> {
     (value != Word::NIL).then(|| parse_index(value)).transpose()
 }
 
-fn parse_count(value: Word) -> Result<Option<usize>, ObjectError> {
+fn parse_count(ctx: &ThreadContext, value: Word) -> Result<Option<usize>, ObjectError> {
     if value == Word::NIL {
         return Ok(None);
     }
-    let count = value.as_fixnum().ok_or(ObjectError::TypeError)?;
-    usize::try_from(count.max(0))
-        .map(Some)
-        .map_err(|_| ObjectError::TypeError)
+    if let Some(count) = value.as_fixnum() {
+        return Ok(Some(usize::try_from(count.max(0)).unwrap_or(usize::MAX)));
+    }
+    let ObjectRef::Bignum(count) = classify_object(ctx, value) else {
+        return Err(ObjectError::TypeError);
+    };
+    let count = ncl_object::Bignum::from_word(count);
+    if ncl_object::bignum_sign(ctx, count)? {
+        return Ok(Some(0));
+    }
+    let magnitude = ncl_object::bignum_limbs(ctx, count)?
+        .into_iter()
+        .rev()
+        .fold(0_u128, |value, limb| {
+            value
+                .saturating_mul(1_u128 << 32)
+                .saturating_add(u128::from(limb))
+        });
+    Ok(Some(usize::try_from(magnitude).unwrap_or(usize::MAX)))
 }
 
 pub fn parse_options(
@@ -135,7 +150,7 @@ pub fn parse_options_with_minimum(
             from_end: keywords.get("FROM-END").is_some_and(|v| v != Word::NIL),
             count: keywords
                 .get("COUNT")
-                .map(parse_count)
+                .map(|value| parse_count(ctx, value))
                 .transpose()?
                 .flatten(),
             key: keywords.get("KEY").filter(|key| *key != Word::NIL),

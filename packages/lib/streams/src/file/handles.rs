@@ -71,10 +71,14 @@ fn lookup(epoch: i64, id: i64) -> Result<Arc<OpenFile>, ObjectError> {
 }
 
 pub fn remove(epoch: i64, id: i64) -> Result<(), ObjectError> {
-    let mut table = handles().lock().map_err(|_| ObjectError::Layout)?;
-    if epoch != table.epoch || table.files.remove(&id).is_none() {
-        return Err(ObjectError::TypeError);
-    }
+    let file = {
+        let mut table = handles().lock().map_err(|_| ObjectError::Layout)?;
+        if epoch != table.epoch {
+            return Err(ObjectError::TypeError);
+        }
+        table.files.remove(&id).ok_or(ObjectError::TypeError)?
+    };
+    drop(file);
     Ok(())
 }
 

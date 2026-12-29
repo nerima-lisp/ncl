@@ -42,7 +42,8 @@ fn pathname_literal_round_trips_through_capture_and_restore()
             .any(|node| matches!(node, Node::Pathname(_)))
     );
     let graph = Graph::decode(&graph.encode()?)?;
-    let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
+    let mut restore =
+        runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
     let restored = runtime.with_evaluator_access(|runtime| restore.form(runtime, 0))?;
     assert_eq!(
         runtime.format_result(restored),
@@ -104,7 +105,8 @@ fn restore_rejects_invalid_values_and_excessive_depth() -> Result<(), Box<dyn st
             nodes,
         };
         let graph = Graph::decode(&graph.encode()?)?;
-        let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
+        let mut restore =
+            runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
         assert!(
             runtime
                 .with_evaluator_access(|runtime| restore.form(runtime, 0))
@@ -115,7 +117,8 @@ fn restore_rejects_invalid_values_and_excessive_depth() -> Result<(), Box<dyn st
         forms: vec![0],
         nodes: vec![Node::Nil],
     };
-    let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
+    let mut restore =
+        runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
     assert!(
         runtime
             .with_evaluator_access(|runtime| restore.form(runtime, u32::MAX))
@@ -137,7 +140,8 @@ fn literal_vector_round_trips_numbers_packages_and_shared_symbols()
     let mut capture = runtime.with_evaluator_access(Capture::new)?;
     runtime.with_evaluator_access(|runtime| capture.form(runtime, original.get()))?;
     let bytes = capture.finish().encode()?;
-    let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
+    let mut restore = runtime
+        .with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
     let id = *restore.forms().first().ok_or("missing form")?;
     let restored = runtime.with_evaluator_access(|runtime| restore.form(runtime, id))?;
     let restored = HeapRootedWord::new(&runtime.context, restored)?;
@@ -168,7 +172,8 @@ fn literal_vector_can_refer_to_itself() -> Result<(), Box<dyn std::error::Error>
     let mut capture = runtime.with_evaluator_access(Capture::new)?;
     runtime.with_evaluator_access(|runtime| capture.form(runtime, vector.get()))?;
     let bytes = capture.finish().encode()?;
-    let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
+    let mut restore = runtime
+        .with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
     let id = *restore.forms().first().ok_or("missing form")?;
     let restored = runtime.with_evaluator_access(|runtime| restore.form(runtime, id))?;
     assert_eq!(simple_vector_ref(&runtime.context, restored, 0)?, restored);
@@ -209,7 +214,8 @@ fn literal_graph_operations_report_allocation_failures_and_recover()
     let mut restore_failures = 0;
     let mut restored = false;
     for count in 0..2048 {
-        let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
+        let mut restore = runtime
+            .with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
         let id = *restore.forms().first().ok_or("missing form")?;
         runtime
             .context

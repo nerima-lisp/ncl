@@ -162,6 +162,71 @@ mod payload_tests {
     use crate::{Runtime, RuntimeError};
 
     #[test]
+    fn altered_fasl_with_recursive_form_reports_stack_exhaustion()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::graph::Node;
+        use ncl_object::ObjectError;
+
+        let graph = Graph {
+            forms: vec![0],
+            nodes: vec![
+                Node::Cons(3, 2),
+                Node::String("0123456789abcdef".to_owned()),
+                Node::Cons(4, 5),
+                Node::Symbol {
+                    package: Some("COMMON-LISP".to_owned()),
+                    name: "PROGN".to_owned(),
+                },
+                Node::Nil,
+                Node::Nil,
+            ],
+        };
+        let mut encoded = graph.encode()?;
+        assert_eq!(encoded.get(43), Some(&4));
+        let mut fasl = ncl_objfile::Fasl {
+            header: ncl_objfile::FaslHeader {
+                architecture: super::host_architecture(),
+                features: 0,
+            },
+            sections: ncl_objfile::FaslSection {
+                code: vec![],
+                relocations: vec![],
+                constants: vec![],
+                symbols: vec![],
+                stack_maps: vec![],
+                debug: encode_payload(&encoded)?,
+            },
+        };
+        let path = std::env::temp_dir().join(format!(
+            "ncl-recursive-fasl-{}-{}.fasl",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let original = ncl_objfile::FaslWriter::write(&fasl)?;
+        assert_eq!(original.get(134), Some(&4));
+        std::fs::write(&path, original)?;
+        let mut runtime = Runtime::new()?;
+        assert_eq!(runtime.load_file(&path)?, ncl_object::Word::NIL);
+
+        *encoded.get_mut(43).ok_or("missing graph reference")? = 0;
+        fasl.sections.debug = encode_payload(&encoded)?;
+        let changed = ncl_objfile::FaslWriter::write(&fasl)?;
+        assert_eq!(changed.get(134), Some(&0));
+        std::fs::write(&path, changed)?;
+        let result = runtime.load_file(&path);
+        std::fs::remove_file(path)?;
+        assert!(matches!(
+            result,
+            Err(RuntimeError::Object(ObjectError::Storage(
+                ncl_sys::StorageCondition::ControlStackExhausted
+            )))
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn file_to_rejects_cyclic_creation_forms() -> Result<(), Box<dyn std::error::Error>> {
         let directory = std::env::temp_dir().join(format!(
             "ncl-compile-cycle-{}-{}",

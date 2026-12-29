@@ -149,21 +149,6 @@ impl Opening<'_> {
         }
     }
 
-    fn preserve_existing(&self, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
-        for index in 0..1024 {
-            let mut name = std::ffi::OsString::from(self.path);
-            name.push(format!(".ncl-backup-{index}"));
-            match fs::hard_link(self.path, &name) {
-                Ok(()) => {
-                    return fs::remove_file(self.path).map_err(|error| self.os_error(ctx, &error));
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(self.os_error(ctx, &error)),
-            }
-        }
-        Err(self.error(ctx, FileError::InvalidPath))
-    }
-
     const fn spec(&self, kind: StreamKind) -> FileStreamSpec<'_> {
         FileStreamSpec {
             path: self.path,
@@ -250,14 +235,9 @@ impl Opening<'_> {
         if existed && policy == ExistsPolicy::Nil {
             return Ok(Word::NIL);
         }
-        let renamed = existed && policy == ExistsPolicy::Rename;
-        if renamed {
-            self.preserve_existing(ctx)?;
-        }
         let (interactive, length) = fs::OpenOptions::new()
             .read(kind == StreamKind::FileIo)
             .write(true)
-            .create_new(renamed)
             .truncate(policy == ExistsPolicy::Supersede)
             .open(self.path)
             .and_then(|file| Ok((file.is_terminal(), file.metadata()?.len())))

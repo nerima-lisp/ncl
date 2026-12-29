@@ -11,6 +11,7 @@ use ncl_streams::{Stream, stream_external_format, stream_state};
 mod adapters;
 mod core;
 mod element;
+mod handles;
 mod io;
 mod predicates;
 

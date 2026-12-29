@@ -187,6 +187,7 @@ impl Opening<'_> {
             element: self.element,
             contents: &[],
             interactive: false,
+            file: None,
         }
     }
 
@@ -217,18 +218,16 @@ impl Opening<'_> {
             return Ok(Word::NIL);
         }
         let mut contents = Vec::new();
-        let interactive = fs::File::open(self.path)
-            .and_then(|mut file| {
-                let interactive = file.is_terminal();
-                if !interactive {
-                    file.read_to_end(&mut contents)?;
-                }
-                Ok(interactive)
-            })
-            .map_err(|error| self.os_error(ctx, &error))?;
+        let mut file = fs::File::open(self.path).map_err(|error| self.os_error(ctx, &error))?;
+        let interactive = file.is_terminal();
+        if !interactive {
+            file.read_to_end(&mut contents)
+                .map_err(|error| self.os_error(ctx, &error))?;
+        }
         let spec = FileStreamSpec {
             contents: &contents,
             interactive,
+            file: interactive.then_some(file),
             ..self.spec(StreamKind::FileInput)
         };
         make_file_stream(ctx, runtime, self.attributes, spec)
@@ -258,6 +257,7 @@ impl Opening<'_> {
             .map_err(|error| self.os_error(ctx, &error))?;
         let spec = FileStreamSpec {
             interactive: file.is_terminal(),
+            file: Some(file),
             ..self.spec(kind)
         };
         make_file_stream(ctx, runtime, self.attributes, spec)
@@ -296,13 +296,17 @@ impl Opening<'_> {
         if existed && policy == ExistsPolicy::Nil {
             return Ok(Word::NIL);
         }
-        let (interactive, length) = fs::OpenOptions::new()
+        let file = fs::OpenOptions::new()
             .read(kind == StreamKind::FileIo)
             .write(true)
             .truncate(policy == ExistsPolicy::Supersede)
             .open(self.path)
-            .and_then(|file| Ok((file.is_terminal(), file.metadata()?.len())))
             .map_err(|error| self.os_error(ctx, &error))?;
+        let interactive = file.is_terminal();
+        let length = file
+            .metadata()
+            .map_err(|error| self.os_error(ctx, &error))?
+            .len();
         let position = if policy == ExistsPolicy::Append {
             usize::try_from(length).map_err(|_| ObjectError::Layout)?
         } else {
@@ -311,6 +315,7 @@ impl Opening<'_> {
         let spec = FileStreamSpec {
             position,
             interactive,
+            file: Some(file),
             ..self.spec(kind)
         };
         make_file_stream(ctx, runtime, self.attributes, spec)

@@ -23,7 +23,7 @@ fn registration_preserves_generics_and_installs_update_instance() -> Result<(), 
     let before = names.map(|name| runtime.function(&mut ctx, "COMMON-LISP", name));
     assert!(before.iter().all(Option::is_some));
 
-    ncl_clos::initialization::register(&runtime)?;
+    ncl_clos::initialization::register(&runtime, &mut ctx)?;
     let after = names.map(|name| runtime.function(&mut ctx, "COMMON-LISP", name));
     assert_eq!(before, after);
 

@@ -9,20 +9,22 @@ const RBX: Location = Location::Register(Reg::Rbx as u16);
 const R12: Location = Location::Register(Reg::R12 as u16);
 
 fn slots(locations: &[Location]) -> ValueSlots {
+    let allocation = Allocation {
+        intervals: Vec::new(),
+        locations: (0_u32..)
+            .map(ValueId)
+            .zip(locations.iter().copied())
+            .collect(),
+        location_index: crate::LocationIndex::default(),
+        spill_words: 0,
+        safepoint_registers: BTreeMap::new(),
+        safepoint_values: BTreeMap::new(),
+        outgoing_base: 0,
+        incoming_args_base: None,
+    };
     ValueSlots {
-        allocation: Allocation {
-            intervals: Vec::new(),
-            locations: (0_u32..)
-                .map(ValueId)
-                .zip(locations.iter().copied())
-                .collect(),
-            location_index: crate::LocationIndex::default(),
-            spill_words: 0,
-            safepoint_registers: BTreeMap::new(),
-            safepoint_values: BTreeMap::new(),
-            outgoing_base: 0,
-            incoming_args_base: None,
-        },
+        roots: crate::machine_verify::RootIndex::new(&allocation),
+        allocation,
         outgoing_base: 0,
         callee_saved_base: 0,
         incoming_args_base: None,

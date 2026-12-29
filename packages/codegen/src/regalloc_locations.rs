@@ -24,15 +24,23 @@ impl LocationIndex {
 }
 
 impl Allocation {
-    #[must_use]
-    pub fn location(&self, value: ValueId) -> Option<Location> {
+    pub(crate) fn indexed_location(&self, value: ValueId) -> Option<Location> {
         self.location_index
             .0
             .get(&value)
             .and_then(|position| self.locations.get(*position))
             .filter(|(id, _)| *id == value)
-            .or_else(|| self.locations.iter().find(|(id, _)| *id == value))
             .map(|(_, location)| *location)
+    }
+
+    #[must_use]
+    pub fn location(&self, value: ValueId) -> Option<Location> {
+        self.indexed_location(value).or_else(|| {
+            self.locations
+                .iter()
+                .find(|(id, _)| *id == value)
+                .map(|(_, location)| *location)
+        })
     }
 }
 

@@ -267,9 +267,14 @@ fn verify_safepoint_maps(
         .checked_add(allocation.spill_words)
         .ok_or(MachineVerificationError::FrameMismatch)?;
     let locations = location_index(allocation);
+    let roots = RootIndex::new(allocation);
     for position in safepoint_positions(function) {
-        let (registers, roots) =
-            root_locations_at_indexed(allocation, |value| locations.get(&value).copied(), position);
+        let (registers, roots) = root_locations_at_indexed(
+            allocation,
+            &roots,
+            |value| locations.get(&value).copied(),
+            position,
+        );
         if allocation.safepoint_registers.get(&position) != Some(&registers)
             || roots.iter().any(|slot| {
                 *slot < first_spill_slot || *slot >= end_spill_slot || *slot >= frame.frame_words
@@ -326,8 +331,40 @@ fn valid_locations(allocation: &Allocation, target: AllocationTarget) -> bool {
     )
 }
 
-pub fn root_locations_at(allocation: &Allocation, position: u32) -> (Vec<u16>, Vec<u32>) {
-    root_locations_at_indexed(allocation, |value| allocation.location(value), position)
+pub struct RootIndex {
+    words: HashSet<ValueId>,
+    locations: HashMap<ValueId, Location>,
+}
+
+impl RootIndex {
+    pub(crate) fn new(allocation: &Allocation) -> Self {
+        let words = allocation
+            .intervals
+            .iter()
+            .filter(|interval| interval.ty == Ty::Word)
+            .map(|interval| interval.value)
+            .collect();
+        let mut locations = location_index(allocation);
+        for (value, location) in &mut locations {
+            if let Some(indexed) = allocation.indexed_location(*value) {
+                *location = indexed;
+            }
+        }
+        Self { words, locations }
+    }
+}
+
+pub fn root_locations_at(
+    allocation: &Allocation,
+    roots: &RootIndex,
+    position: u32,
+) -> (Vec<u16>, Vec<u32>) {
+    root_locations_at_indexed(
+        allocation,
+        roots,
+        |value| roots.locations.get(&value).copied(),
+        position,
+    )
 }
 
 fn location_index(allocation: &Allocation) -> HashMap<ValueId, Location> {
@@ -340,22 +377,22 @@ fn location_index(allocation: &Allocation) -> HashMap<ValueId, Location> {
 
 fn root_locations_at_indexed(
     allocation: &Allocation,
+    roots: &RootIndex,
     location: impl Fn(ValueId) -> Option<Location>,
     position: u32,
 ) -> (Vec<u16>, Vec<u32>) {
-    let mut live = allocation
-        .safepoint_values
-        .get(&position)
-        .cloned()
-        .unwrap_or_default();
-    live.sort_unstable();
     let mut registers = Vec::new();
     let mut slots = Vec::new();
-    for interval in &allocation.intervals {
-        if interval.ty != Ty::Word || live.binary_search(&interval.value).is_err() {
+    for value in allocation
+        .safepoint_values
+        .get(&position)
+        .into_iter()
+        .flatten()
+    {
+        if !roots.words.contains(value) {
             continue;
         }
-        match location(interval.value) {
+        match location(*value) {
             Some(Location::Register(register)) => registers.push(register),
             Some(Location::Spill(spill)) => {
                 slots.extend(spill.checked_add(crate::FRAME_HEADER_WORDS));

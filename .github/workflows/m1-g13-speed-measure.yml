@@ -1,6 +1,7 @@
 name: M1 G13 speed measurement
 on:
-  workflow_dispatch:
+  push:
+    branches: [lane/m1-g13-speed-measure]
 permissions:
   contents: read
 jobs:

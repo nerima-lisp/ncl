@@ -128,41 +128,6 @@ const BUILTINS: [BuiltinDescriptor; 7] = [
     },
 ];
 
-#[derive(Clone, Copy)]
-struct InitArgValue(Word);
-
-#[derive(Clone, Copy)]
-struct InitArg {
-    key: Word,
-    value: InitArgValue,
-}
-
-struct InitArgList {
-    values: Vec<InitArg>,
-}
-
-impl InitArgList {
-    fn new(words: &[Word]) -> Self {
-        let (pairs, _) = words.as_chunks::<2>();
-        let values = pairs
-            .iter()
-            .map(|&[key, value]| InitArg {
-                key,
-                value: InitArgValue(value),
-            })
-            .collect();
-        Self { values }
-    }
-
-    /// The value of the leftmost argument that any of `keys` names.
-    fn value_for_any(&self, keys: &[Word]) -> Option<InitArgValue> {
-        self.values
-            .iter()
-            .find(|argument| keys.contains(&argument.key))
-            .map(|argument| argument.value)
-    }
-}
-
 /// The initialization arguments after the `leading` required ones.
 ///
 /// CLHS 3.5.1.6: an odd number of them is a program error.
@@ -287,29 +252,6 @@ fn resolve_class(
             .ok_or(ObjectError::TypeError);
     }
     Err(type_error(ctx, value, ObjectType::SimpleVector))
-}
-
-fn update_supplied_slots<'scope>(
-    scope: &mut Scope<'scope>,
-    instance: Instance,
-    class: Handle<'scope, Word>,
-    initargs: &HandleVec<'scope, Word>,
-) -> Result<(), ObjectError> {
-    let slots = class_slots(scope.context(), scope.get(class).as_word())?;
-    let initarg_words = scope
-        .get_many(initargs)
-        .into_iter()
-        .map(Local::as_word)
-        .collect::<Vec<_>>();
-    let initargs = InitArgList::new(&initarg_words);
-    let class_word = scope.get(class).as_word();
-    for (index, slot) in slots.into_iter().enumerate() {
-        let keys = slot_keys(scope.context(), class_word, slot)?;
-        if let Some(value) = initargs.value_for_any(&keys) {
-            write_slot(scope.context_mut(), instance, index, value.0)?;
-        }
-    }
-    Ok(())
 }
 
 fn make_instance_builtin(

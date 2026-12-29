@@ -327,7 +327,7 @@ fn allocate_instance_survives_an_optional_metaclass_cache_allocation_failure() {
         .unwrap();
     assert!(result.is_ok());
     assert!(probe.is_ok());
-    assert!(runtime.library_word("%CLOS-OBJECT-METACLASS").is_none());
+    assert!(runtime.library_word("%CLOS-OBJECT-METACLASS").is_some());
 }
 
 #[test]

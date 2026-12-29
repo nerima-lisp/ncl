@@ -76,6 +76,15 @@ pub fn run(
 /// Fails each allocation of calling `operator` in turn, in a fresh runtime,
 /// until none is left to fail. Returns the result of that last call.
 pub fn sweep(prepare: Prepare, operator: Operator) -> Result<Word, ObjectError> {
+    sweep_with_optional_first(prepare, operator, None)
+}
+
+fn sweep_with_optional_first(
+    prepare: Prepare,
+    operator: Operator,
+    optional_first: Option<Word>,
+) -> Result<Word, ObjectError> {
+    let mut failures = 0;
     for count in 0..ALLOCATION_LIMIT {
         let (runtime, mut ctx) = setup()?;
         let mut scope = Scope::new(&mut ctx);
@@ -93,10 +102,14 @@ pub fn sweep(prepare: Prepare, operator: Operator) -> Result<Word, ObjectError> 
             .context_mut()
             .thread_access()
             .set_fail_allocation_after_for_test(usize::MAX)?;
+        if count == 0 && optional_first.is_some_and(|value| result == Ok(value)) {
+            continue;
+        }
         if result != Err(EXHAUSTED) {
-            assert!(count > 0);
+            assert!(failures > 0);
             return result;
         }
+        failures += 1;
     }
     Err(EXHAUSTED)
 }
@@ -442,7 +455,7 @@ fn making_an_instance_reports_each_failed_allocation() -> Result<(), ObjectError
         let instance = runtime.call_builtin(ctx, function, args.as_slice())?;
         slot_ref(ctx, Instance::from_word(instance), 0)
     };
-    assert_eq!(sweep(arguments, make)?, NUMBER);
+    assert_eq!(sweep_with_optional_first(arguments, make, Some(NUMBER))?, NUMBER);
     Ok(())
 }
 

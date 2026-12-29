@@ -1,14 +1,9 @@
 use super::{
-    ElementFormat, FILE_DATA, FILE_ELEMENT, FILE_PATH, ObjectError, POSITION, Runtime, StreamKind,
-    ThreadContext, Word, ensure_open, position, set_position, simple_vector_ref, state_kind, text,
+    ElementFormat, FILE_DATA, FILE_ELEMENT, FILE_ID, ObjectError, POSITION, Runtime, StreamKind,
+    ThreadContext, Word, ensure_open, position, set_position, simple_vector_ref, state_kind,
 };
 use crate::type_error::specified_type_error;
-use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
-
-pub fn file_path(ctx: &ThreadContext, state: Word) -> Result<String, ObjectError> {
-    text(ctx, simple_vector_ref(ctx, state, FILE_PATH)?)
-}
 
 /// The encoding of the elements of the file stream behind `state`.
 pub fn file_element(ctx: &ThreadContext, state: Word) -> Result<ElementFormat, ObjectError> {
@@ -17,7 +12,9 @@ pub fn file_element(ctx: &ThreadContext, state: Word) -> Result<ElementFormat, O
 }
 
 pub fn file_byte_length(ctx: &ThreadContext, state: Word) -> Result<usize, ObjectError> {
-    fs::metadata(file_path(ctx, state)?)
+    super::handles::get(ctx, state)?
+        .file
+        .metadata()
         .map_err(|_| ObjectError::Layout)?
         .len()
         .try_into()
@@ -27,16 +24,13 @@ pub fn file_byte_length(ctx: &ThreadContext, state: Word) -> Result<usize, Objec
 pub fn write_bytes(ctx: &mut ThreadContext, state: Word, bytes: &[u8]) -> Result<(), ObjectError> {
     ensure_open(ctx, state)?;
     let kind = state_kind(ctx, state)?;
-    let path = file_path(ctx, state)?;
     let position = position(ctx, state, POSITION)?;
-    let mut file = fs::OpenOptions::new();
-    file.write(true);
-    if kind == StreamKind::FileIo {
-        file.read(true);
-    } else if kind != StreamKind::FileOutput {
+    if kind != StreamKind::FileIo && kind != StreamKind::FileOutput {
         return Err(ObjectError::TypeError);
     }
-    let mut file = file.open(path).map_err(|_| ObjectError::Layout)?;
+    let handle = super::handles::get(ctx, state)?;
+    let _guard = handle.io.lock().map_err(|_| ObjectError::Layout)?;
+    let mut file = &*handle.file;
     file.seek(SeekFrom::Start(
         u64::try_from(position).map_err(|_| ObjectError::Layout)?,
     ))
@@ -66,8 +60,24 @@ pub fn take_octets(
     count: usize,
 ) -> Result<Option<Vec<u8>>, ObjectError> {
     let position = position(ctx, state, POSITION)?;
-    let octets = if state_kind(ctx, state)? == StreamKind::FileIo {
-        read_file(&file_path(ctx, state)?, position, count).map_err(|_| ObjectError::Layout)?
+    let kind = state_kind(ctx, state)?;
+    let has_handle = simple_vector_ref(ctx, state, FILE_ID)? != Word::NIL;
+    let octets = if kind == StreamKind::FileIo || has_handle {
+        let handle = super::handles::get(ctx, state)?;
+        let _guard = handle.io.lock().map_err(|_| ObjectError::Layout)?;
+        let mut file = &*handle.file;
+        if kind == StreamKind::FileIo {
+            file.seek(SeekFrom::Start(
+                u64::try_from(position).map_err(|_| ObjectError::Layout)?,
+            ))
+            .map_err(|_| ObjectError::Layout)?;
+        }
+        let limit = u64::try_from(count).map_err(|_| ObjectError::Layout)?;
+        let mut octets = Vec::with_capacity(count);
+        file.take(limit)
+            .read_to_end(&mut octets)
+            .map_err(|_| ObjectError::Layout)?;
+        octets
     } else {
         buffered_octets(ctx, state, position, count)?
     };
@@ -88,16 +98,6 @@ pub fn take_element(
     take_octets(ctx, state, element.octets())?
         .map(|octets| element.decode(ctx, runtime, octets))
         .transpose()
-}
-
-fn read_file(path: &str, position: usize, count: usize) -> std::io::Result<Vec<u8>> {
-    let offset = u64::try_from(position).map_err(std::io::Error::other)?;
-    let limit = u64::try_from(count).map_err(std::io::Error::other)?;
-    let mut file = fs::File::open(path)?;
-    file.seek(SeekFrom::Start(offset))?;
-    let mut octets = Vec::with_capacity(count);
-    file.take(limit).read_to_end(&mut octets)?;
-    Ok(octets)
 }
 
 /// At most `count` octets of the contents an input file stream holds in its state.
@@ -125,9 +125,8 @@ pub fn flush_file_stream(ctx: &ThreadContext, state: Word) -> Result<(), ObjectE
     if kind != StreamKind::FileOutput && kind != StreamKind::FileIo {
         return Ok(());
     }
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .open(file_path(ctx, state)?)
-        .map_err(|_| ObjectError::Layout)?;
+    let handle = super::handles::get(ctx, state)?;
+    let _guard = handle.io.lock().map_err(|_| ObjectError::Layout)?;
+    let mut file = &*handle.file;
     file.flush().map_err(|_| ObjectError::Layout)
 }

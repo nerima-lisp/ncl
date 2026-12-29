@@ -48,7 +48,7 @@ jobs:
           export NCL_CL_BENCH_SBCL_RESULTS="$RUNNER_TEMP/clos-results/sbcl.json"
           for variant in baseline candidate; do
             status=0
-            python3 conformance/cl-bench/driver_supervisor.py --engine ncl --runner "$GITHUB_WORKSPACE/$variant/target/release/ncl" --mode default --driver conformance/cl-bench/ncl-driver.lisp --cwd "$CORPUS" --minimum-sample-seconds 0.000001 "${names[@]}" > "$RUNNER_TEMP/clos-results/$variant.json" || status=$?
+            CLOS_STAGE_TRACE="$RUNNER_TEMP/clos-results/$variant-stages.jsonl" python3 .github/clos_stage_trace.py conformance/cl-bench/driver_supervisor.py --engine ncl --runner "$GITHUB_WORKSPACE/$variant/target/release/ncl" --mode default --driver conformance/cl-bench/ncl-driver.lisp --cwd "$CORPUS" --minimum-sample-seconds 0.000001 "${names[@]}" > "$RUNNER_TEMP/clos-results/$variant.json" || status=$?
             printf '%s\n' "$status" > "$RUNNER_TEMP/clos-results/$variant.exit"
             test "$status" -le 1
           done

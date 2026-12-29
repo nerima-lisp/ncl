@@ -1,0 +1,24 @@
+name: M1 IO isolated failure probe
+on:
+  push:
+    branches: [probe/m1-io-boundaries-f4-v6]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+          components: rustfmt
+      - name: Poisoned handle isolation
+        run: cargo test --locked -p ncl-lib-streams --lib poisoned_table_rejects_new_file_streams
+      - name: FIFO isolation
+        if: always()
+        run: cargo test --locked -p ncl-lib-streams --test composite_streams fifo_io_reports_seek_errors_without_hanging
+      - name: Formatting
+        if: always()
+        run: cargo fmt --all -- --check

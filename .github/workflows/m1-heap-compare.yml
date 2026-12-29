@@ -1,0 +1,64 @@
+name: M1 heap isolated comparison
+on:
+  push:
+    branches: [lane/m1-speed-heap]
+permissions:
+  contents: read
+jobs:
+  targeted-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - run: cargo test --locked -p ncl-sys cdr_car_rejects_a_missing_cdr_slot
+      - run: cargo test --locked -p ncl-object paired_cons_reads_preserve_checks_and_survive_collection
+      - run: cargo test --locked -p ncl-clos stored_cache_after_other_properties_survives_collection
+  compare:
+    needs: targeted-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: e6373949682a84dadbb6f163986e057a7575ff35
+          path: baseline
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - name: Build separate release binaries
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path baseline/Cargo.toml --locked --release
+          cargo build --locked --release
+      - name: Compare isolated benchmarks
+        run: |
+          set -euo pipefail
+          corpus="$(PYTHONPATH=baseline/scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          output="$RUNNER_TEMP/heap-compare"
+          mkdir -p "$output"
+          for bench in EQL-SPECIALIZED-FIB MRG32K3A STAK; do
+            for round in 1 2 3 4 5; do
+              if (( round % 2 )); then order='baseline candidate'; else order='candidate baseline'; fi
+              for version in $order; do
+                if [ "$version" = baseline ]; then binary="$GITHUB_WORKSPACE/baseline/target/release/ncl"; else binary="$GITHUB_WORKSPACE/target/release/ncl"; fi
+                python3 baseline/conformance/cl-bench/driver_supervisor.py \
+                  --engine ncl --runner "$binary" --driver baseline/conformance/cl-bench/ncl-driver.lisp \
+                  --cwd "$corpus" --minimum-sample-seconds 0.000001 --child-timeout-seconds 900 \
+                  --include-sample-metadata "$bench" > "$output/$bench-$version-$round.json"
+                python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["benchmarks"][sys.argv[2]]["status"] == "passed"' "$output/$bench-$version-$round.json" "$bench"
+              done
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-heap-comparison
+          path: ${{ runner.temp }}/heap-compare/
+          if-no-files-found: error

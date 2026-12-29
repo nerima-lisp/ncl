@@ -1,7 +1,10 @@
 //! Regression tests for cyclic EQUAL hash keys.
 
-use ncl_object::hash_table::{HashTable, HashTest, Weakness};
-use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, make_cons, rplaca, rplacd};
+use ncl_object::hash_table::{HashTable, HashTest, Weakness, pathnames_equal};
+use ncl_object::{
+    HeapRootedWord, Instance, ObjectError, Runtime, ThreadContext, make_cons, make_instance,
+    make_simple_vector, make_string, rplaca, rplacd, slot_set,
+};
 use ncl_sys::Word;
 
 #[test]
@@ -70,5 +73,55 @@ fn equal_long_lists_differ_after_threshold() -> Result<(), ObjectError> {
         HashTable::from_word(table.get()).get(&mut ctx, second.get())?,
         None
     );
+    Ok(())
+}
+
+#[test]
+fn cyclic_pathname_keys() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let name = make_string(&mut ctx, &runtime, &"PATHNAME".chars().collect::<Vec<_>>())?;
+    let class = make_simple_vector(&mut ctx, &runtime, &[name])?;
+    let class = HeapRootedWord::new(&ctx, class)?;
+    let pathname = |ctx: &mut ThreadContext, end: i64| -> Result<HeapRootedWord, ObjectError> {
+        let slots = [Word::NIL, Word::NIL, Word::fixnum(end)];
+        let path = make_instance(ctx, &runtime, class.get(), &slots)?;
+        HeapRootedWord::new(ctx, path.into())
+    };
+    for test in [HashTest::Equal, HashTest::Equalp] {
+        for through_cons in [false, true] {
+            let cyclic = |ctx: &mut ThreadContext, end| -> Result<HeapRootedWord, ObjectError> {
+                let path = pathname(ctx, end)?;
+                let next = if through_cons {
+                    make_cons(ctx, &runtime, path.get(), Word::NIL)?
+                } else {
+                    path.get()
+                };
+                slot_set(ctx, Instance::from_word(path.get()), 0, next)?;
+                Ok(path)
+            };
+            let first = cyclic(&mut ctx, 1)?;
+            let same = cyclic(&mut ctx, 1)?;
+            let other = cyclic(&mut ctx, 2)?;
+            assert!(pathnames_equal(&ctx, first.get(), same.get())?);
+            assert!(!pathnames_equal(&ctx, first.get(), other.get())?);
+            let table = HashTable::new(&mut ctx, &runtime, test, Weakness::None)?;
+            let table = HeapRootedWord::new(&ctx, table.as_word())?;
+            HashTable::from_word(table.get()).insert(
+                &mut ctx,
+                &runtime,
+                first.get(),
+                Word::TRUE,
+            )?;
+            for (key, expected) in [(&same, Some(Word::TRUE)), (&other, None)] {
+                assert_eq!(
+                    HashTable::from_word(table.get()).get(&mut ctx, key.get())?,
+                    expected,
+                    "{test:?} through_cons={through_cons}"
+                );
+            }
+        }
+    }
     Ok(())
 }

@@ -1,5 +1,5 @@
 use super::HashTest;
-use super::pathname::pathnames_equal;
+use super::pathname::pathname_slot_pairs;
 use crate::{
     ArrayElementType, ObjectError, ThreadContext, array_dimensions, array_offset,
     fold_character_code, get, simple_vector_ref, specialized_array_element_type,
@@ -31,7 +31,7 @@ pub(super) fn equal(
     }
 }
 
-/// Compare content, including distinct cyclic cons structures.
+/// Compare content, including distinct cyclic conses, arrays, and pathnames.
 fn content_equal(
     ctx: &ThreadContext,
     left: Word,
@@ -41,8 +41,8 @@ fn content_equal(
     let mut pending = Vec::new();
     let mut seen = HashSet::new();
     let mut untracked_conses = 64;
-    let mut next = Some((left, right));
-    while let Some((left, right)) = next.take().or_else(|| pending.pop()) {
+    let mut next = Some((left, right, fold));
+    while let Some((left, right, fold)) = next.take().or_else(|| pending.pop()) {
         if left == right || (fold && characters_equal(left, right)) {
             continue;
         }
@@ -55,13 +55,14 @@ fn content_equal(
             if left_view.dimensions != right_view.dimensions {
                 return Ok(false);
             }
-            if !seen.insert((left.bits(), right.bits())) {
+            if !seen.insert((left.bits(), right.bits(), fold)) {
                 continue;
             }
             for index in 0..left_view.total()? {
                 pending.push((
                     array_element(ctx, left, index)?,
                     array_element(ctx, right, index)?,
+                    fold,
                 ));
             }
             continue;
@@ -71,19 +72,29 @@ fn content_equal(
         }
         if left.is_cons() && right.is_cons() {
             if fold || untracked_conses == 0 {
-                if !seen.insert((left.bits(), right.bits())) {
+                if !seen.insert((left.bits(), right.bits(), fold)) {
                     continue;
                 }
             } else {
                 untracked_conses -= 1;
             }
-            pending.push((cons_part(ctx, left, 1)?, cons_part(ctx, right, 1)?));
-            pending.push((cons_part(ctx, left, 0)?, cons_part(ctx, right, 0)?));
-        } else if left.is_cons()
-            || right.is_cons()
-            || !(numeric_equal(ctx, left, right, fold)? || pathnames_equal(ctx, left, right)?)
-        {
+            pending.push((cons_part(ctx, left, 1)?, cons_part(ctx, right, 1)?, fold));
+            pending.push((cons_part(ctx, left, 0)?, cons_part(ctx, right, 0)?, fold));
+        } else if left.is_cons() || right.is_cons() {
             return Ok(false);
+        } else if !numeric_equal(ctx, left, right, fold)? {
+            let Some(slots) = pathname_slot_pairs(ctx, left, right)? else {
+                return Ok(false);
+            };
+            if seen.insert((left.bits(), right.bits(), fold)) {
+                // Pathname slots compare with EQUAL, under EQUALP too.
+                pending.extend(
+                    slots
+                        .into_iter()
+                        .rev()
+                        .map(|(left, right)| (left, right, false)),
+                );
+            }
         }
     }
     Ok(true)

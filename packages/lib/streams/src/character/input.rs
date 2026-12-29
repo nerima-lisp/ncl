@@ -43,14 +43,16 @@ fn read_utf8(
         0xc2..=0xdf => 2,
         0xe0..=0xef => 3,
         0xf0..=0xf4 => 4,
-        _ => return Err(ObjectError::Layout),
+        0x80..=0xc1 | 0xf5..=0xff => return Err(ObjectError::Layout),
     };
     let mut bytes = [0_u8; 4];
-    bytes[0] = first;
+    let [head, ..] = &mut bytes;
+    *head = first;
     for byte in bytes.iter_mut().take(width).skip(1) {
         *byte = next()?.ok_or(ObjectError::Layout)?;
     }
-    let text = std::str::from_utf8(&bytes[..width]).map_err(|_| ObjectError::Layout)?;
+    let encoded = bytes.get(..width).ok_or(ObjectError::Layout)?;
+    let text = std::str::from_utf8(encoded).map_err(|_| ObjectError::Layout)?;
     Ok(text.chars().next())
 }
 

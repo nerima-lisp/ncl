@@ -28,6 +28,23 @@ impl State {
 pub struct Sccp;
 
 impl Sccp {
+    fn uses(function: &Function) -> HashMap<ValueId, HashSet<BlockId>> {
+        let mut uses = HashMap::<ValueId, HashSet<BlockId>>::new();
+        for block in &function.blocks {
+            for value in block
+                .ops
+                .iter()
+                .flat_map(|op| super::DeadCodeElimination::operands(&op.kind))
+                .chain(super::DeadCodeElimination::terminator_operands(
+                    &block.terminator,
+                ))
+            {
+                uses.entry(value).or_default().insert(block.id);
+            }
+        }
+        uses
+    }
+
     fn update(states: &mut HashMap<ValueId, State>, value: ValueId, next: State) -> bool {
         let old = states.get(&value).copied().unwrap_or(State::Unknown);
         let merged = old.merge(next);
@@ -403,19 +420,7 @@ impl FunctionPass for Sccp {
         let mut reachable = HashSet::from([entry]);
         let mut incoming = HashMap::<BlockId, Vec<Vec<State>>>::new();
         let mut work = VecDeque::from([entry]);
-        let mut uses = HashMap::<ValueId, HashSet<BlockId>>::new();
-        for block in &function.blocks {
-            for value in block
-                .ops
-                .iter()
-                .flat_map(|op| super::DeadCodeElimination::operands(&op.kind))
-                .chain(super::DeadCodeElimination::terminator_operands(
-                    &block.terminator,
-                ))
-            {
-                uses.entry(value).or_default().insert(block.id);
-            }
-        }
+        let uses = Self::uses(function);
         for target in function
             .handler_regions
             .iter()

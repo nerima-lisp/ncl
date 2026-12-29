@@ -14,7 +14,9 @@ fn partial_binary_element_reports_eof_without_advancing_the_position() {
                     (eq (read-byte s nil :done) :done)) 1 0))",
         path.display()
     );
-    let value = runtime.eval(&source).unwrap_or_else(|error| panic!("{source}: {error}"));
+    let value = runtime
+        .eval(&source)
+        .unwrap_or_else(|error| panic!("{source}: {error}"));
     std::fs::remove_file(&path).unwrap_or_else(|error| panic!("cleanup: {error}"));
     assert_eq!(value.as_fixnum(), Some(1));
 }

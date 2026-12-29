@@ -21,7 +21,9 @@ fn gray_input_distinguishes_no_input_character_and_eof() {
                  (equal (multiple-value-list (read-line stream nil :done)) (list :done t))
                  (handler-case (progn (read-line stream) nil) (end-of-file () t)))
             1 0)))"#;
-    let value = runtime.eval(source).unwrap_or_else(|error| panic!("{source}: {error}"));
+    let value = runtime
+        .eval(source)
+        .unwrap_or_else(|error| panic!("{source}: {error}"));
     assert_eq!(value.as_fixnum(), Some(1));
 }
 
@@ -37,7 +39,9 @@ fn gray_position_and_close_propagate_method_errors() {
         (if (and (handler-case (progn (file-position stream) nil) (error () t))
                  (handler-case (progn (close stream) nil) (error () t)))
             1 0)))"#;
-    let value = runtime.eval(source).unwrap_or_else(|error| panic!("{source}: {error}"));
+    let value = runtime
+        .eval(source)
+        .unwrap_or_else(|error| panic!("{source}: {error}"));
     assert_eq!(value.as_fixnum(), Some(1));
 }
 

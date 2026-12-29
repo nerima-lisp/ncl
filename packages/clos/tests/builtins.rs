@@ -143,6 +143,30 @@ fn find_class_uses_current_qualified_and_unqualified_bindings() {
 }
 
 #[test]
+fn cached_class_metadata_survives_collection() {
+    let (runtime, mut ctx) = setup();
+    let class = runtime.class(&mut ctx, "STANDARD-OBJECT").unwrap();
+    let class = ncl_object::HeapRootedWord::new(&ctx, class).unwrap();
+    let metaclass = ncl_clos::class_of(&mut ctx, &runtime, class.get()).unwrap();
+    let metaclass = ncl_object::HeapRootedWord::new(&ctx, metaclass).unwrap();
+    {
+        let mut scope = ncl_object::Scope::new(&mut ctx);
+        let class = scope.root(ncl_object::Local::from_word(class.get()));
+        assert!(ncl_clos::class_is_instantiable_cached(&mut scope, &runtime, class).unwrap());
+    }
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    ncl_object::make_simple_vector(&mut ctx, &runtime, &[Word::NIL]).unwrap();
+    assert_eq!(
+        ncl_clos::class_of(&mut ctx, &runtime, class.get()),
+        Ok(metaclass.get())
+    );
+    let mut scope = ncl_object::Scope::new(&mut ctx);
+    let class = scope.root(ncl_object::Local::from_word(class.get()));
+    assert!(ncl_clos::class_is_instantiable_cached(&mut scope, &runtime, class).unwrap());
+}
+
+#[test]
 fn typep_accepts_optional_environment() {
     let (runtime, mut ctx) = setup();
     let typep = function(&runtime, &mut ctx, "TYPEP");

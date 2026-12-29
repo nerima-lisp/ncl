@@ -448,6 +448,6 @@ pub fn unread(
         | StreamKind::StandardInput
         | StreamKind::StandardOutput
         | StreamKind::StandardError
-        | StreamKind::StandardTwoWay => leaf_unread(ctx, stream),
+        | StreamKind::StandardTwoWay => leaf_unread(ctx, stream, character),
     }
 }

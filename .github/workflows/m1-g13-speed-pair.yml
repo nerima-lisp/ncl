@@ -16,7 +16,7 @@ jobs:
           path: baseline
       - uses: actions/checkout@v4
         with:
-          ref: a7aa0fcb1a2dceb20831123de8c01d6c41dca76f
+          ref: 5a8c614aaeb4551a14c8d34294e2d5f72f1b3501
           path: candidate
       - uses: actions/checkout@v4
         with:
@@ -43,15 +43,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pair"
           python3 .github/prof/m1_g13_ansi.py "$RUNNER_TEMP/pair/ansi-sbcl-time.json" baseline --policy safety-3 --source-revision d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac --command "$SBCL_BIN --script" --cache-dir "$RUNNER_TEMP/ansi" --timeout 60 --jobs 1 --output-prefix "$RUNNER_TEMP/pair/ansi-sbcl" --report "$RUNNER_TEMP/pair/ansi-sbcl.json"
           jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and .[0].status == "passed"' "$RUNNER_TEMP/pair/ansi-sbcl.json" > /dev/null
-          for version in baseline candidate with-vector; do
+          for run in baseline:1 candidate:1 with-vector:1 with-vector:2 candidate:2 candidate:3 with-vector:3; do
+            version="${run%:*}"
+            trial="${run#*:}"
             revision=d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac
-            if [ "$version" = candidate ]; then revision=a7aa0fcb1a2dceb20831123de8c01d6c41dca76f; fi
+            if [ "$version" = candidate ]; then revision=5a8c614aaeb4551a14c8d34294e2d5f72f1b3501; fi
             if [ "$version" = with-vector ]; then revision=3ae05e77fe0e8fad7d6fbcb99a6dbcf0b96d3b8d; fi
             status=0
-            python3 .github/prof/m1_g13_ansi.py "$RUNNER_TEMP/pair/ansi-$version-time.json" compare --policy safety-3 --source-revision "$revision" --command "$GITHUB_WORKSPACE/$version/target/release/ncl --load" --baseline "$RUNNER_TEMP/pair/ansi-sbcl.txt" --test FIND-ALL-SYMBOLS.1 --attempts 1 --cache-dir "$RUNNER_TEMP/ansi" --timeout 60 --jobs 1 --format json --output "$RUNNER_TEMP/pair/ansi-$version.json" || status=$?
+            python3 .github/prof/m1_g13_ansi.py "$RUNNER_TEMP/pair/ansi-$version-$trial-time.json" compare --policy safety-3 --source-revision "$revision" --command "$GITHUB_WORKSPACE/$version/target/release/ncl --load" --baseline "$RUNNER_TEMP/pair/ansi-sbcl.txt" --test FIND-ALL-SYMBOLS.1 --attempts 1 --cache-dir "$RUNNER_TEMP/ansi" --timeout 60 --jobs 1 --format json --output "$RUNNER_TEMP/pair/ansi-$version-$trial.json" || status=$?
             test "$status" -le 1
-            jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and (.[0].status | IN("passed", "failed", "error", "timeout"))' "$RUNNER_TEMP/pair/ansi-$version.json" > /dev/null
-            jq -e '.process_and_setup_seconds > 0' "$RUNNER_TEMP/pair/ansi-$version-time.json" > /dev/null
+            jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and (.[0].status | IN("passed", "failed", "error", "timeout"))' "$RUNNER_TEMP/pair/ansi-$version-$trial.json" > /dev/null
+            jq -e '.process_and_setup_seconds > 0' "$RUNNER_TEMP/pair/ansi-$version-$trial-time.json" > /dev/null
           done
       - uses: actions/upload-artifact@v4
         if: always()

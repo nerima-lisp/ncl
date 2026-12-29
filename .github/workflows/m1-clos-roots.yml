@@ -1,0 +1,43 @@
+name: M1 CLOS root location benchmark
+
+on:
+  push:
+    branches: [lane/m1-clos-roots]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6bd2257cf97c66aaab693e09e74c851686c82763
+          path: baseline
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - name: Check root and codegen behavior
+        run: cargo test --locked -p ncl-codegen
+      - name: Build both revisions
+        run: |
+          cargo build --manifest-path baseline/Cargo.toml --locked --release
+          cargo build --locked --release
+      - name: Obtain pinned corpus
+        run: |
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/corpus")"
+          printf 'CORPUS=%s\n' "$corpus" >> "$GITHUB_ENV"
+      - name: Compare paired preparations
+        run: python3 .github/roots_bench.py "$CORPUS" "$RUNNER_TEMP/roots-bench"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clos-roots-results
+          path: ${{ runner.temp }}/roots-bench/
+          if-no-files-found: warn

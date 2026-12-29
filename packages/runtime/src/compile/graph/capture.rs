@@ -200,7 +200,9 @@ impl Capture {
     }
 
     fn vector(&mut self, runtime: &mut Evaluation<'_>, index: usize) -> Result<Node, RuntimeError> {
-        let package = runtime.access.object
+        let package = runtime
+            .access
+            .object
             .find_package(runtime.context, "COMMON-LISP")
             .ok_or_else(invalid)?;
         let class = Package::from_word(package)
@@ -271,7 +273,11 @@ impl Capture {
         })
     }
 
-    fn hash_table(&mut self, runtime: &mut Evaluation<'_>, index: usize) -> Result<Node, RuntimeError> {
+    fn hash_table(
+        &mut self,
+        runtime: &mut Evaluation<'_>,
+        index: usize,
+    ) -> Result<Node, RuntimeError> {
         let table = HashTable::from_word(self.root(index)?);
         let test = table.test(runtime.context)?;
         let weakness = table.weakness(runtime.context)?;
@@ -304,7 +310,11 @@ impl Capture {
         })
     }
 
-    fn instance(&mut self, runtime: &mut Evaluation<'_>, index: usize) -> Result<Node, RuntimeError> {
+    fn instance(
+        &mut self,
+        runtime: &mut Evaluation<'_>,
+        index: usize,
+    ) -> Result<Node, RuntimeError> {
         let pathname = call(runtime, "PATHNAMEP", &[self.root(index)?])?.0;
         if pathname == Word::NIL {
             let (creation, values) = call(runtime, "MAKE-LOAD-FORM", &[self.root(index)?])?;
@@ -365,7 +375,9 @@ pub(super) fn call(
     arguments: &[Word],
 ) -> Result<(Word, MultipleValues), RuntimeError> {
     let roots = HeapRootedWords::new(runtime.context, arguments)?;
-    let function = runtime.access.object
+    let function = runtime
+        .access
+        .object
         .function(runtime.context, "COMMON-LISP", name)
         .ok_or_else(invalid)?;
     let function = FunctionObject::try_from(function)?;

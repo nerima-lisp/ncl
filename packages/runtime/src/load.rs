@@ -389,4 +389,3 @@ pub fn keyword_name(
         word_string(ctx, symbol_name(ctx, word)?).map_err(|_| ObjectError::TypeError)?,
     ))
 }
-

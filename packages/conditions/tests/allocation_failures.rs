@@ -69,6 +69,18 @@ fn with_restart() -> Result<(Runtime, ThreadContext), ConditionError> {
     Ok((runtime, ctx))
 }
 
+#[test]
+fn restart_lookup_rejects_different_and_invalid_names() -> Result<(), ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    let other = make_string(&mut ctx, &runtime, &['Q'])?;
+    assert_eq!(find_restart(&ctx, other), Ok(None));
+    assert_eq!(
+        find_restart(&ctx, Word::fixnum(5)),
+        Err(ConditionError::Object(ObjectError::TypeError))
+    );
+    Ok(())
+}
+
 fn set_restart_slot(
     ctx: &mut ThreadContext,
     restart: Word,

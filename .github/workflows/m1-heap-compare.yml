@@ -16,6 +16,7 @@ jobs:
       - run: cargo test --locked -p ncl-sys cdr_car_rejects_a_missing_cdr_slot
       - run: cargo test --locked -p ncl-object paired_cons_reads_preserve_checks_and_survive_collection
       - run: cargo test --locked -p ncl-clos stored_cache_after_other_properties_survives_collection
+      - run: cargo test --locked -p ncl-runtime rest_list_mixed_arguments_survive_gc_and_forwarding
   compare:
     needs: targeted-test
     runs-on: ubuntu-24.04

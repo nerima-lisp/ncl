@@ -146,3 +146,64 @@ pub fn make_file_stream(
     }
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{FileAttributes, FileStreamSpec, StreamKind, make_file_stream};
+    use ncl_object::{Runtime, ThreadContext, Word};
+
+    fn attributes() -> FileAttributes {
+        FileAttributes {
+            pathname: Word::NIL,
+            direction: Word::NIL,
+            element_type: Word::NIL,
+            external_format: Word::NIL,
+        }
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn unrepresentable_initial_position_is_rejected() {
+        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let mut ctx = ThreadContext::new();
+        let spec = FileStreamSpec {
+            path: "unused",
+            kind: StreamKind::FileInput,
+            closed: false,
+            position: usize::MAX,
+            element: 0,
+            contents: &[],
+            interactive: false,
+            file: None,
+        };
+        assert!(make_file_stream(&mut ctx, &runtime, attributes(), spec).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn failed_stream_allocation_releases_its_file() {
+        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let mut ctx = ThreadContext::new();
+        let path = std::env::temp_dir().join(format!("ncl-stream-allocation-{}", std::process::id()));
+        std::fs::write(&path, b"content").unwrap_or_else(|error| panic!("fixture: {error}"));
+        let file = std::fs::File::open(&path).unwrap_or_else(|error| panic!("open: {error}"));
+        let spec = FileStreamSpec {
+            path: path.to_str().unwrap_or_else(|| panic!("non-UTF-8 path")),
+            kind: StreamKind::FileInput,
+            closed: false,
+            position: 0,
+            element: 0,
+            contents: &[],
+            interactive: false,
+            file: Some(file),
+        };
+        assert!(make_file_stream(&mut ctx, &runtime, attributes(), spec).is_err());
+        let held = std::fs::read_dir("/proc/self/fd")
+            .unwrap_or_else(|error| panic!("descriptors: {error}"))
+            .filter_map(Result::ok)
+            .filter_map(|entry| std::fs::read_link(entry.path()).ok())
+            .any(|target| target == path);
+        std::fs::remove_file(&path).unwrap_or_else(|error| panic!("cleanup: {error}"));
+        assert!(!held, "failed allocation retained the open file");
+    }
+}

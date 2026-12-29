@@ -139,10 +139,10 @@ pub fn make_file_stream(
         )?
         .into())
     });
-    if result.is_err() {
-        if let Some((epoch, id)) = handle {
-            super::handles::remove(epoch, id)?;
-        }
+    if result.is_err()
+        && let Some((epoch, id)) = handle
+    {
+        super::handles::remove(epoch, id)?;
     }
     result
 }

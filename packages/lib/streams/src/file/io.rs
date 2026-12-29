@@ -113,11 +113,12 @@ pub fn unread_interactive(
         return Ok(false);
     }
     let handle = super::handles::get(ctx, state)?;
-    let mut queue = handle.io.lock().map_err(|_| ObjectError::Layout)?;
     let mut bytes = [0; 4];
+    let mut queue = handle.io.lock().map_err(|_| ObjectError::Layout)?;
     for byte in character.encode_utf8(&mut bytes).as_bytes().iter().rev() {
         queue.push_front(*byte);
     }
+    drop(queue);
     Ok(true)
 }
 

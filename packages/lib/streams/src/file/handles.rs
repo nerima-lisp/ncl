@@ -2,7 +2,7 @@ use super::{ObjectError, ThreadContext, Word, simple_vector_ref};
 use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
-use std::hash::{BuildHasher, Hash, Hasher};
+use std::hash::BuildHasher;
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub struct OpenFile {
@@ -19,9 +19,8 @@ struct Handles {
 fn handles() -> &'static Mutex<Handles> {
     static TABLE: OnceLock<Mutex<Handles>> = OnceLock::new();
     TABLE.get_or_init(|| {
-        let mut hasher = RandomState::new().build_hasher();
-        0_u8.hash(&mut hasher);
-        let epoch = i64::try_from(hasher.finish() & ((1_u64 << 60) - 1)).unwrap_or(0);
+        let epoch = i64::try_from(RandomState::new().hash_one(0_u8) & ((1_u64 << 60) - 1))
+            .unwrap_or(0);
         Mutex::new(Handles {
             epoch,
             next: 0,

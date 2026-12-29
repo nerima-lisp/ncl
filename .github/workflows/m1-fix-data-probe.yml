@@ -22,6 +22,6 @@ jobs:
           toolchain: 1.98.0
       - name: Set probe depth and print results
         run: >-
-          python3 -c 'import os,pathlib; p=pathlib.Path("tests/control_stack.rs"); s=p.read_text(); a="const EVAL_DEPTH: usize = 200_000;"; b="let result = eval(form);"; assert s.count(a)==1 and s.count(b)==1; s=s.replace(a,"const EVAL_DEPTH: usize = "+os.environ["PROBE_DEPTH"]+";"); s=s.replace(b,b+" println!(\"probe-result: {}\", String::from_utf8_lossy(&result.stdout).trim());"); p.write_text(s)'
+          python3 -c 'import os,pathlib; p=pathlib.Path("tests/control_stack.rs"); s=p.read_text(); a="const EVAL_DEPTH: usize = 200_000;"; b="fn assert_prints(form: &str, expected: &str) {\n    let result = eval(form);"; assert s.count(a)==1 and s.count(b)==1; s=s.replace(a,"const EVAL_DEPTH: usize = "+os.environ["PROBE_DEPTH"]+";"); s=s.replace(b,b+" println!(\"probe-result: {}\", String::from_utf8_lossy(&result.stdout).trim());"); p.write_text(s)'
       - name: Run nested evaluation test
         run: /usr/bin/time -p cargo test --locked --profile ${{ matrix.profile }} --test control_stack evaluating_a_deeply_nested_form_signals_the_condition -- --exact --nocapture

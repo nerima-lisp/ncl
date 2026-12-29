@@ -194,6 +194,116 @@ fn rename_reservation_permission_error_preserves_the_original() {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn rename_does_not_replace_a_dangling_symlink() {
+    use std::os::unix::fs::symlink;
+
+    let mut lisp = Lisp::new();
+    let directory = temporary("rename-dangling-symlink");
+    std::fs::create_dir(&directory).unwrap();
+    let target = directory.join("missing");
+    let link = directory.join("link");
+    symlink(&target, &link).unwrap();
+    let path = lisp.string(link.to_str().unwrap());
+    for direction in ["OUTPUT", "IO"] {
+        let options = [
+            ("DIRECTION", direction),
+            ("IF-EXISTS", "RENAME"),
+            ("IF-DOES-NOT-EXIST", "CREATE"),
+        ];
+        assert!(lisp.open(path, &options).is_err());
+        assert_eq!(std::fs::read_link(&link).unwrap(), target);
+        assert!(!target.exists());
+        assert!(!directory.join("link.ncl-backup-0").exists());
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn opening_a_directory_for_file_io_preserves_its_contents() {
+    let mut lisp = Lisp::new();
+    let directory = temporary("open-directory-io");
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(directory.join("content"), b"original").unwrap();
+    let path = lisp.string(directory.to_str().unwrap());
+    for direction in ["INPUT", "OUTPUT", "IO"] {
+        let options = [("DIRECTION", direction), ("IF-EXISTS", "OVERWRITE")];
+        assert!(lisp.open(path, &options).is_err(), "{direction}");
+        assert_eq!(std::fs::read(directory.join("content")).unwrap(), b"original");
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn rename_metadata_permission_error_is_not_treated_as_missing() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut lisp = Lisp::new();
+    let directory = temporary("rename-metadata-permission");
+    std::fs::create_dir(&directory).unwrap();
+    let file = directory.join("data");
+    std::fs::write(&file, b"original").unwrap();
+    let path = lisp.string(file.to_str().unwrap());
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let probe = std::fs::metadata(&file);
+    let options = [
+        ("DIRECTION", "OUTPUT"),
+        ("IF-EXISTS", "RENAME"),
+        ("IF-DOES-NOT-EXIST", "NIL"),
+    ];
+    let result = lisp.open(path, &options);
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(matches!(probe, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied));
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"original");
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn non_symbol_open_options_do_not_modify_the_file() {
+    let mut lisp = Lisp::new();
+    let file = temporary("open-invalid-policy");
+    std::fs::write(&file, b"original").unwrap();
+    let path = lisp.string(file.to_str().unwrap());
+    let direction = lisp.keyword("DIRECTION");
+    let output = lisp.keyword("OUTPUT");
+    let invalid = lisp.word(Word::fixnum(42));
+    for name in ["IF-EXISTS", "IF-DOES-NOT-EXIST"] {
+        let option = lisp.keyword(name);
+        lisp.rejects("OPEN", &[path, direction, output, option, invalid]);
+        assert_eq!(std::fs::read(&file).unwrap(), b"original");
+    }
+    std::fs::remove_file(file).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn failed_fifo_seeks_keep_the_stream_position() {
+    let mut lisp = Lisp::new();
+    let file = temporary("io-fifo-seek");
+    let status = std::process::Command::new("python3")
+        .args(["-I", "-c", "import os,sys; os.mkfifo(sys.argv[1])"])
+        .arg(&file)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let path = lisp.string(file.to_str().unwrap());
+    let options = [("DIRECTION", "IO"), ("IF-EXISTS", "OVERWRITE")];
+    let stream = lisp.open(path, &options).unwrap();
+    let stream = lisp.keep(stream);
+    let letter = lisp.word(character('a'));
+    let byte = lisp.word(Word::fixnum(97));
+    lisp.rejects("READ-CHAR", &[stream]);
+    lisp.rejects("READ-BYTE", &[stream]);
+    lisp.rejects("WRITE-CHAR", &[letter, stream]);
+    lisp.rejects("WRITE-BYTE", &[byte, stream]);
+    assert_eq!(lisp.apply("FILE-POSITION", &[stream]), Word::fixnum(0));
+    assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
+    std::fs::remove_file(file).unwrap();
+}
+
 #[test]
 fn malformed_utf8_is_rejected_for_input_and_io_files() {
     let mut lisp = Lisp::new();

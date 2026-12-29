@@ -143,7 +143,11 @@ fn warm_make_instance_observes_unbound_inner_functions() {
 
 #[test]
 fn warm_make_instance_calls_replaced_inner_functions() {
-    for name in ["allocate-instance", "initialize-instance", "shared-initialize"] {
+    for name in [
+        "allocate-instance",
+        "initialize-instance",
+        "shared-initialize",
+    ] {
         let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
         for form in [
             "(defclass ncl-replaced-inner () ())",
@@ -151,7 +155,9 @@ fn warm_make_instance_calls_replaced_inner_functions() {
             "(make-instance 'ncl-replaced-inner)",
             "(make-instance 'ncl-replaced-inner)",
         ] {
-            runtime.eval(form).unwrap_or_else(|error| panic!("{form}: {error}"));
+            runtime
+                .eval(form)
+                .unwrap_or_else(|error| panic!("{form}: {error}"));
         }
         let form = format!(
             "(let ((old (fdefinition '{name}))) \
@@ -163,7 +169,9 @@ fn warm_make_instance_calls_replaced_inner_functions() {
                         *ncl-inner-called*) \
                  (setf (fdefinition '{name}) old)))"
         );
-        let result = runtime.eval(&form).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let result = runtime
+            .eval(&form)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
         assert_eq!(result, Word::TRUE, "{name}");
     }
 }

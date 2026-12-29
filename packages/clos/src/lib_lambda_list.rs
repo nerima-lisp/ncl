@@ -213,7 +213,7 @@ fn check_generic_call<'ctx>(
         CallKeywords::Any => (true, Vec::new()),
         CallKeywords::Only(keywords) => (false, keywords),
     };
-    let allow = existing_or_intern(scope, runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;
+    let allow = allow_other_keys_symbol(scope, runtime)?;
     let words = arguments
         .iter()
         .skip(positional)
@@ -223,13 +223,12 @@ fn check_generic_call<'ctx>(
     if !remainder.is_empty() {
         return Err(defgeneric_program_error(scope));
     }
-    let allow = scope.get(allow).as_word();
     any_keyword |= pairs
         .iter()
-        .find(|[key, _]| *key == allow)
+        .find(|[key, _]| Some(*key) == allow)
         .is_some_and(|[_, value]| *value != Word::NIL);
     for &[key, _] in pairs {
-        if !any_keyword && key != allow && !contains_word(scope, &keywords, key) {
+        if !any_keyword && Some(key) != allow && !contains_word(scope, &keywords, key) {
             return Err(defgeneric_program_error(scope));
         }
     }
@@ -379,17 +378,17 @@ pub fn check_initialization_arguments<'ctx>(
     initargs: &ncl_object::HandleVec<'ctx>,
     accepted: ncl_object::Handle<'ctx>,
 ) -> Result<(), ObjectError> {
-    let allow = existing_or_intern(scope, runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;
+    let allow = allow_other_keys_symbol(scope, runtime)?;
     let words = handle_words(scope, initargs);
     let (pairs, remainder) = words.as_chunks::<2>();
     if !remainder.is_empty() {
         return Err(defgeneric_program_error(scope));
     }
-    let [allow, accepted] = [allow, accepted].map(|handle| scope.get(handle).as_word());
+    let accepted = scope.get(accepted).as_word();
     let any_keyword = accepted == Word::TRUE
         || pairs
             .iter()
-            .find(|[key, _]| *key == allow)
+            .find(|[key, _]| Some(*key) == allow)
             .is_some_and(|[_, value]| *value != Word::NIL);
     if any_keyword {
         return Ok(());
@@ -397,12 +396,22 @@ pub fn check_initialization_arguments<'ctx>(
     let accepted = form_elements(scope.context(), accepted)?;
     if pairs
         .iter()
-        .all(|[key, _]| *key == allow || accepted.contains(key))
+        .all(|[key, _]| Some(*key) == allow || accepted.contains(key))
     {
         Ok(())
     } else {
         Err(defgeneric_program_error(scope))
     }
+}
+
+fn allow_other_keys_symbol(
+    scope: &mut Scope<'_>,
+    runtime: &Runtime,
+) -> Result<Option<Word>, ObjectError> {
+    let package = runtime.find_package(scope.context(), "KEYWORD").ok_or(ObjectError::Layout)?;
+    Ok(Package::from_word(package)
+        .find_symbol_by_name(scope.context_mut(), "ALLOW-OTHER-KEYS")?
+        .map(|(symbol, _)| symbol))
 }
 
 /// The lambda list of a generic function that DEFMETHOD creates: the method's

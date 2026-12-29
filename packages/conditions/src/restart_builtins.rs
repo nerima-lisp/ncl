@@ -117,10 +117,16 @@ fn find_restart_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let designator = args.required(0)?;
-    if !is_symbol(ctx, designator) {
-        return Ok(designator);
-    }
     let condition = args.get(1).unwrap_or(Word::NIL);
+    if !is_symbol(ctx, designator) {
+        let designator = HeapRootedWord::new(ctx, designator)?;
+        let restarts =
+            crate::restart::applicable_restarts(ctx, condition).map_err(condition_object_error)?;
+        return Ok(restarts
+            .iter()
+            .find(|restart| restart.get() == designator.get())
+            .map_or(Word::NIL, |restart| restart.get()));
+    }
     applicable_restart(ctx, designator, condition)
         .map(|found| found.unwrap_or(Word::NIL))
         .map_err(condition_object_error)

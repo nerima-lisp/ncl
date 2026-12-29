@@ -230,13 +230,15 @@ fn elf_relocation_kind_validation_is_target_specific() {
 fn elf_validator_checks_architecture_and_reader_alias() {
     let bytes = object().write().expect("valid ELF");
     assert_eq!(ElfReader::validate(&bytes, ElfArchitecture::X86_64), Ok(()));
-    let mut previous_layout = bytes.clone();
-    previous_layout[60..62].copy_from_slice(&9u16.to_le_bytes());
-    previous_layout[62..64].copy_from_slice(&8u16.to_le_bytes());
-    assert_eq!(
-        ElfReader::validate(&previous_layout, ElfArchitecture::X86_64),
-        Ok(())
-    );
+    for count in [0u16, 1, 9, 11, u16::MAX] {
+        let mut invalid = bytes.clone();
+        invalid[60..62].copy_from_slice(&count.to_le_bytes());
+        assert_eq!(
+            ElfReader::validate(&invalid, ElfArchitecture::X86_64),
+            Err(ObjectError::InvalidStructure("invalid ELF section table")),
+            "section count {count}"
+        );
+    }
     assert_eq!(
         validate_elf(&bytes, ElfArchitecture::Aarch64),
         Err(ObjectError::InvalidField {

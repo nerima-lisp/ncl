@@ -3,9 +3,9 @@
 use super::{Lisp, character};
 use ncl_object::{
     ArrayElementType, ObjectError, Word, car, make_simple_vector, make_specialized_array,
-    specialized_array_ref,
+    simple_vector_ref, simple_vector_set, specialized_array_ref,
 };
-use ncl_streams::make_stream;
+use ncl_streams::{Stream, make_stream, stream_state};
 
 impl Lisp {
     fn keyword(&mut self, name: &str) -> usize {
@@ -96,6 +96,165 @@ fn open_honors_existence_policies() {
     let options = [("DIRECTION", "PROBE"), ("IF-DOES-NOT-EXIST", "CREATE")];
     assert!(lisp.open(path, &options).is_ok());
     std::fs::remove_file(&file).unwrap();
+}
+
+#[test]
+fn rename_missing_policies_leave_no_unexpected_files() {
+    let mut lisp = Lisp::new();
+    let file = temporary("rename-missing-policies");
+    let _ = std::fs::remove_file(&file);
+    let path = lisp.string(file.to_str().unwrap());
+    for direction in ["OUTPUT", "IO"] {
+        let options = [
+            ("DIRECTION", direction),
+            ("IF-EXISTS", "RENAME"),
+            ("IF-DOES-NOT-EXIST", "NIL"),
+        ];
+        assert_eq!(lisp.open(path, &options), Ok(Word::NIL));
+        assert!(!file.exists());
+        let options = [options[0], options[1], ("IF-DOES-NOT-EXIST", "ERROR")];
+        assert!(lisp.open(path, &options).is_err());
+        assert!(!file.exists());
+        let options = [options[0], options[1], ("IF-DOES-NOT-EXIST", "CREATE")];
+        let stream = lisp.open(path, &options).unwrap();
+        let stream = lisp.keep(stream);
+        assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
+        assert_eq!(std::fs::read(&file).unwrap(), b"");
+        std::fs::remove_file(&file).unwrap();
+    }
+}
+
+#[test]
+fn rename_with_all_backup_names_taken_preserves_every_file() {
+    let mut lisp = Lisp::new();
+    let directory = temporary("rename-exhausted");
+    std::fs::create_dir(&directory).unwrap();
+    let file = directory.join("data");
+    std::fs::write(&file, b"original").unwrap();
+    for index in 0..1024 {
+        std::fs::write(directory.join(format!("data.ncl-backup-{index}")), b"reserved").unwrap();
+    }
+    let path = lisp.string(file.to_str().unwrap());
+    let options = [("DIRECTION", "OUTPUT"), ("IF-EXISTS", "RENAME")];
+    assert!(lisp.open(path, &options).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"original");
+    for index in 0..1024 {
+        assert_eq!(
+            std::fs::read(directory.join(format!("data.ncl-backup-{index}"))).unwrap(),
+            b"reserved"
+        );
+    }
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn rename_of_a_directory_preserves_it_and_removes_the_reservation() {
+    let mut lisp = Lisp::new();
+    let directory = temporary("rename-directory");
+    std::fs::create_dir(&directory).unwrap();
+    let target = directory.join("data");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::write(target.join("content"), b"original").unwrap();
+    let path = lisp.string(target.to_str().unwrap());
+    let options = [("DIRECTION", "OUTPUT"), ("IF-EXISTS", "RENAME")];
+    assert!(lisp.open(path, &options).is_err());
+    assert_eq!(std::fs::read(target.join("content")).unwrap(), b"original");
+    assert!(!directory.join("data.ncl-backup-0").exists());
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn rename_reservation_permission_error_preserves_the_original() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut lisp = Lisp::new();
+    let directory = temporary("rename-permission");
+    std::fs::create_dir(&directory).unwrap();
+    let file = directory.join("data");
+    let reservation = directory.join("data.ncl-backup-0");
+    std::fs::write(&file, b"original").unwrap();
+    let path = lisp.string(file.to_str().unwrap());
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let probe = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&reservation);
+    let options = [("DIRECTION", "OUTPUT"), ("IF-EXISTS", "RENAME")];
+    let result = lisp.open(path, &options);
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(matches!(probe, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied));
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"original");
+    assert!(!reservation.exists());
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn malformed_utf8_is_rejected_for_input_and_io_files() {
+    let mut lisp = Lisp::new();
+    let file = temporary("malformed-utf8-file");
+    for octets in [
+        &[0xff][..],
+        &[0xc2],
+        &[0xe2, 0x28, 0xa1],
+        &[0xf4, 0x90, 0x80, 0x80],
+    ] {
+        for direction in ["INPUT", "IO"] {
+            std::fs::write(&file, octets).unwrap();
+            let path = lisp.string(file.to_str().unwrap());
+            let stream = lisp.open(path, &[("DIRECTION", direction)]).unwrap();
+            let stream = lisp.keep(stream);
+            lisp.rejects("READ-CHAR", &[stream]);
+            assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
+            assert_eq!(std::fs::read(&file).unwrap(), octets);
+        }
+    }
+    std::fs::remove_file(&file).unwrap();
+}
+
+#[test]
+fn stale_file_handle_cannot_reach_another_open_stream() {
+    let mut lisp = Lisp::new();
+    let first = temporary("stale-handle-first");
+    let second = temporary("stale-handle-second");
+    std::fs::write(&first, b"abc").unwrap();
+    std::fs::write(&second, b"xyz").unwrap();
+    let first_path = lisp.string(first.to_str().unwrap());
+    let second_path = lisp.string(second.to_str().unwrap());
+    let first_stream = lisp.open(first_path, &[("DIRECTION", "IO")]).unwrap();
+    let first_stream = lisp.keep(first_stream);
+    let second_stream = lisp.open(second_path, &[("DIRECTION", "IO")]).unwrap();
+    let second_stream = lisp.keep(second_stream);
+    let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(first_stream))).unwrap();
+    let epoch = simple_vector_ref(&lisp.ctx, state, 5).unwrap();
+    let id = simple_vector_ref(&lisp.ctx, state, 6).unwrap();
+    let stale_epoch = Word::fixnum(epoch.as_fixnum().unwrap() ^ 1);
+    let nil = lisp.word(Word::NIL);
+    let end = lisp.keyword("END");
+    let letter = lisp.word(character('q'));
+    let byte = lisp.word(Word::fixnum(113));
+    for (slot, stale, original) in [(5, stale_epoch, epoch), (6, Word::fixnum(-1), id)] {
+        let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(first_stream))).unwrap();
+        simple_vector_set(&mut lisp.ctx, state, slot, stale).unwrap();
+        for name in ["READ-CHAR", "READ-BYTE", "FINISH-OUTPUT", "FILE-LENGTH"] {
+            lisp.rejects(name, &[first_stream]);
+        }
+        lisp.rejects("PEEK-CHAR", &[nil, first_stream]);
+        lisp.rejects("WRITE-CHAR", &[letter, first_stream]);
+        lisp.rejects("WRITE-BYTE", &[byte, first_stream]);
+        lisp.rejects("FILE-POSITION", &[first_stream, end]);
+        assert_eq!(std::fs::read(&first).unwrap(), b"abc");
+        assert_eq!(std::fs::read(&second).unwrap(), b"xyz");
+        let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(first_stream))).unwrap();
+        simple_vector_set(&mut lisp.ctx, state, slot, original).unwrap();
+    }
+    assert_eq!(lisp.apply("READ-CHAR", &[first_stream]), character('a'));
+    assert_eq!(lisp.apply("READ-CHAR", &[second_stream]), character('x'));
+    assert_eq!(lisp.apply("CLOSE", &[first_stream]), Word::TRUE);
+    assert_eq!(lisp.apply("CLOSE", &[second_stream]), Word::TRUE);
+    std::fs::remove_file(first).unwrap();
+    std::fs::remove_file(second).unwrap();
 }
 
 #[test]

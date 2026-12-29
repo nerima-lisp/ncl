@@ -1,0 +1,132 @@
+name: M1 GF performance measurement
+on:
+  push:
+    branches: [lane/m1-gf-impl-r2-measure]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6bd2257cf97c66aaab693e09e74c851686c82763
+          path: baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: d047d1a023e54715e26a10261b3016317d7d79b9
+          path: previous
+      - uses: actions/checkout@v4
+        with:
+          ref: 92e86b887e36f86da41f8aa10ea1b49b334ff39a
+          path: candidate
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build all versions
+        run: |
+          set -euo pipefail
+          for version in baseline previous candidate; do
+            cargo build --manifest-path "$version/Cargo.toml" --locked --release
+          done
+      - name: Measure five alternating pairs per version and benchmark
+        run: |
+          set -euo pipefail
+          corpus="$(PYTHONPATH=candidate/scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          mkdir -p "$RUNNER_TEMP/gf-measure"
+          for benchmark in CLOS/simple-instantiate CLOS/instantiate CLOS/methodcalls; do
+            key="${benchmark#CLOS/}"
+            for round in 1 2 3 4 5; do
+              for pair in previous candidate; do
+                for version in baseline "$pair"; do
+              if python3 candidate/conformance/cl-bench/driver_supervisor.py \
+                --engine ncl --runner "$GITHUB_WORKSPACE/$version/target/release/ncl" \
+                --driver candidate/conformance/cl-bench/ncl-driver.lisp --cwd "$corpus" \
+                --runs 1 --minimum-sample-seconds 0.1 --child-timeout-seconds 300 \
+                --include-sample-metadata "$benchmark" \
+                > "$RUNNER_TEMP/gf-measure/$key-$pair-$version-$round.json"; then
+                printf '0\n' > "$RUNNER_TEMP/gf-measure/$key-$pair-$version-$round.exit"
+              else
+                status=$?
+                printf '%s\n' "$status" > "$RUNNER_TEMP/gf-measure/$key-$pair-$version-$round.exit"
+              fi
+                done
+              done
+            done
+          done
+          python3 - "$RUNNER_TEMP/gf-measure" <<'PY'
+          import json, math, statistics, sys
+          from pathlib import Path
+
+          directory = Path(sys.argv[1])
+          values = {}
+          wall_times = {}
+          outside_samples = {}
+          errors = []
+          for benchmark in ("simple-instantiate", "instantiate", "methodcalls"):
+            values[benchmark] = {}
+            wall_times[benchmark] = {}
+            outside_samples[benchmark] = {}
+            for pair in ("previous", "candidate"):
+              values[benchmark][pair] = {}
+              wall_times[benchmark][pair] = {}
+              outside_samples[benchmark][pair] = {}
+              for version in ("baseline", pair):
+                values[benchmark][pair][version] = []
+                wall_times[benchmark][pair][version] = []
+                outside_samples[benchmark][pair][version] = []
+                for round in range(1, 6):
+                  try:
+                      stem = f"{benchmark}-{pair}-{version}-{round}"
+                      status = (directory / f"{stem}.exit").read_text().strip()
+                      if status != "0":
+                          raise ValueError(f"supervisor exit {status}")
+                      report = json.loads((directory / f"{stem}.json").read_text())
+                      row = report["benchmarks"][f"CLOS/{benchmark}"]
+                      if row["status"] != "passed" or len(row["times"]) != 1:
+                          raise ValueError("invalid measurement")
+                      sample = row["times"][0]
+                      if isinstance(sample, bool) or not isinstance(sample, (int, float)) or not math.isfinite(sample) or sample <= 0:
+                          raise ValueError("invalid measurement value")
+                      wall = row["wall_time_seconds"]
+                      metadata = row["sample_metadata"]
+                      if isinstance(wall, bool) or not isinstance(wall, (int, float)) or not math.isfinite(wall) or wall <= 0 or len(metadata) != 1:
+                          raise ValueError("invalid wall time or sample metadata")
+                      duration = metadata[0]["duration_seconds"]
+                      repetitions = metadata[0]["repetitions"]
+                      minimum_met = metadata[0]["minimum_duration_met"]
+                      if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration <= 0 or duration > wall:
+                          raise ValueError("invalid sample duration")
+                      if isinstance(repetitions, bool) or not isinstance(repetitions, int) or repetitions < 1 or not isinstance(minimum_met, bool):
+                          raise ValueError("invalid sample metadata")
+                      if not math.isclose(sample, duration / repetitions, rel_tol=1e-6, abs_tol=1e-12):
+                          raise ValueError("sample and duration disagree")
+                      values[benchmark][pair][version].append(sample)
+                      wall_times[benchmark][pair][version].append(wall)
+                      outside_samples[benchmark][pair][version].append(wall - duration)
+                  except (OSError, ValueError, KeyError, TypeError) as error:
+                      errors.append(f"{benchmark} {pair} {version} {round}: {error}")
+          ratios = {} if errors else {
+              benchmark: {
+                  pair: statistics.median(values[benchmark][pair][pair]) / statistics.median(values[benchmark][pair]["baseline"])
+                  for pair in ("previous", "candidate")
+              }
+              for benchmark in values
+          }
+          result = {"values": values, "wall_times": wall_times, "outside_samples": outside_samples, "median_ratios": ratios, "limit": 2.0, "errors": errors}
+          (directory / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
+          print(json.dumps(result, indent=2))
+          if errors or ratios["simple-instantiate"]["candidate"] > 2.0:
+              raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-gf-performance
+          path: ${{ runner.temp }}/gf-measure/
+          if-no-files-found: error

@@ -82,7 +82,8 @@ pub fn take_octets(
                     if file.read(&mut byte).map_err(|_| ObjectError::Layout)? == 0 {
                         break;
                     }
-                    octets.push(byte[0]);
+                    let [value] = byte;
+                    octets.push(value);
                 }
             }
         } else {

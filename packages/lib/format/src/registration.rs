@@ -189,6 +189,7 @@ fn format_to_stream(
     if !records_layout(&stream) {
         let line_start = ncl_lib_streams::character::known_output_line_start(
             ctx,
+            runtime,
             ncl_lib_streams::Stream::from_word(stream.get()),
         )?;
         let (output, consumed) = render(

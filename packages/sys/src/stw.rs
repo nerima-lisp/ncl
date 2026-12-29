@@ -164,6 +164,7 @@ impl Heap {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             thread.state = SafepointState::Collector;
         }
+        let measurement_started = std::time::Instant::now();
         self.begin_collection(thread);
         {
             let _stop_world = self
@@ -175,6 +176,7 @@ impl Heap {
         let collection_result = self.collect_with_decommit(full, decommit_group);
         self.reset_allocation_debt();
         self.end_collection();
+        eprintln!("WALK_DIAG_GC_NS {}", measurement_started.elapsed().as_nanos());
         self.synchronize_retired_code(thread);
         let _stop_world = self
             .stop_world

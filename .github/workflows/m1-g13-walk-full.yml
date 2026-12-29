@@ -1,0 +1,36 @@
+name: M1 G13 WALK full diagnostics
+on:
+  push:
+    branches: [lane/m1-g13-walk-full]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Build diagnostic NCL
+        run: cargo build --locked --release
+      - name: Measure full passes without a child timeout
+        run: |
+          set -euo pipefail
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          mkdir -p "$RUNNER_TEMP/walk-full"
+          python3 .github/prof/m1_g13_walk_full.py sbcl "$SBCL_BIN" "$corpus" "$RUNNER_TEMP/walk-full" sbcl
+          python3 .github/prof/m1_g13_walk_full.py ncl "$GITHUB_WORKSPACE/target/release/ncl" "$corpus" "$RUNNER_TEMP/walk-full" ncl
+          python3 .github/prof/m1_g13_walk_full.py ncl "$GITHUB_WORKSPACE/target/release/ncl" "$corpus" "$RUNNER_TEMP/walk-full" gc64
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-g13-walk-full
+          path: ${{ runner.temp }}/walk-full/
+          if-no-files-found: error

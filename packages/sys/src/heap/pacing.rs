@@ -24,7 +24,11 @@ impl Default for HeapConfig {
     fn default() -> Self {
         Self {
             dynamic_space_size: DynamicSpaceSize::DEFAULT.bytes(),
-            bytes_considered_between_gcs: DEFAULT_COLLECTION_INTERVAL,
+            bytes_considered_between_gcs: if std::env::var_os("NCL_WALK_DIAG_GC_64M").is_some() {
+                64 * 1024 * 1024
+            } else {
+                DEFAULT_COLLECTION_INTERVAL
+            },
         }
     }
 }
@@ -91,7 +95,7 @@ impl super::Heap {
             .checked_add(bytes)
             .is_none_or(|debt| debt > interval);
         over_debt
-            || (interval <= DEFAULT_COLLECTION_INTERVAL
+            || (interval <= 64 * 1024 * 1024
                 && self
                     .pacing
                     .available_after_collection

@@ -468,7 +468,8 @@ mod tests {
     fn find_restart_rejects_an_unregistered_context() -> Result<(), ObjectError> {
         let runtime = Runtime::new()?;
         let mut ctx = ThreadContext::new();
-        let args = BuiltinArgs::new(&[Word::fixnum(1)]);
+        let words = [Word::fixnum(1)];
+        let args = BuiltinArgs::new(&words);
         assert_eq!(
             find_restart_builtin(&mut ctx, &runtime, &args, &mut MultipleValues::new()),
             Err(ObjectError::Layout)

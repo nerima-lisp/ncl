@@ -35,7 +35,7 @@ fn elf_symbol_references_output_section_index() {
     ))
     .expect("section offset fits usize");
     let symtab = usize::try_from(u64::from_le_bytes(
-        bytes[shoff + 6 * 64 + 24..shoff + 6 * 64 + 32]
+        bytes[shoff + 7 * 64 + 24..shoff + 7 * 64 + 32]
             .try_into()
             .expect("symbol offset"),
     ))
@@ -52,10 +52,17 @@ fn elf_relocates_rodata_to_external_symbol() {
         bytes: vec![0; 8],
     });
     input.symbols.push(ElfSymbol {
-        name: "loader".into(),
-        section: None,
+        name: "local".into(),
+        section: Some(SectionId(1)),
         value: 0,
-        global: true,
+        global: false,
+    });
+    input.relocations.push(Relocation {
+        section: SectionId(1),
+        offset: 0,
+        kind: RelocKind::Abs64,
+        symbol: SymbolRef::Local(1),
+        addend: 0,
     });
     input.relocations.push(Relocation {
         section: SectionId(2),
@@ -95,11 +102,52 @@ fn elf_relocates_rodata_to_external_symbol() {
             .try_into()
             .expect("relocation info"),
     );
-    assert_eq!(info >> 32, 2);
+    assert_eq!(info >> 32, 3);
     assert_eq!(
         u32::from_le_bytes(bytes[header + 44..header + 48].try_into().expect("target")),
         2
     );
+    let symtab = shoff + 7 * 64;
+    assert_eq!(
+        u32::from_le_bytes(
+            bytes[symtab + 44..symtab + 48]
+                .try_into()
+                .expect("first global")
+        ),
+        2
+    );
+    let symtab_offset = usize::try_from(u64::from_le_bytes(
+        bytes[symtab + 24..symtab + 32]
+            .try_into()
+            .expect("symbol table"),
+    ))
+    .expect("offset fits usize");
+    let strtab = shoff + 8 * 64;
+    let strtab_offset = usize::try_from(u64::from_le_bytes(
+        bytes[strtab + 24..strtab + 32]
+            .try_into()
+            .expect("string table"),
+    ))
+    .expect("offset fits usize");
+    let name_offset = u32::from_le_bytes(
+        bytes[symtab_offset + 3 * 24..symtab_offset + 3 * 24 + 4]
+            .try_into()
+            .expect("external name"),
+    ) as usize;
+    assert!(bytes[strtab_offset + name_offset..].starts_with(b"loader\0"));
+    let text_rela = shoff + 4 * 64;
+    let text_offset = usize::try_from(u64::from_le_bytes(
+        bytes[text_rela + 24..text_rela + 32]
+            .try_into()
+            .expect("text relocation"),
+    ))
+    .expect("offset fits usize");
+    let text_info = u64::from_le_bytes(
+        bytes[text_offset + 8..text_offset + 16]
+            .try_into()
+            .expect("text relocation info"),
+    );
+    assert_eq!(text_info >> 32, 1);
 }
 
 #[test]
@@ -200,6 +248,13 @@ fn elf_relocation_kind_validation_is_target_specific() {
 fn elf_validator_checks_architecture_and_reader_alias() {
     let bytes = object().write().expect("valid ELF");
     assert_eq!(ElfReader::validate(&bytes, ElfArchitecture::X86_64), Ok(()));
+    let mut previous_layout = bytes.clone();
+    previous_layout[60..62].copy_from_slice(&9u16.to_le_bytes());
+    previous_layout[62..64].copy_from_slice(&8u16.to_le_bytes());
+    assert_eq!(
+        ElfReader::validate(&previous_layout, ElfArchitecture::X86_64),
+        Ok(())
+    );
     assert_eq!(
         validate_elf(&bytes, ElfArchitecture::Aarch64),
         Err(ObjectError::InvalidField {

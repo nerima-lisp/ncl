@@ -14,6 +14,97 @@ fn object() -> ElfObject {
 }
 
 #[test]
+fn local_global_and_external_relocations_keep_their_symbols() {
+    let mut value = object();
+    value.sections.extend([
+        ElfSection {
+            id: SectionId(2),
+            kind: ElfSectionKind::Rodata,
+            bytes: vec![0; 8],
+        },
+        ElfSection {
+            id: SectionId(3),
+            kind: ElfSectionKind::Metadata,
+            bytes: vec![0; 8],
+        },
+    ]);
+    value.symbols = vec![
+        ElfSymbol {
+            name: "global".into(),
+            section: Some(SectionId(3)),
+            value: 0,
+            global: true,
+        },
+        ElfSymbol {
+            name: "local".into(),
+            section: Some(SectionId(2)),
+            value: 0,
+            global: false,
+        },
+    ];
+    value.relocations = vec![
+        Relocation {
+            section: SectionId(1),
+            offset: 0,
+            kind: RelocKind::Abs64,
+            symbol: SymbolRef::Local(0),
+            addend: 0,
+        },
+        Relocation {
+            section: SectionId(1),
+            offset: 0,
+            kind: RelocKind::Abs64,
+            symbol: SymbolRef::Local(1),
+            addend: 0,
+        },
+        Relocation {
+            section: SectionId(1),
+            offset: 0,
+            kind: RelocKind::Abs64,
+            symbol: SymbolRef::External("outside".into()),
+            addend: 0,
+        },
+    ];
+    let (symbols, first_global) = prepare_symbols(&value);
+    assert_eq!(first_global, 2);
+    assert_eq!(symbol_section(&value, &symbols[0]), 2);
+    assert_eq!(symbol_section(&value, &symbols[1]), 3);
+    assert_eq!(symbol_section(&value, &symbols[2]), 0);
+    let encoded = encode_rela(&value, &symbols, Some(SectionId(1)), 62);
+    assert!(encoded.is_ok());
+    let Ok(encoded) = encoded else { return };
+    for (index, expected) in [2_u32, 1, 3].into_iter().enumerate() {
+        assert_eq!(
+            &encoded[index * 24 + 12..index * 24 + 16],
+            &expected.to_le_bytes()
+        );
+    }
+}
+
+#[test]
+fn unsupported_relocations_in_data_sections_are_rejected() {
+    for kind in [ElfSectionKind::Rodata, ElfSectionKind::Metadata] {
+        let mut value = object();
+        value.sections.push(ElfSection {
+            id: SectionId(2),
+            kind,
+            bytes: vec![0; 8],
+        });
+        value.relocations.push(Relocation {
+            section: SectionId(2),
+            offset: 0,
+            kind: RelocKind::Branch26,
+            symbol: SymbolRef::External("outside".into()),
+            addend: 0,
+        });
+        assert_eq!(
+            value.write(),
+            Err(ObjectError::UnsupportedRelocation(RelocKind::Branch26))
+        );
+    }
+}
+
+#[test]
 fn private_elf_mapping_covers_target_types_and_symbols() {
     for kind in [
         RelocKind::Abs64,
@@ -64,7 +155,7 @@ fn empty_elf_sections_allow_zero_offset_relocations() {
 #[test]
 fn private_section_header_rejects_unrepresentable_symbol_count() {
     assert_eq!(
-        write_section_header(&mut Vec::new(), &[(0, 0); 9], &[0; 8], 6, u32::MAX as usize,),
+        write_section_header(&mut Vec::new(), &[(0, 0); 10], &[0; 9], 7, usize::MAX,),
         Err(ObjectError::InvalidField {
             field: "symbol count",
             value: u64::MAX,
@@ -75,18 +166,18 @@ fn private_section_header_rejects_unrepresentable_symbol_count() {
 #[test]
 fn private_elf_helpers_write_all_section_header_kinds() {
     let mut bytes = Vec::new();
-    let ranges = [(0, 0); 9];
-    let names: Vec<u32> = (0..8).collect();
-    for index in 1..9 {
+    let ranges = [(0, 0); 10];
+    let names: Vec<u32> = (0..9).collect();
+    for index in 1..10 {
         assert_eq!(
             write_section_header(&mut bytes, &ranges, &names, index, 1),
             Ok(())
         );
     }
-    assert_eq!(bytes.len(), 8 * 64);
+    assert_eq!(bytes.len(), 9 * 64);
     assert_eq!(&bytes[64..68], &1u32.to_le_bytes());
     assert_eq!(&bytes[4 * 64..4 * 64 + 4], &4u32.to_le_bytes());
-    assert_eq!(&bytes[5 * 64 + 4..5 * 64 + 8], &2u32.to_le_bytes());
+    assert_eq!(&bytes[6 * 64 + 4..6 * 64 + 8], &2u32.to_le_bytes());
 }
 
 #[test]

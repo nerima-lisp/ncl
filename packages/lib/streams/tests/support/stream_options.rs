@@ -52,6 +52,38 @@ fn temporary(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("ncl-{name}-{}", std::process::id()))
 }
 
+struct OwnedFixture(std::path::PathBuf);
+
+impl OwnedFixture {
+    fn new(name: &str, contents: &[u8]) -> Self {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = temporary(&format!("{name}-{unique}"));
+        std::fs::create_dir(&directory).unwrap();
+        let fixture = Self(directory);
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(fixture.path())
+            .unwrap();
+        std::io::Write::write_all(&mut file, contents).unwrap();
+        fixture
+    }
+
+    fn path(&self) -> std::path::PathBuf {
+        self.0.join("data")
+    }
+}
+
+impl Drop for OwnedFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.path());
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
 #[test]
 fn position_and_interactive_queries_reject_closed_or_invalid_streams() {
     let mut lisp = Lisp::new();
@@ -70,8 +102,8 @@ fn position_and_interactive_queries_reject_closed_or_invalid_streams() {
 #[test]
 fn malformed_handle_identifiers_reject_io_without_touching_the_file() {
     let mut lisp = Lisp::new();
-    let file = temporary("malformed-handle-identifiers");
-    std::fs::write(&file, b"unchanged").unwrap();
+    let fixture = OwnedFixture::new("malformed-handle-identifiers", b"unchanged");
+    let file = fixture.path();
     let path = lisp.string(file.to_str().unwrap());
     let stream = lisp.open(path, &[("DIRECTION", "IO")]).unwrap();
     let stream = lisp.keep(stream);
@@ -94,14 +126,13 @@ fn malformed_handle_identifiers_reject_io_without_touching_the_file() {
     }
     assert_eq!(lisp.apply("READ-CHAR", &[stream]), character('u'));
     assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
-    std::fs::remove_file(file).unwrap();
 }
 
 #[test]
 fn reading_a_write_only_handle_reports_error_and_keeps_it_usable() {
     let mut lisp = Lisp::new();
-    let file = temporary("write-only-handle-read-error");
-    std::fs::write(&file, b"original").unwrap();
+    let fixture = OwnedFixture::new("write-only-handle-read-error", b"original");
+    let file = fixture.path();
     let path = lisp.string(file.to_str().unwrap());
     let stream = lisp
         .open(path, &[("DIRECTION", "OUTPUT"), ("IF-EXISTS", "OVERWRITE")])
@@ -120,7 +151,6 @@ fn reading_a_write_only_handle_reports_error_and_keeps_it_usable() {
     assert_eq!(lisp.apply("WRITE-CHAR", &[letter, stream]), character('X'));
     assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
     assert_eq!(std::fs::read(&file).unwrap(), b"Xriginal");
-    std::fs::remove_file(file).unwrap();
 }
 
 #[cfg(target_os = "linux")]

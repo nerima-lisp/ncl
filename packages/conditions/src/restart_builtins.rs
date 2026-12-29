@@ -459,3 +459,20 @@ fn register_ncl_ext_builtins(
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_restart_rejects_an_unregistered_context() -> Result<(), ObjectError> {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        let args = BuiltinArgs::new(&[Word::fixnum(1)]);
+        assert_eq!(
+            find_restart_builtin(&mut ctx, &runtime, &args, &mut MultipleValues::new()),
+            Err(ObjectError::Layout)
+        );
+        Ok(())
+    }
+}

@@ -3,7 +3,7 @@
 use ncl_object::package::{EXTERNAL, INTERNAL, LOCAL_NICKNAMES, NICKNAMES, SHADOWING, USED_BY};
 use ncl_object::{
     FindStatus, HeapRootedWord, ObjectError, Package, Runtime, StorageCondition, StringObject,
-    ThreadContext, Word, make_cons, make_string, put,
+    ThreadContext, Word, get, make_cons, make_string, put, widetag,
 };
 use ncl_packages::{PackageListOperations, PackageOperations};
 
@@ -123,6 +123,30 @@ fn failed_export_preserves_internal_symbol() -> Result<(), ObjectError> {
 #[test]
 fn failed_unexport_preserves_external_symbol() -> Result<(), ObjectError> {
     failed_symbol_move_preserves_status(false)
+}
+
+#[test]
+fn symbol_moves_report_a_corrupt_source_table_count() -> Result<(), ObjectError> {
+    const HASH_TABLE_COUNT: usize = 2;
+    for export in [true, false] {
+        let mut fixture = Fixture::new()?;
+        let package = fixture.package("MOVE")?;
+        fixture.intern(package)?;
+        if !export {
+            assert!(fixture.export(package)?);
+        }
+        let name = fixture.string("X")?;
+        let slot = if export { INTERNAL } else { EXTERNAL };
+        let source = get(&fixture.ctx, package.as_word(), widetag::PACKAGE, slot)?;
+        put(&mut fixture.ctx, source, HASH_TABLE_COUNT, Word::NIL)?;
+        let result = if export {
+            package.export(&mut fixture.ctx, &fixture.runtime, name)
+        } else {
+            package.unexport(&mut fixture.ctx, &fixture.runtime, name)
+        };
+        assert_eq!(result, Err(ObjectError::Layout), "export={export}");
+    }
+    Ok(())
 }
 
 #[test]

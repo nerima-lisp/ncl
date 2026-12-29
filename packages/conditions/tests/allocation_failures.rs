@@ -512,8 +512,9 @@ fn a_malformed_association_is_an_error() -> Result<(), ConditionError> {
     let (runtime, mut ctx) = with_restart()?;
     let restart = ctx.condition_handler_head();
     set_restart_slot(&mut ctx, restart, CONDITIONS, Word::fixnum(1))?;
-    let calls: [Call<'_>; 3] = [
+    let calls: [Call<'_>; 4] = [
         (CL, "FIND-RESTART", &[Symbol("R"), Condition]),
+        (CL, "FIND-RESTART", &[Restart, Condition]),
         (CL, "COMPUTE-RESTARTS", &[Condition]),
         (EXT, "DISSOCIATE-RESTARTS", &[Restarts]),
     ];

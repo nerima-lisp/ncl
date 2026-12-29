@@ -230,7 +230,10 @@ fn opening_a_directory_for_file_io_preserves_its_contents() {
     for direction in ["INPUT", "OUTPUT", "IO"] {
         let options = [("DIRECTION", direction), ("IF-EXISTS", "OVERWRITE")];
         assert!(lisp.open(path, &options).is_err(), "{direction}");
-        assert_eq!(std::fs::read(directory.join("content")).unwrap(), b"original");
+        assert_eq!(
+            std::fs::read(directory.join("content")).unwrap(),
+            b"original"
+        );
     }
     std::fs::remove_dir_all(directory).unwrap();
 }

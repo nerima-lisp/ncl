@@ -74,7 +74,7 @@ impl DeadCodeElimination {
         reachable
     }
 
-    fn operands(kind: &OpKind) -> Vec<ValueId> {
+    pub(super) fn operands(kind: &OpKind) -> Vec<ValueId> {
         match kind {
             OpKind::Move { value }
             | OpKind::Load { address: value }
@@ -121,7 +121,7 @@ impl DeadCodeElimination {
         }
     }
 
-    fn terminator_operands(term: &Terminator) -> Vec<ValueId> {
+    pub(super) fn terminator_operands(term: &Terminator) -> Vec<ValueId> {
         match term {
             Terminator::Jump { args, .. } => args.clone(),
             Terminator::Branch {

@@ -403,6 +403,19 @@ impl FunctionPass for Sccp {
         let mut reachable = HashSet::from([entry]);
         let mut incoming = HashMap::<BlockId, Vec<Vec<State>>>::new();
         let mut work = VecDeque::from([entry]);
+        let mut uses = HashMap::<ValueId, HashSet<BlockId>>::new();
+        for block in &function.blocks {
+            for value in block
+                .ops
+                .iter()
+                .flat_map(|op| super::DeadCodeElimination::operands(&op.kind))
+                .chain(super::DeadCodeElimination::terminator_operands(
+                    &block.terminator,
+                ))
+            {
+                uses.entry(value).or_default().insert(block.id);
+            }
+        }
         for target in function
             .handler_regions
             .iter()
@@ -428,6 +441,7 @@ impl FunctionPass for Sccp {
             let Some(block) = function.blocks.get(block_index).cloned() else {
                 continue;
             };
+            let mut updated = Vec::new();
             for (index, parameter) in block.params.iter().enumerate() {
                 let merged = incoming
                     .get(&block_id)
@@ -435,12 +449,25 @@ impl FunctionPass for Sccp {
                     .flatten()
                     .filter_map(|edge| edge.get(index).copied())
                     .fold(State::Unknown, State::merge);
-                Self::update(&mut states, parameter.value, merged);
+                if Self::update(&mut states, parameter.value, merged) {
+                    updated.push(parameter.value);
+                }
             }
             for op in &block.ops {
                 if let Some((value, _)) = op.results.first() {
                     let next = Self::eval_op(function, &states, op);
-                    Self::update(&mut states, *value, next);
+                    if Self::update(&mut states, *value, next) {
+                        updated.push(*value);
+                    }
+                }
+            }
+            for value in updated {
+                if let Some(blocks) = uses.get(&value) {
+                    for target in blocks {
+                        if reachable.contains(target) && !work.contains(target) {
+                            work.push_back(*target);
+                        }
+                    }
                 }
             }
             for (target, args) in Self::successors(function, &states, &block) {
@@ -453,7 +480,8 @@ impl FunctionPass for Sccp {
                 if !edges.iter().any(|edge| edge == &values) {
                     edges.push(values);
                 }
-                if before != *edges || reachable.insert(target) {
+                let newly_reachable = reachable.insert(target);
+                if before != *edges || newly_reachable {
                     work.push_back(target);
                 }
             }

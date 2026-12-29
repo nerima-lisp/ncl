@@ -2,6 +2,19 @@
 
 use ncl_runtime::Runtime;
 
+#[test]
+fn compiled_catch_returns_the_thrown_value() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let value = runtime
+        .eval("(let ((f (compile nil '(lambda (p) (the boolean (catch 'tag (if p (throw 'tag nil) t))))))) (list (funcall f t) (funcall f nil)))")
+        .unwrap_or_else(|error| panic!("compiled catch: {error}"));
+    assert_eq!(runtime.format_result(value), "(NIL T)");
+    let value = runtime
+        .eval("(let ((f (compile nil '(lambda (p q) (the boolean (catch 'tag (if p (throw 'tag nil) (if q t t)))))))) (list (funcall f t t) (funcall f nil t) (funcall f nil nil)))")
+        .unwrap_or_else(|error| panic!("compiled catch with join: {error}"));
+    assert_eq!(runtime.format_result(value), "(NIL T T)");
+}
+
 fn eval_compiled_zero_arg(runtime: &mut Runtime, lambda: &str) -> String {
     let source = format!("(funcall (compile nil '{lambda}))");
     let value = runtime

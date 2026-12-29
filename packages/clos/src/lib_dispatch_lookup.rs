@@ -158,8 +158,7 @@ fn stored_dispatch_cache(
     mut plist: Word,
 ) -> Result<Option<(Word, DispatchCache)>, ObjectError> {
     while plist.is_cons() {
-        let value_cell = cdr(ctx, plist)?;
-        let value = car(ctx, value_cell)?;
+        let (value_cell, value) = ncl_object::cdr_then_car(ctx, plist)?;
         if let Some(cache) = DispatchCache::read(ctx, value)? {
             return Ok(Some((value, cache)));
         }

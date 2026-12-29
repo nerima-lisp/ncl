@@ -201,6 +201,25 @@ fn stored_calls_survive_collections() -> Result<(), ObjectError> {
 }
 
 #[test]
+fn stored_cache_after_other_properties_survives_collection() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let top = scope.intern(&runtime, COMMON_LISP, "T")?;
+    let name = define(&mut scope, &runtime, &["X"], &[(top, TOP_METHOD)])?;
+    assert_eq!(call(&mut scope, &runtime, name, &[Word::fixnum(7)])?, Word::TRUE);
+    add_property(&mut scope, &runtime, ("NCL", "CACHED"), "FIRST-USER-KEY")?;
+    add_property(&mut scope, &runtime, ("NCL", "CACHED"), "SECOND-USER-KEY")?;
+    scope.context_mut().set_gc_stress(true);
+    scope.context_mut().set_strict_forwarding(true);
+    for _ in 0..3 {
+        scope.collect(true)?;
+        assert_eq!(call(&mut scope, &runtime, name, &[Word::fixnum(7)])?, Word::TRUE);
+        assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(1));
+    }
+    Ok(())
+}
+
+#[test]
 fn an_eql_value_matches_only_the_same_kind_of_object() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
     let mut scope = Scope::new(&mut ctx);

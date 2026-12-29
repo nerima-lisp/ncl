@@ -5,6 +5,24 @@ const CLOSURE_WIDETAG: u8 = 9;
 pub(super) const SIMPLE_FUN_WIDETAG: u8 = 8;
 
 impl Heap {
+    pub(crate) fn read_cdr_car(&self, object: Word) -> Option<(Word, Option<Word>)> {
+        let mut state = self.lock_state();
+        let index = self.find_for_mutator(&mut state, object)?;
+        let next = Word::from_bits(*state.objects.get(index)?.words.get(1)?);
+        let value = if next == Word::NIL {
+            Some(Word::NIL)
+        } else if next.is_cons() {
+            self.find_for_mutator(&mut state, next)
+                .and_then(|index| state.objects.get(index))
+                .and_then(|object| object.words.first())
+                .copied()
+                .map(Word::from_bits)
+        } else {
+            None
+        };
+        Some((next, value))
+    }
+
     /// Resolve a heap word through forwarding for registry lookups.
     #[must_use]
     pub fn forwarded_word(&self, value: Word) -> Option<Word> {

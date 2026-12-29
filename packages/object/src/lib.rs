@@ -100,7 +100,7 @@ pub use object_access::{fix, get, put};
 pub use object_error::ObjectError;
 pub use package::{FindStatus, Package};
 pub use place::{PlaceExpander, SetfExpansion};
-pub use primitives::{allocate, car, cdr, make_cons, make_symbol};
+pub use primitives::{allocate, car, cdr, cdr_then_car, make_cons, make_symbol};
 pub use rooted_words::HeapRootedWords;
 pub use roots::finish_root;
 pub use roots::{

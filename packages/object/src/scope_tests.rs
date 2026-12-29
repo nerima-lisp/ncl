@@ -92,6 +92,49 @@ fn list_construction_keeps_handle_arguments_rooted() {
 }
 
 #[test]
+fn paired_cons_reads_preserve_checks_and_survive_collection() -> Result<(), crate::ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let mut scope = Scope::new(&mut ctx);
+    let first = scope.root(Local::from_word(Word::fixnum(7)));
+    let second = scope.root(Local::from_word(Word::fixnum(9)));
+    let cons = scope.make_cons(&runtime, first, second)?;
+    let outer = scope.make_cons(&runtime, first, cons)?;
+    let improper = scope.make_cons(&runtime, first, second)?;
+    scope.collect(true)?;
+    let outer_word = scope.get(outer).as_word();
+    let cons_word = scope.get(cons).as_word();
+    let improper_word = scope.get(improper).as_word();
+    assert_eq!(
+        crate::cdr_then_car(scope.ctx, outer_word),
+        Ok((cons_word, Word::fixnum(7)))
+    );
+    assert_eq!(
+        crate::cdr_then_car(scope.ctx, Word::NIL),
+        Ok((Word::NIL, Word::NIL))
+    );
+    assert_eq!(
+        crate::cdr_then_car(scope.ctx, Word::fixnum(7)),
+        Err(crate::ObjectError::TypeError)
+    );
+    assert_eq!(
+        crate::cdr_then_car(scope.ctx, improper_word),
+        Err(crate::ObjectError::TypeError)
+    );
+    let invalid = Word::pointer(1_usize << 36, ncl_sys::LowTag::List);
+    assert_eq!(
+        crate::cdr_then_car(scope.ctx, invalid),
+        Err(crate::ObjectError::Storage(
+            ncl_sys::StorageCondition::ThreadNotRegistered
+        ))
+    );
+    Ok(())
+}
+
+#[test]
 fn list_to_handle_vec_roots_elements_and_rejects_improper_lists() {
     let runtime = Runtime::new().expect("runtime");
     let mut ctx = ThreadContext::new();

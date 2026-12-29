@@ -106,3 +106,23 @@ pub fn cdr(ctx: &ThreadContext, word: Word) -> Result<Word, ObjectError> {
     ncl_sys::read_cons_word(&ctx.thread, word, 1)
         .ok_or(ObjectError::Storage(StorageCondition::ThreadNotRegistered))
 }
+
+/// Read a cons cdr and its car under one heap lock.
+///
+/// # Errors
+/// Returns the same type or storage error as reading the two slots separately.
+pub fn cdr_then_car(ctx: &ThreadContext, word: Word) -> Result<(Word, Word), ObjectError> {
+    if word == Word::NIL {
+        return Ok((Word::NIL, Word::NIL));
+    }
+    if !word.is_cons() {
+        return Err(ObjectError::TypeError);
+    }
+    let (next, value) = ncl_sys::read_cdr_car(&ctx.thread, word)
+        .ok_or(ObjectError::Storage(StorageCondition::ThreadNotRegistered))?;
+    if next != Word::NIL && !next.is_cons() {
+        return Err(ObjectError::TypeError);
+    }
+    let value = value.ok_or(ObjectError::Storage(StorageCondition::ThreadNotRegistered))?;
+    Ok((next, value))
+}

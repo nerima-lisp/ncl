@@ -237,6 +237,12 @@ pub fn read_cons_word(thread: &Thread, object: Word, slot: usize) -> Option<Word
     heap.read_word(object, slot)
 }
 
+/// Read a cons cdr and, if it is a cons, its car under one heap lock.
+#[must_use]
+pub fn read_cdr_car(thread: &Thread, object: Word) -> Option<(Word, Option<Word>)> {
+    thread.heap()?.read_cdr_car(object)
+}
+
 /// Read a header-object payload word through a registered thread.
 #[must_use]
 pub fn read_object_word(thread: &Thread, object: Word, slot: usize) -> Option<Word> {

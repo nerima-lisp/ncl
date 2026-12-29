@@ -22,6 +22,17 @@ fn store_range(thread: &mut Thread, object: Word, first: usize) -> Option<()> {
     thread.store_chosen_object_words(object, values, |_, _| Some(first))
 }
 
+#[test]
+fn cdr_car_rejects_a_missing_cdr_slot() -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = crate::OwnedThread::new(Thread::new());
+    heap.register_thread(&mut thread)?;
+    let record = heap.alloc(&mut thread, RECORD, 0)?;
+    assert_eq!(heap.read_cdr_car(record), None);
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
 fn record_index(heap: &Heap, object: Word) -> usize {
     let mut state = heap.lock_state();
     assert_eq!(state.flush_pending_allocations(), Ok(()));

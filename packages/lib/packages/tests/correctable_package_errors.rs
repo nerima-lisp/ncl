@@ -114,44 +114,60 @@ fn call(
 }
 
 fn failed_export_preserves_symbol(inherited: bool) -> Result<(), ObjectError> {
-        let (runtime, mut ctx) = start()?;
-        for name in ["FAIL-OWNER", "FAIL-TARGET"] {
-            runtime.ensure_package(&mut ctx, name)?;
-        }
-        let owner = package(&ctx, &runtime, "FAIL-OWNER")?;
-        owner.intern(&mut ctx, &runtime, "X")?;
-        let name = string(&mut ctx, &runtime, "X")?;
-        package(&ctx, &runtime, "FAIL-OWNER")?.export(&mut ctx, &runtime, name)?;
-        if inherited {
-            let owner = package(&ctx, &runtime, "FAIL-OWNER")?.as_word();
-            package(&ctx, &runtime, "FAIL-TARGET")?.use_package(&mut ctx, &runtime, owner)?;
-        }
-        for index in 0..6 {
-            let name = format!("S{index}");
-            package(&ctx, &runtime, "FAIL-TARGET")?.intern(&mut ctx, &runtime, &name)?;
-            let name = string(&mut ctx, &runtime, &name)?;
-            package(&ctx, &runtime, "FAIL-TARGET")?.export(&mut ctx, &runtime, name)?;
-        }
-        let symbol = found(&mut ctx, &runtime, "FAIL-OWNER", "X")?
-            .ok_or(ObjectError::Layout)?
-            .0;
-        let symbol = HeapRootedWord::new(&ctx, symbol)?;
-        let target = package(&ctx, &runtime, "FAIL-TARGET")?.as_word();
-        let expected = if inherited { Some(FindStatus::Inherited) } else { None };
-        assert_eq!(
-            found(&mut ctx, &runtime, "FAIL-TARGET", "X")?.map(|(_, status)| status),
-            expected
-        );
-        let answer = if inherited { Answer::Exhaust(0) } else { Answer::ExhaustOnContinue };
-        let result = call(&mut ctx, &runtime, "EXPORT", &[symbol.get(), target], answer);
-        assert_eq!(
-            result,
-            Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded))
-        );
-        assert_eq!(
-            found(&mut ctx, &runtime, "FAIL-TARGET", "X")?.map(|(_, status)| status),
-            expected
-        );
+    let (runtime, mut ctx) = start()?;
+    for name in ["FAIL-OWNER", "FAIL-TARGET"] {
+        runtime.ensure_package(&mut ctx, name)?;
+    }
+    let owner = package(&ctx, &runtime, "FAIL-OWNER")?;
+    owner.intern(&mut ctx, &runtime, "X")?;
+    let name = string(&mut ctx, &runtime, "X")?;
+    package(&ctx, &runtime, "FAIL-OWNER")?.export(&mut ctx, &runtime, name)?;
+    if inherited {
+        let owner = package(&ctx, &runtime, "FAIL-OWNER")?.as_word();
+        package(&ctx, &runtime, "FAIL-TARGET")?.use_package(&mut ctx, &runtime, owner)?;
+    }
+    for index in 0..6 {
+        let name = format!("S{index}");
+        package(&ctx, &runtime, "FAIL-TARGET")?.intern(&mut ctx, &runtime, &name)?;
+        let name = string(&mut ctx, &runtime, &name)?;
+        package(&ctx, &runtime, "FAIL-TARGET")?.export(&mut ctx, &runtime, name)?;
+    }
+    let symbol = found(&mut ctx, &runtime, "FAIL-OWNER", "X")?
+        .ok_or(ObjectError::Layout)?
+        .0;
+    let symbol = HeapRootedWord::new(&ctx, symbol)?;
+    let target = package(&ctx, &runtime, "FAIL-TARGET")?.as_word();
+    let expected = if inherited {
+        Some(FindStatus::Inherited)
+    } else {
+        None
+    };
+    assert_eq!(
+        found(&mut ctx, &runtime, "FAIL-TARGET", "X")?.map(|(_, status)| status),
+        expected
+    );
+    let answer = if inherited {
+        Answer::Exhaust(0)
+    } else {
+        Answer::ExhaustOnContinue
+    };
+    let result = call(
+        &mut ctx,
+        &runtime,
+        "EXPORT",
+        &[symbol.get(), target],
+        answer,
+    );
+    assert_eq!(
+        result,
+        Err(ObjectError::Storage(
+            ncl_object::StorageCondition::CapacityExceeded
+        ))
+    );
+    assert_eq!(
+        found(&mut ctx, &runtime, "FAIL-TARGET", "X")?.map(|(_, status)| status),
+        expected
+    );
     Ok(())
 }
 
@@ -163,6 +179,56 @@ fn failed_export_preserves_inherited_symbol() -> Result<(), ObjectError> {
 #[test]
 fn failed_export_preserves_inaccessible_symbol() -> Result<(), ObjectError> {
     failed_export_preserves_symbol(false)
+}
+
+#[test]
+fn exporting_an_uninterned_symbol_sets_its_home_only_after_insertion() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    runtime.ensure_package(&mut ctx, "HOME-TARGET")?;
+    for index in 0..6 {
+        let text = format!("S{index}");
+        package(&ctx, &runtime, "HOME-TARGET")?.intern(&mut ctx, &runtime, &text)?;
+        let name = string(&mut ctx, &runtime, &text)?;
+        package(&ctx, &runtime, "HOME-TARGET")?.export(&mut ctx, &runtime, name)?;
+    }
+    let name = string(&mut ctx, &runtime, "UNINTERNED")?;
+    let symbol = ncl_object::make_symbol(&mut ctx, &runtime, name)?;
+    let symbol = HeapRootedWord::new(&ctx, symbol)?;
+    let target = package(&ctx, &runtime, "HOME-TARGET")?.as_word();
+    let target = HeapRootedWord::new(&ctx, target)?;
+    assert_eq!(
+        call(
+            &mut ctx,
+            &runtime,
+            "EXPORT",
+            &[symbol.get(), target.get()],
+            Answer::ExhaustOnContinue
+        ),
+        Err(ObjectError::Storage(
+            ncl_object::StorageCondition::CapacityExceeded
+        ))
+    );
+    assert_eq!(ncl_object::symbol_package(&ctx, symbol.get())?, Word::NIL);
+    assert_eq!(
+        found(&mut ctx, &runtime, "HOME-TARGET", "UNINTERNED")?,
+        None
+    );
+    call(
+        &mut ctx,
+        &runtime,
+        "EXPORT",
+        &[symbol.get(), target.get()],
+        Answer::Continue,
+    )?;
+    assert_eq!(
+        ncl_object::symbol_package(&ctx, symbol.get())?,
+        target.get()
+    );
+    assert_eq!(
+        found(&mut ctx, &runtime, "HOME-TARGET", "UNINTERNED")?,
+        Some((symbol.get(), FindStatus::External))
+    );
+    Ok(())
 }
 
 fn package(ctx: &ThreadContext, runtime: &Runtime, name: &str) -> Result<Package, ObjectError> {

@@ -77,11 +77,23 @@ pub fn stream_class(ctx: &ThreadContext, stream: Stream) -> Result<StreamClass, 
 /// # Errors
 /// Returns an object-layer error if the stream state is malformed or closed.
 pub fn known_output_line_start(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
     stream: Stream,
 ) -> Result<Option<bool>, ObjectError> {
-    if is_gray(ctx, stream) || kind_of(ctx, stream)? != StreamKind::StringOutput {
-        return Ok(None);
-    }
-    string_output_at_line_start(ctx, stream).map(Some)
+    let mut known = None;
+    let mut unknown = false;
+    each_sink(ctx, runtime, stream, &mut |ctx, _, leaf| {
+        if is_gray(ctx, leaf) || kind_of(ctx, leaf)? != StreamKind::StringOutput {
+            unknown = true;
+        } else {
+            let line_start = string_output_at_line_start(ctx, leaf)?;
+            if known.is_some_and(|previous| previous != line_start) {
+                unknown = true;
+            }
+            known = Some(line_start);
+        }
+        Ok(())
+    })?;
+    Ok(if unknown { None } else { known })
 }

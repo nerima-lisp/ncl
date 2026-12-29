@@ -125,7 +125,7 @@ fn find_restart_builtin(
         return Ok(restarts
             .iter()
             .find(|restart| restart.get() == designator.get())
-            .map_or(Word::NIL, |restart| restart.get()));
+            .map_or(Word::NIL, HeapRootedWord::get));
     }
     applicable_restart(ctx, designator, condition)
         .map(|found| found.unwrap_or(Word::NIL))

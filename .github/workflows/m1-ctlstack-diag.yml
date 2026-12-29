@@ -24,4 +24,7 @@ jobs:
       - name: Measure child CPU and profile the slowest form
         env:
           LLVM_PROFILE_FILE: /tmp/ctlstack-%p.profraw
-        run: python3 .github/ctlstack_diag.py
+        run: |
+          sudo sysctl -w kernel.perf_event_paranoid=1 || true
+          sudo sysctl -w kernel.kptr_restrict=0 || true
+          python3 .github/ctlstack_diag.py

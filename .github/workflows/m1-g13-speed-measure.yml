@@ -1,0 +1,65 @@
+name: M1 G13 speed measurement
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ee563a493fd3d94ca85afa8c339143e639c11408
+          path: old
+      - uses: actions/checkout@v4
+        with:
+          ref: 6dc2038e14936f3baebd5493b9c4bbbf5fccb461
+          path: middle
+      - uses: actions/checkout@v4
+        with:
+          ref: d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac
+          path: baseline
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Build versions
+        run: |
+          set -euo pipefail
+          for version in old middle baseline .; do
+            cargo build --manifest-path "$version/Cargo.toml" --locked --release
+          done
+      - name: Measure cl-bench
+        run: |
+          set -euo pipefail
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          mkdir -p "$RUNNER_TEMP/speed"
+          python3 conformance/cl-bench/driver_supervisor.py --engine sbcl --runner "$SBCL_BIN" --driver conformance/cl-bench/sbcl-driver.lisp --cwd "$corpus" --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 STAK MRG32K3A WALK-LIST/SEQ STRING-CONCAT > "$RUNNER_TEMP/speed/sbcl.json"
+          python3 .github/prof/m1_g13_speed.py "$corpus" "$RUNNER_TEMP/speed/sbcl.json" "$RUNNER_TEMP/speed" "$GITHUB_WORKSPACE/old/target/release/ncl" "$GITHUB_WORKSPACE/middle/target/release/ncl" "$GITHUB_WORKSPACE/baseline/target/release/ncl" "$GITHUB_WORKSPACE/target/release/ncl"
+      - name: Measure FIND-ALL-SYMBOLS.1
+        run: |
+          set -euo pipefail
+          python3 .github/prof/m1_g13_ansi.py "$RUNNER_TEMP/speed/ansi-sbcl-time.json" baseline --policy safety-3 --source-revision "$GITHUB_SHA" --command "$SBCL_BIN --script" --cache-dir "$RUNNER_TEMP/ansi" --timeout 60 --jobs 1 --output-prefix "$RUNNER_TEMP/speed/ansi-sbcl" --report "$RUNNER_TEMP/speed/ansi-sbcl.json"
+          jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and .[0].status == "passed"' "$RUNNER_TEMP/speed/ansi-sbcl.json" > /dev/null
+          for version in baseline .; do
+            name="$(basename "$version")"
+            if [ "$version" = . ]; then name=candidate; fi
+            status=0
+            python3 .github/prof/m1_g13_ansi.py "$RUNNER_TEMP/speed/ansi-$name-time.json" compare --policy safety-3 --source-revision "$GITHUB_SHA" --command "$GITHUB_WORKSPACE/$version/target/release/ncl --load" --baseline "$RUNNER_TEMP/speed/ansi-sbcl.txt" --test FIND-ALL-SYMBOLS.1 --attempts 1 --cache-dir "$RUNNER_TEMP/ansi" --timeout 60 --jobs 1 --format json --output "$RUNNER_TEMP/speed/ansi-$name.json" || status=$?
+            test "$status" -le 1
+            jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and (.[0].status | IN("passed", "failed", "error", "timeout"))' "$RUNNER_TEMP/speed/ansi-$name.json" > /dev/null
+            jq -e '.process_and_setup_seconds > 0' "$RUNNER_TEMP/speed/ansi-$name-time.json" > /dev/null
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-g13-speed-measure
+          path: ${{ runner.temp }}/speed/
+          if-no-files-found: error

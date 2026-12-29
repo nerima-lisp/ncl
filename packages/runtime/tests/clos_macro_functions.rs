@@ -22,3 +22,20 @@ fn clos_macro_functions_take_a_form_and_an_environment() {
         format!("({})", [rejected; 5].join(" "))
     );
 }
+
+#[test]
+fn clos_defining_macros_work_in_non_top_level_forms() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(let () (defclass nested-class () ()) t)",
+        "(let () (defgeneric nested-generic (x)) t)",
+        "(let () (define-method-combination nested-combination) t)",
+        "(let () (defmethod nested-method ((x t)) x) t)",
+        "(let () (defstruct nested-structure slot) t)",
+    ] {
+        let value = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(runtime.format_result(value), "T", "{form}");
+    }
+}

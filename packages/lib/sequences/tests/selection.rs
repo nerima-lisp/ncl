@@ -66,6 +66,31 @@ fn remove_with_negative_bignum_count() -> TestResult {
 }
 
 #[test]
+fn remove_rejects_a_bignum_count_with_invalid_limb_metadata() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
+    let count_key = keyword(&mut ctx, &runtime, "COUNT")?;
+    let vector = ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 2, 1].map(Word::fixnum))?;
+    ncl_object::with_roots(&mut ctx, &[count_key, vector], |ctx, roots| {
+        let count = ncl_object::make_bignum_from_i128(ctx, &runtime, 1_i128 << 70)?;
+        ncl_object::put(ctx, count.into(), ncl_object::number_offset::LIMB_COUNT, Word::NIL)?;
+        assert!(
+            call(
+                &runtime,
+                ctx,
+                "REMOVE",
+                &[Word::fixnum(1), roots[1].get(), roots[0].get(), count.into()],
+            )
+            .is_err()
+        );
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[test]
 fn remove_duplicates_preserves_vector_and_string_results() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

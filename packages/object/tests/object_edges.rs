@@ -129,7 +129,10 @@ fn simple_vector_ref_rejects_a_different_heap_widetag() -> Result<(), ObjectErro
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     let string = make_string(&mut ctx, &runtime, &['x'])?;
-    assert_eq!(simple_vector_ref(&ctx, string, 0), Err(ObjectError::TypeError));
+    assert_eq!(
+        simple_vector_ref(&ctx, string, 0),
+        Err(ObjectError::TypeError)
+    );
     Ok(())
 }
 

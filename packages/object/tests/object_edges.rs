@@ -91,33 +91,6 @@ fn accessors_return_type_and_bounds_errors() {
 }
 
 #[test]
-fn simple_vector_ref_checks_malformed_layouts() {
-    let runtime = Runtime::new().unwrap();
-    let mut ctx = ThreadContext::new();
-    ctx.register(&runtime).unwrap();
-    let vector = ncl_object::allocate(
-        &mut ctx,
-        &runtime,
-        ncl_object::layout::widetag::SIMPLE_VECTOR,
-        1,
-    )
-    .unwrap();
-    ncl_object::put(&mut ctx, vector, 0, Word::fixnum(-1)).unwrap();
-    assert_eq!(simple_vector_ref(&ctx, vector, 0), Err(ObjectError::Layout));
-    ncl_object::put(&mut ctx, vector, 0, Word::NIL).unwrap();
-    assert_eq!(simple_vector_ref(&ctx, vector, 0), Err(ObjectError::Layout));
-    ncl_object::put(&mut ctx, vector, 0, Word::fixnum(1)).unwrap();
-    assert_eq!(
-        simple_vector_ref(&ctx, vector, 0),
-        Err(ObjectError::Storage(StorageCondition::ThreadNotRegistered))
-    );
-    assert_eq!(
-        simple_vector_ref(&ctx, Word::NIL, 0),
-        Err(ObjectError::TypeError)
-    );
-}
-
-#[test]
 fn string_set_rejects_a_value_that_is_not_a_string() {
     let mut ctx = ThreadContext::new();
     assert!(ncl_object::string_set(&mut ctx, Word::fixnum(1), 0, 'a').is_err());

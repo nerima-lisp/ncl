@@ -124,6 +124,7 @@ fn check_type_specifier(
         }
     }
     match ncl_types::parse::parse_type_specifier_with_runtime(ctx, runtime, specifier.get()) {
+        Err(ncl_types::TypeError::Object(error @ ObjectError::Storage(_))) => Err(error),
         Ok(ncl_types::TypeSpecifier::Deftype { .. }) | Err(_) => {
             Err(type_error(ctx, runtime, specifier.get(), "CONDITION"))
         }

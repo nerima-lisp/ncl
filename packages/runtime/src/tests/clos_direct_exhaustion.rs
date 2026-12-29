@@ -3,7 +3,7 @@
 //! that fails is one of their own.
 
 use crate::tests_clos_exhaustion::{FILLERS, STEPS, fill};
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, Runtime, RuntimeError};
 use ncl_object::{
     BuiltinFunctionCaller, HeapRootedWord, Local, MultipleValues, ObjectError, Scope,
     StorageCondition, Word,
@@ -29,11 +29,11 @@ fn nth_call(
 }
 
 /// Apply the function named by the head of `call` to the rest of it.
-fn apply(runtime: &mut Runtime, call: Word) -> Result<(Word, usize), ObjectError> {
+fn apply(runtime: &mut Evaluation<'_>, call: Word) -> Result<(Word, usize), ObjectError> {
     let thread = runtime.context.thread_access().as_non_null();
     let mut invocation = crate::support::NativeInvocation {
-        object: &runtime.object,
-        context: &mut runtime.context,
+        object: &runtime.access.object,
+        context: runtime.context,
     };
     let previous = ncl_sys::replace_native_context(
         thread,

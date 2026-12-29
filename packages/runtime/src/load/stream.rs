@@ -7,7 +7,7 @@ use ncl_object::{
 
 use super::support::write_standard_output;
 use super::{FileLoadOptions, TopLevelMode, signal_file_failure, source_forms_with_print};
-use crate::{Runtime, RuntimeError, file_environment};
+use crate::{Evaluation, RuntimeError, file_environment};
 
 /// `word` rooted, when it is a stream. A stream carries no pathname, so its
 /// characters are the only source.
@@ -30,7 +30,7 @@ fn read_to_end(
 }
 
 fn contents(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     text: &str,
     options: FileLoadOptions,
 ) -> Result<(), RuntimeError> {
@@ -51,14 +51,13 @@ fn contents(
 }
 
 pub(super) fn load(
-    ctx: &mut ThreadContext,
+    runtime: &mut Evaluation<'_>,
     object: &ObjectRuntime,
-    runtime: &mut Runtime,
     stream: &HeapRootedWord,
     options: FileLoadOptions,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let text = read_to_end(ctx, object, stream)?;
+    let text = read_to_end(runtime.context, object, stream)?;
     let loaded = file_environment::enter_stream_load(runtime).and_then(|()| {
         let loaded = contents(runtime, &text, options);
         let restored = runtime.context.leave_progv();
@@ -71,6 +70,12 @@ pub(super) fn load(
             values.set(&[Word::TRUE]);
             Ok(Word::TRUE)
         }
-        Err(error) => Err(signal_file_failure(ctx, object, runtime, stream, error)),
+        Err(error) => Err(signal_file_failure(
+            runtime.context,
+            object,
+            &runtime.access.evaluator,
+            stream,
+            error,
+        )),
     }
 }

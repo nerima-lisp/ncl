@@ -65,11 +65,14 @@ pub fn signal_pending_native_error(
 ) -> Result<(), ObjectError> {
     match native_condition(error) {
         NativeCondition::Lisp(error) => crate::signal::signal_lisp_error(ctx, object, error),
-        NativeCondition::Object(ObjectError::Storage(StorageCondition::CapacityExceeded)) => {
-            crate::signal::reserved_storage_condition(ctx)
-                .ok_or(ObjectError::Storage(StorageCondition::CapacityExceeded))
-                .and_then(|condition| crate::signal::signal_rooted_condition(ctx, condition))
+        NativeCondition::Object(ObjectError::Storage(StorageCondition::ControlStackExhausted)) => {
+            crate::signal::signal_stack_exhausted(ctx)
         }
+        NativeCondition::Object(ObjectError::Storage(
+            exhausted @ StorageCondition::CapacityExceeded,
+        )) => crate::signal::reserved_storage_condition(ctx)
+            .ok_or(ObjectError::Storage(exhausted))
+            .and_then(|condition| crate::signal::signal_rooted_condition(ctx, condition)),
         NativeCondition::Object(error) => {
             crate::signal::signal_lisp_error(ctx, object, LispError::Object(error))
         }
@@ -205,17 +208,24 @@ pub fn pending_object_error(
 /// A nested evaluation keeps the default report, because a handler outside it
 /// may still take the condition. A report function that fails also leaves the
 /// default report, and neither its condition nor its exit outlives the call.
-pub fn report_unhandled(runtime: &mut crate::Runtime, error: &mut RuntimeError) {
+pub fn report_unhandled(runtime: &mut crate::Evaluation<'_>, error: &mut RuntimeError) {
     let RuntimeError::PendingCondition { condition, report } = error else {
         return;
     };
-    if ncl_conditions::report_function(&runtime.context, condition.get()).is_none() {
+    if ncl_conditions::report_function(runtime.context, condition.get()).is_none() {
         return;
     }
-    let object = std::rc::Rc::clone(&runtime.object);
+    let object = std::rc::Rc::clone(&runtime.access.object);
     let mut text = Ok(None);
-    let ended = runtime.invoke_native(|context| {
-        text = ncl_conditions::unhandled_report(context, &object, condition);
+    let ended = runtime.invoke_native(|thread| {
+        if let Some(result) = ncl_sys::with_native_context(
+            thread,
+            |invocation: &mut ncl_object::NativeInvocation<'_>| {
+                ncl_conditions::unhandled_report(invocation.context, &object, condition)
+            },
+        ) {
+            text = result;
+        }
         (Word::NIL.bits(), 0)
     });
     if let (Ok(Some(text)), Ok(_)) = (text, ended) {

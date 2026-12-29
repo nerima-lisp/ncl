@@ -1,5 +1,5 @@
 use super::{Graph, Id, Node, invalid};
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError};
 use ncl_object::{
     HeapRootedWord, HeapRootedWords, Package, Word, make_bignum_from_limbs, make_complex,
     make_cons, make_double, make_ratio, make_simple_vector, make_string, make_symbol, rplaca,
@@ -29,9 +29,9 @@ pub struct Restore {
 }
 
 impl Restore {
-    pub fn new(runtime: &Runtime, graph: Graph) -> Result<Self, RuntimeError> {
+    pub fn new(runtime: &Evaluation<'_>, graph: Graph) -> Result<Self, RuntimeError> {
         let count = graph.nodes.len();
-        let roots = HeapRootedWords::new(&runtime.context, &vec![Word::NIL; count])?;
+        let roots = HeapRootedWords::new(runtime.context, &vec![Word::NIL; count])?;
         let components = graph.components(true, &mut 0)?;
         Ok(Self {
             components,
@@ -48,7 +48,7 @@ impl Restore {
         &self.graph.forms
     }
 
-    pub fn form(&mut self, runtime: &mut Runtime, id: Id) -> Result<Word, RuntimeError> {
+    pub fn form(&mut self, runtime: &mut Evaluation<'_>, id: Id) -> Result<Word, RuntimeError> {
         self.object(runtime, id)?;
         self.finish_hash_entries(runtime)?;
         self.flush(runtime)?;
@@ -60,7 +60,7 @@ impl Restore {
         self.get(index)
     }
 
-    fn object(&mut self, runtime: &mut Runtime, id: Id) -> Result<Word, RuntimeError> {
+    fn object(&mut self, runtime: &mut Evaluation<'_>, id: Id) -> Result<Word, RuntimeError> {
         self.nested(|restore| restore.object_inner(runtime, id))
     }
 
@@ -79,7 +79,7 @@ impl Restore {
         result
     }
 
-    fn object_inner(&mut self, runtime: &mut Runtime, id: Id) -> Result<Word, RuntimeError> {
+    fn object_inner(&mut self, runtime: &mut Evaluation<'_>, id: Id) -> Result<Word, RuntimeError> {
         let index = usize::try_from(id).map_err(|_| invalid())?;
         let state = *self.states.get(index).ok_or_else(invalid)?;
         let root = self.roots.get(index).ok_or_else(invalid)?;
@@ -103,7 +103,7 @@ impl Restore {
 
     fn materialize(
         &mut self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
         index: usize,
         node: Node,
     ) -> Result<Word, RuntimeError> {
@@ -120,8 +120,8 @@ impl Restore {
             Node::Character(value) => self.set(index, Word::character(u32::from(value)))?,
             Node::Bignum { negative, limbs } => {
                 let value = make_bignum_from_limbs(
-                    &mut runtime.context,
-                    &runtime.object,
+                    runtime.context,
+                    &runtime.access.object,
                     negative,
                     &limbs,
                 )?;
@@ -129,7 +129,7 @@ impl Restore {
             }
             Node::Double(bits) => {
                 let value =
-                    make_double(&mut runtime.context, &runtime.object, f64::from_bits(bits))?;
+                    make_double(runtime.context, &runtime.access.object, f64::from_bits(bits))?;
                 self.set(index, value.into())?;
             }
             Node::Ratio(numerator, denominator) | Node::Complex(numerator, denominator) => {
@@ -140,31 +140,30 @@ impl Restore {
             }
             Node::String(text) => {
                 let word = make_string(
-                    &mut runtime.context,
-                    &runtime.object,
+                    runtime.context,
+                    &runtime.access.object,
                     &text.chars().collect::<Vec<_>>(),
                 )?;
                 self.set(index, word)?;
             }
             Node::Package(name) => {
-                let package = runtime
-                    .object
-                    .find_package(&runtime.context, &name)
+                let package = runtime.access.object
+                    .find_package(runtime.context, &name)
                     .ok_or_else(invalid)?;
                 self.set(index, package)?;
             }
             Node::Cons(car, cdr) => self.cons(runtime, index, car, cdr)?,
             Node::Vector(elements) => {
                 let word = make_simple_vector(
-                    &mut runtime.context,
-                    &runtime.object,
+                    runtime.context,
+                    &runtime.access.object,
                     &vec![Word::NIL; elements.len()],
                 )?;
                 self.set(index, word)?;
                 self.set_state(index, State::Initializing)?;
                 for (position, id) in elements.into_iter().enumerate() {
                     let value = self.object(runtime, id)?;
-                    simple_vector_set(&mut runtime.context, self.get(index)?, position, value)?;
+                    simple_vector_set(runtime.context, self.get(index)?, position, value)?;
                 }
             }
             node @ Node::Array { .. } => {
@@ -203,7 +202,7 @@ impl Restore {
 
     fn named_symbol(
         &self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
         index: usize,
         package: Option<&str>,
         name: &str,
@@ -212,36 +211,36 @@ impl Restore {
             symbol(runtime, package, name)?
         } else {
             let name = make_string(
-                &mut runtime.context,
-                &runtime.object,
+                runtime.context,
+                &runtime.access.object,
                 &name.chars().collect::<Vec<_>>(),
             )?;
-            make_symbol(&mut runtime.context, &runtime.object, name)?
+            make_symbol(runtime.context, &runtime.access.object, name)?
         };
         self.set(index, word)
     }
 
     fn number_pair(
         &mut self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
         index: usize,
         first: Id,
         second: Id,
     ) -> Result<(), RuntimeError> {
         let first = self.object(runtime, first)?;
-        let first = HeapRootedWord::new(&runtime.context, first)?;
+        let first = HeapRootedWord::new(runtime.context, first)?;
         let second = self.object(runtime, second)?;
         let value: Word = if matches!(self.graph.nodes.get(index), Some(Node::Ratio(..))) {
-            make_ratio(&mut runtime.context, &runtime.object, first.get(), second)?.into()
+            make_ratio(runtime.context, &runtime.access.object, first.get(), second)?.into()
         } else {
-            make_complex(&mut runtime.context, &runtime.object, first.get(), second)?.into()
+            make_complex(runtime.context, &runtime.access.object, first.get(), second)?.into()
         };
         self.set(index, value)
     }
 
     fn cons(
         &mut self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
         index: usize,
         car: Id,
         cdr: Id,
@@ -249,13 +248,13 @@ impl Restore {
         let mut current = index;
         let mut pair = (car, cdr);
         let mut visited = Vec::new();
-        let word = make_cons(&mut runtime.context, &runtime.object, Word::NIL, Word::NIL)?;
+        let word = make_cons(runtime.context, &runtime.access.object, Word::NIL, Word::NIL)?;
         self.set(current, word)?;
         self.set_state(current, State::Initializing)?;
         loop {
             visited.push(current);
             let car = self.object(runtime, pair.0)?;
-            rplaca(&mut runtime.context, self.get(current)?, car)?;
+            rplaca(runtime.context, self.get(current)?, car)?;
             let next = usize::try_from(pair.1).map_err(|_| invalid())?;
             let next_pair = if let (State::Unseen, Node::Cons(car, cdr)) = (
                 self.state(next)?,
@@ -267,16 +266,16 @@ impl Restore {
             };
             if let Some(next_pair) = next_pair {
                 self.set_state(next, State::Creating)?;
-                let word = make_cons(&mut runtime.context, &runtime.object, Word::NIL, Word::NIL)?;
+                let word = make_cons(runtime.context, &runtime.access.object, Word::NIL, Word::NIL)?;
                 self.set(next, word)?;
                 self.set_state(next, State::Initializing)?;
-                rplacd(&mut runtime.context, self.get(current)?, self.get(next)?)?;
+                rplacd(runtime.context, self.get(current)?, self.get(next)?)?;
                 current = next;
                 pair = next_pair;
                 continue;
             }
             let cdr = self.object(runtime, pair.1)?;
-            rplacd(&mut runtime.context, self.get(current)?, cdr)?;
+            rplacd(runtime.context, self.get(current)?, cdr)?;
             for index in visited.into_iter().rev() {
                 self.set_state(index, State::Done)?;
             }
@@ -286,11 +285,11 @@ impl Restore {
 
     fn pathname(
         &mut self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
         index: usize,
         parts: [Id; 6],
     ) -> Result<(), RuntimeError> {
-        let args = HeapRootedWords::new(&runtime.context, &[Word::NIL; 12])?;
+        let args = HeapRootedWords::new(runtime.context, &[Word::NIL; 12])?;
         for (position, (id, keyword)) in parts
             .into_iter()
             .zip(["HOST", "DEVICE", "DIRECTORY", "NAME", "TYPE", "VERSION"])
@@ -306,7 +305,7 @@ impl Restore {
         self.set(index, word)
     }
 
-    fn initialize(&mut self, runtime: &mut Runtime, index: usize) -> Result<(), RuntimeError> {
+    fn initialize(&mut self, runtime: &mut Evaluation<'_>, index: usize) -> Result<(), RuntimeError> {
         if self.state(index)? != State::Created {
             return Ok(());
         }
@@ -355,7 +354,7 @@ impl Restore {
         Ok(false)
     }
 
-    fn flush(&mut self, runtime: &mut Runtime) -> Result<(), RuntimeError> {
+    fn flush(&mut self, runtime: &mut Evaluation<'_>) -> Result<(), RuntimeError> {
         if self.flushing {
             return Ok(());
         }
@@ -405,12 +404,11 @@ impl Restore {
     }
 }
 
-fn symbol(runtime: &mut Runtime, package: &str, name: &str) -> Result<Word, RuntimeError> {
-    let package = runtime
-        .object
-        .find_package(&runtime.context, package)
+fn symbol(runtime: &mut Evaluation<'_>, package: &str, name: &str) -> Result<Word, RuntimeError> {
+    let package = runtime.access.object
+        .find_package(runtime.context, package)
         .ok_or_else(invalid)?;
     Ok(Package::from_word(package)
-        .intern(&mut runtime.context, &runtime.object, name)?
+        .intern(runtime.context, &runtime.access.object, name)?
         .0)
 }

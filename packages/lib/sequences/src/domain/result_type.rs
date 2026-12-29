@@ -276,7 +276,7 @@ fn check_integers(
         "INTEGER" | "UNSIGNED-BYTE" | "SIGNED-BYTE" | "MOD"
             if !operands.is_empty()
                 && super::integer_element_type(ctx, &name, &operands)?.is_none()
-                && upgraded_element(ctx, runtime, specifier).is_none() =>
+                && upgraded_element(ctx, runtime, specifier)?.is_none() =>
         {
             return Err(ObjectError::TypeError);
         }
@@ -443,9 +443,14 @@ fn upgraded_element(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     specifier: Word,
-) -> Option<ArrayElementType> {
-    let specifier = ncl_types::parse_type_specifier_with_runtime(ctx, runtime, specifier).ok()?;
-    ncl_types::upgraded_element(&specifier).map(ncl_types::Element::array_element_type)
+) -> Result<Option<ArrayElementType>, ObjectError> {
+    match ncl_types::parse_type_specifier_with_runtime(ctx, runtime, specifier) {
+        Ok(specifier) => {
+            Ok(ncl_types::upgraded_element(&specifier).map(ncl_types::Element::array_element_type))
+        }
+        Err(ncl_types::TypeError::Object(error @ ObjectError::Storage(_))) => Err(error),
+        Err(_) => Ok(None),
+    }
 }
 
 /// Upgrade an element type specifier, or return `None` when it names no type.
@@ -461,7 +466,7 @@ fn element_type(
         return Ok(Some(ArrayElementType::T));
     }
     let Some((name, operands)) = type_form(ctx, specifier)? else {
-        return Ok(upgraded_element(ctx, runtime, specifier));
+        return upgraded_element(ctx, runtime, specifier);
     };
     if operands.is_empty()
         && matches!(
@@ -472,7 +477,7 @@ fn element_type(
         return Ok(Some(ArrayElementType::Character));
     }
     let integers = super::integer_element_type(ctx, &name, &operands)?;
-    Ok(match upgraded_element(ctx, runtime, specifier) {
+    Ok(match upgraded_element(ctx, runtime, specifier)? {
         // The type model holds one set of floats, so the name tells them apart.
         Some(ArrayElementType::SingleFloat)
             if matches!(name.as_str(), "DOUBLE-FLOAT" | "LONG-FLOAT") =>

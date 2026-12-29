@@ -26,7 +26,6 @@ const COLLECT_AND_DECLINE: i64 = 5;
 
 /// Each handler word is a fixnum `behaviour * 10 + label`.
 fn scripted_handler(
-    _runtime: std::ptr::NonNull<()>,
     ctx: &mut ThreadContext,
     handler: Word,
     arguments: &[Word],
@@ -58,7 +57,7 @@ fn setup() -> (Runtime, ThreadContext) {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_conditions::register(&runtime, &mut ctx).unwrap();
-    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     ctx.set_condition_handler_invoker(scripted_handler);
     CALLS.with_borrow_mut(Vec::clear);
     (runtime, ctx)

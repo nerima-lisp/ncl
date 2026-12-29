@@ -26,6 +26,7 @@ mod instance;
 mod keyword_builtins;
 pub mod layout;
 mod load;
+mod native_invocation;
 mod nonlocal;
 #[cfg(test)]
 mod nonlocal_extra_tests;
@@ -42,6 +43,8 @@ mod runtime;
 pub mod scope;
 mod simple_vector;
 mod size_limit;
+mod stack_reserve;
+pub use stack_reserve::check_stack_limit;
 mod string;
 mod structure;
 mod structure_registry;
@@ -84,6 +87,7 @@ pub use layout::{
     symbol_flag, symbol_offset, value_cell_offset, widetag,
 };
 pub use load::LoadPort;
+pub use native_invocation::NativeInvocation;
 pub use ncl_sys::ReferenceLayout;
 pub use ncl_sys::RootSlot;
 pub use ncl_sys::{ThreadLayout, thread_layout};

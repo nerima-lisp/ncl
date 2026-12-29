@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError};
 use ncl_object::Word;
 
 pub mod graph;
@@ -9,19 +9,25 @@ const FASL_FEATURES: u64 = 0;
 const PAYLOAD_MAGIC: &[u8] = b"NCLRTFASL";
 const PAYLOAD_VERSION: u16 = 2;
 
-pub fn source(runtime: &mut Runtime, source: &str) -> Result<Word, RuntimeError> {
-    runtime.eval(source)
+pub fn source(runtime: &mut Evaluation<'_>, source: &str) -> Result<Word, RuntimeError> {
+    let result = crate::load::source_forms(runtime, source);
+    runtime.clear_pending_undefined_function_condition();
+    result
 }
 
 /// Compile the source file at `path` and return the path of the FASL beside it.
-pub fn file(runtime: &mut Runtime, path: &Path) -> Result<PathBuf, RuntimeError> {
+pub fn file(runtime: &mut Evaluation<'_>, path: &Path) -> Result<PathBuf, RuntimeError> {
     let output_path = path.with_extension("fasl");
     file_to(runtime, path, &output_path)?;
     Ok(output_path)
 }
 
 /// Compile the source file at `path`, writing the FASL to `output_path`.
-pub fn file_to(runtime: &mut Runtime, path: &Path, output_path: &Path) -> Result<(), RuntimeError> {
+pub fn file_to(
+    runtime: &mut Evaluation<'_>,
+    path: &Path,
+    output_path: &Path,
+) -> Result<(), RuntimeError> {
     let bytes = crate::load::limited::read_file(path).map_err(|error| RuntimeError::Io {
         path: path.display().to_string(),
         error,

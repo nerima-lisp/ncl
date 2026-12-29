@@ -43,6 +43,8 @@ impl Context<'_> {
         f: &mut FunctionLowerer,
         expr: &Expr,
     ) -> Result<ValueId, LowerError> {
+        ncl_object::check_stack_limit(self.stack_limit)
+            .map_err(|_| LowerError::ControlStackExhausted)?;
         self.publish_single_value(f)?;
         match expr {
             Expr::Constant(literal) => lower_literal(f, literal),
@@ -405,6 +407,7 @@ impl Context<'_> {
             self.module,
             self.targets.clone(),
             self.preserve_multiple_values,
+            self.stack_limit,
         );
         child.lexical_facts = inherited_facts;
         child.lower_lambda_body(&mut nested, lambda)?;

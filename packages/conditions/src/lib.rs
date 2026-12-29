@@ -43,8 +43,8 @@ pub use condition_builtins::condition_object_error;
 pub use conversion::condition_from_lisp_error;
 pub use error::ConditionError;
 pub use handler::{
-    HandlerChain, cerror, error, pop_handler, push_handler, push_handler_group, signal,
-    signal_matched, warn,
+    HandlerChain, cerror, error, pop_handler, push_handler, push_handler_group, record_unhandled,
+    signal, signal_matched, warn,
 };
 pub use register::register;
 pub use report::{ReportFunction, condition_report, report_function, unhandled_report};

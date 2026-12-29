@@ -209,13 +209,22 @@ fn call_native(
         .map_or(Ok(0), |rest| {
             u64::try_from(rest.as_mut_ptr().expose_provenance()).map_err(|_| ObjectError::Layout)
         })?;
-    let (result, count) = ctx.thread_access().invoke_entry_with_function_address(
-        entry,
-        function.as_word().bits(),
-        argument_count,
-        registers,
-        rest,
-    );
+    let thread = ctx.thread_access().as_non_null();
+    let mut invocation = crate::NativeInvocation {
+        object: runtime,
+        context: ctx,
+    };
+    let ((result, count), _) =
+        ncl_sys::enter_with_native_context(thread, &mut invocation, |thread| {
+            ncl_sys::invoke_entry_with_function_address(
+                entry,
+                thread.as_ptr(),
+                function.as_word().bits(),
+                argument_count,
+                registers,
+                rest,
+            )
+        });
     let pending_errors = ctx.take_pending_runtime_errors();
     let count = usize::try_from(count).map_err(|_| ObjectError::Layout)?;
     // An unhandled error also unwinds. Its pending error must outlive this call.

@@ -32,9 +32,11 @@ fn current_read_options_maps_dynamic_float_format_aliases() {
             panic!("setting *READ-DEFAULT-FLOAT-FORMAT* {format} failed: {error}")
         });
 
-        let options = current_read_options(&mut runtime, None).unwrap_or_else(|error| {
-            panic!("reading *READ-DEFAULT-FLOAT-FORMAT* {format} failed: {error}")
-        });
+        let options = runtime
+            .with_evaluator_access(|evaluation| current_read_options(evaluation, None))
+            .unwrap_or_else(|error| {
+                panic!("reading *READ-DEFAULT-FLOAT-FORMAT* {format} failed: {error}")
+            });
         assert_eq!(options.default_float_format(), expected, "{format}");
     }
 }
@@ -65,7 +67,9 @@ fn current_read_options_rejects_invalid_dynamic_values() {
             );
         }
 
-        let Err(error) = current_read_options(&mut runtime, None) else {
+        let Err(error) =
+            runtime.with_evaluator_access(|evaluation| current_read_options(evaluation, None))
+        else {
             panic!("invalid dynamic reader value was accepted");
         };
         assert!(
@@ -79,7 +83,8 @@ fn current_read_options_rejects_invalid_dynamic_values() {
 fn current_read_options_rejects_a_deleted_dynamic_package() {
     let mut runtime =
         Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
-    let options = current_read_options(&mut runtime, None)
+    let options = runtime
+        .with_evaluator_access(|evaluation| current_read_options(evaluation, None))
         .unwrap_or_else(|error| panic!("initial dynamic reader options should be valid: {error}"));
     runtime
         .eval(
@@ -91,7 +96,9 @@ fn current_read_options_rejects_a_deleted_dynamic_package() {
         .eval("(delete-package *package*)")
         .unwrap_or_else(|error| panic!("deleting the current package should succeed: {error}"));
 
-    let Err(error) = current_read_options(&mut runtime, Some(options)) else {
+    let Err(error) =
+        runtime.with_evaluator_access(|evaluation| current_read_options(evaluation, Some(options)))
+    else {
         panic!("a deleted dynamic package should not supply a reader package name");
     };
     assert!(
@@ -109,7 +116,8 @@ fn current_read_options_rejects_a_deleted_dynamic_package() {
 fn current_read_options_rejects_a_deleted_common_lisp_package() {
     let mut runtime =
         Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
-    let options = current_read_options(&mut runtime, None)
+    let options = runtime
+        .with_evaluator_access(|evaluation| current_read_options(evaluation, None))
         .unwrap_or_else(|error| panic!("initial dynamic reader options should be valid: {error}"));
 
     match runtime.eval(
@@ -124,7 +132,9 @@ fn current_read_options_rejects_a_deleted_common_lisp_package() {
         ),
     }
 
-    let Err(error) = current_read_options(&mut runtime, Some(options)) else {
+    let Err(error) =
+        runtime.with_evaluator_access(|evaluation| current_read_options(evaluation, Some(options)))
+    else {
         panic!("a missing COMMON-LISP package should prevent dynamic reader lookup");
     };
     assert!(

@@ -77,7 +77,7 @@ fn helpers_report_bad_arguments_and_missing_builtins() -> Result<(), Box<dyn std
     let thread = runtime.context.thread_access().as_non_null();
     let five = Word::fixnum(5).bits();
     for count in [Word::NIL.bits(), five] {
-        let result = runtime.invoke_native(|_| {
+        let result = runtime.evaluation().invoke_native(|_| {
             let value = make_rest_list_native(thread.as_ptr(), 0, 0, 0, 0, 0, count, 0);
             (value, 0)
         });
@@ -88,12 +88,12 @@ fn helpers_report_bad_arguments_and_missing_builtins() -> Result<(), Box<dyn std
                 (fmakunbound 'ncl-ext::keyword-value))",
     )?;
     let zero = Word::fixnum(0).bits();
-    let rest_list = runtime.invoke_native(|_| {
+    let rest_list = runtime.evaluation().invoke_native(|_| {
         let value = make_rest_list_native(thread.as_ptr(), 0, 0, 0, 0, 0, zero, zero);
         (value, 0)
     });
     assert!(rest_list.is_err(), "{rest_list:?}");
-    let keyword = runtime.invoke_native(|_| {
+    let keyword = runtime.evaluation().invoke_native(|_| {
         let value = keyword_value_native(thread.as_ptr(), 0, 0, 0, 0, 0, 0, 0);
         (value, 0)
     });

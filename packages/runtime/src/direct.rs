@@ -16,7 +16,7 @@ use ncl_object::{
 };
 
 use crate::invoke::CompiledForm;
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError};
 
 /// Operators the compiler may open-code instead of calling the global function.
 const OPEN_CODED: [&str; 10] = [
@@ -45,7 +45,7 @@ enum Step {
     Compiled(usize),
 }
 
-impl Runtime {
+impl Evaluation<'_> {
     /// Evaluate a form read by `load`, directly when it is simple enough.
     pub(crate) fn load_form(&mut self, form: Word) -> Result<Word, RuntimeError> {
         self.load_form_with_mode(form, false)
@@ -57,7 +57,7 @@ impl Runtime {
 
     fn load_form_with_mode(&mut self, form: Word, compiling: bool) -> Result<Word, RuntimeError> {
         // A custom pass runner observes compilation, so compile everything.
-        if self.pass_runner.is_some() {
+        if self.access.compilation.has_pass_runner() {
             return if compiling {
                 self.compile_lambda_form_with_values(form)
                     .map(|(value, _)| value)
@@ -106,7 +106,7 @@ impl Runtime {
         let symbol = self
             .operator_symbol(name, literals)
             .ok_or(ObjectError::UndefinedFunction)?;
-        let symbol = HeapRootedWord::new(&self.context, symbol)?;
+        let symbol = HeapRootedWord::new(self.context, symbol)?;
         self.function_cell(symbol.get())
             .ok_or(ObjectError::UndefinedFunction)?;
         let mut prepared = Vec::with_capacity(arguments.len());
@@ -114,7 +114,7 @@ impl Runtime {
             prepared.push(match argument {
                 Expr::Constant(literal) => {
                     let value = self.literal_value(literal, literals)?;
-                    Step::Value(HeapRootedWord::new(&self.context, value)?)
+                    Step::Value(HeapRootedWord::new(self.context, value)?)
                 }
                 // check-added-lines: allow(wildcard) `direct_call` admits only calls here.
                 _ => self.prepare(argument, literals, compiled)?,
@@ -180,7 +180,7 @@ impl Runtime {
         literals: &mut SharedLiterals,
     ) -> Option<FunctionObject> {
         let symbol = self.operator_symbol(name, literals)?;
-        if symbol_is_macro(&self.context, symbol).ok()? {
+        if symbol_is_macro(self.context, symbol).ok()? {
             return None;
         }
         self.function_cell(symbol)
@@ -193,8 +193,8 @@ impl Runtime {
         };
         // A name that does not resolve is left for compilation to report.
         crate::constants::resolve_constant(
-            &mut self.context,
-            &self.object,
+            self.context,
+            &self.access.object,
             &constant,
             &[],
             &mut literals.uninterned_symbols,
@@ -204,7 +204,7 @@ impl Runtime {
     }
 
     fn function_cell(&self, symbol: Word) -> Option<FunctionObject> {
-        FunctionObject::try_from(symbol_function(&self.context, symbol).ok()?).ok()
+        FunctionObject::try_from(symbol_function(self.context, symbol).ok()?).ok()
     }
 
     fn literal_value(
@@ -230,7 +230,7 @@ impl Runtime {
                     .checked_sub(1)
                     .ok_or(ObjectError::Layout)?;
                 Ok(ncl_object::simple_vector_ref(
-                    &self.context,
+                    self.context,
                     constants,
                     last,
                 )?)
@@ -248,11 +248,11 @@ impl Runtime {
         let mut roots = Vec::with_capacity(arguments.len());
         for argument in arguments {
             let value = self.run_step(argument, compiled)?.0;
-            roots.push(HeapRootedWord::new(&self.context, value)?);
+            roots.push(HeapRootedWord::new(self.context, value)?);
         }
         #[cfg(test)]
         {
-            self.direct_calls += 1;
+            self.access.compilation.record_direct_call();
         }
         // The cell is read after the arguments, as compiled code reads it.
         let Some(function) = self.function_cell(symbol.get()) else {
@@ -263,7 +263,7 @@ impl Runtime {
         let mut values = roots.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
         let count = values.len();
         values.resize(count.max(ARGUMENT_SLOTS), Word::NIL);
-        let object = Rc::clone(&self.object);
+        let object = Rc::clone(&self.access.object);
         ncl_object::with_heap_rooted_mut_slice(&object, &values, |arguments| {
             Ok(self.enter_function(function, arguments, count))
         })?
@@ -289,7 +289,7 @@ impl Runtime {
         count: usize,
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
         let designated = Function::from_word(function);
-        let entry = function_entry(&self.context, designated)?;
+        let entry = function_entry(self.context, designated)?;
         if entry == 0 {
             return Err(ObjectError::Layout.into());
         }
@@ -304,9 +304,10 @@ impl Runtime {
             .map_err(|_| ObjectError::Layout)?;
         // Compiled code publishes one value before the call.
         self.context.set_multiple_value_area(&[Word::NIL])?;
-        self.invoke_native(|context| {
-            context.thread_access().invoke_entry_with_function_address(
+        self.invoke_native(|thread| {
+            ncl_sys::invoke_entry_with_function_address(
                 entry,
+                thread.as_ptr(),
                 function.bits(),
                 count,
                 registers,

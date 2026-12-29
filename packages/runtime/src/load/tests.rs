@@ -22,7 +22,7 @@ fn code_and_safepoint_errors_become_load_conditions() -> Result<(), String> {
         finish_file_load(
             &mut context,
             &object,
-            &runtime,
+            &runtime.access.evaluator,
             &pathname,
             false,
             &mut values,
@@ -41,7 +41,7 @@ fn code_and_safepoint_errors_become_load_conditions() -> Result<(), String> {
         finish_file_load(
             &mut context,
             &object,
-            &runtime,
+            &runtime.access.evaluator,
             &pathname,
             false,
             &mut values,
@@ -61,7 +61,7 @@ fn code_and_safepoint_errors_become_load_conditions() -> Result<(), String> {
         finish_file_load(
             &mut context,
             &object,
-            &runtime,
+            &runtime.access.evaluator,
             &pathname,
             false,
             &mut values,
@@ -87,7 +87,11 @@ fn file_contents_reports_io_error_when_source_is_missing() -> Result<(), String>
         std::fs::remove_file(&path).map_err(|error| format!("remove stale fixture: {error}"))?;
     }
 
-    match file_contents(&mut runtime, &path, FileLoadOptions::default()) {
+    let mut evaluation = crate::Evaluation {
+        context: &mut runtime.context,
+        access: &runtime.access,
+    };
+    match file_contents(&mut evaluation, &path, FileLoadOptions::default()) {
         Err(FileLoadError::Runtime(RuntimeError::Io {
             path: reported_path,
             error,
@@ -133,7 +137,7 @@ fn pending_and_native_failures_are_converted_when_load_finishes() -> Result<(), 
         finish_file_load(
             &mut context,
             &object,
-            &runtime,
+            &runtime.access.evaluator,
             &pathname,
             false,
             &mut values,
@@ -157,7 +161,7 @@ fn pending_and_native_failures_are_converted_when_load_finishes() -> Result<(), 
         finish_file_load(
             &mut context,
             &object,
-            &runtime,
+            &runtime.access.evaluator,
             &pathname,
             false,
             &mut values,

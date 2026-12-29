@@ -3,6 +3,54 @@ use ncl_object::{make_code_object, make_simple_fun, make_string, make_symbol, sy
 use ncl_sys::{CodeError, CodeObjectMetadata, SafepointMap, activate_code_registry, seal_code};
 
 #[test]
+fn pending_undefined_function_condition_is_retained_until_cleared()
+-> Result<(), crate::RuntimeError> {
+    let mut runtime = crate::Runtime::new()?;
+    let condition = ncl_object::make_cons(
+        &mut runtime.context,
+        &runtime.object,
+        Word::fixnum(42),
+        Word::NIL,
+    )?;
+    let root = ncl_object::HeapRootedWord::new(&runtime.context, condition)?;
+    runtime
+        .access
+        .evaluator
+        .set_pending_undefined_function_condition(root);
+    runtime
+        .context
+        .thread_access()
+        .set_conservative_scan_for_test(false);
+    runtime.context.collect(true)?;
+    let retained = runtime
+        .access
+        .evaluator
+        .pending_undefined_function_condition();
+    assert!(retained.is_some());
+    assert_ne!(
+        retained,
+        Some(condition),
+        "collection did not move the object"
+    );
+    assert_eq!(
+        ncl_object::car(&runtime.context, retained.unwrap_or(Word::NIL))?,
+        Word::fixnum(42)
+    );
+    runtime
+        .access
+        .evaluator
+        .clear_pending_undefined_function_condition();
+    assert_eq!(
+        runtime
+            .access
+            .evaluator
+            .pending_undefined_function_condition(),
+        None
+    );
+    Ok(())
+}
+
+#[test]
 fn successful_multi_code_publication_publishes_code_and_activates_registry()
 -> Result<(), crate::RuntimeError> {
     let mut runtime = crate::Runtime::new()?;
@@ -18,7 +66,9 @@ fn successful_multi_code_publication_publishes_code_and_activates_registry()
     let (entry, rest) = batch
         .split_first_mut()
         .ok_or_else(|| crate::RuntimeError::Native("publication test batch is empty".to_owned()))?;
-    runtime.publish_native_with_entry(entry, rest)?;
+    runtime
+        .evaluation()
+        .publish_native_with_entry(entry, rest)?;
 
     for (_, (code, _)) in &batch {
         // check-added-lines: allow(panic) test-only assertions
@@ -110,7 +160,7 @@ fn sealing_failure_cleanup_preserves_symbol_function() -> Result<(), crate::Runt
         .split_first_mut()
         .ok_or_else(|| crate::RuntimeError::Native("publication test batch is empty".to_owned()))?;
     assert!(matches!(
-        runtime.publish_native_with_entry(entry, rest),
+        runtime.evaluation().publish_native_with_entry(entry, rest),
         Err(crate::RuntimeError::Code(CodeError::AlreadySealed))
     ));
     assert!(
@@ -145,7 +195,7 @@ fn partial_registration_failure_removes_only_the_new_batch_entry() -> Result<(),
         .split_first_mut()
         .ok_or_else(|| crate::RuntimeError::Native("publication test batch is empty".to_owned()))?;
     assert!(matches!(
-        runtime.publish_native_with_entry(entry, rest),
+        runtime.evaluation().publish_native_with_entry(entry, rest),
         Err(crate::RuntimeError::Code(CodeError::AlreadyRegistered))
     ));
     assert!(
@@ -183,7 +233,7 @@ fn multi_code_sealing_failure_removes_every_prepared_entry() -> Result<(), crate
         .split_first_mut()
         .ok_or_else(|| crate::RuntimeError::Native("publication test batch is empty".to_owned()))?;
     assert!(matches!(
-        runtime.publish_native_with_entry(entry, rest),
+        runtime.evaluation().publish_native_with_entry(entry, rest),
         Err(crate::RuntimeError::Code(CodeError::AlreadySealed))
     ));
     for (_, (code, _)) in &batch {

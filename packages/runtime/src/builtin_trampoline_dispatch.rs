@@ -125,10 +125,19 @@ pub(super) fn signal_builtin_error(
             if let Some(condition) = context.take_pending_condition() {
                 return signal_condition_error(context, condition, error);
             }
-            if matches!(
-                error,
-                ncl_object::ObjectError::Storage(ncl_sys::StorageCondition::CapacityExceeded)
-            ) && let Some(condition) = crate::signal::reserved_storage_condition(context)
+            if error
+                == ncl_object::ObjectError::Storage(
+                    ncl_sys::StorageCondition::ControlStackExhausted,
+                )
+            {
+                if let Err(error) = crate::signal::signal_stack_exhausted(context) {
+                    record_boundary_error(context, error);
+                }
+                return error_result();
+            }
+            if error
+                == ncl_object::ObjectError::Storage(ncl_sys::StorageCondition::CapacityExceeded)
+                && let Some(condition) = crate::signal::reserved_storage_condition(context)
             {
                 return signal_condition_error(context, condition, error);
             }
@@ -140,6 +149,7 @@ pub(super) fn signal_builtin_error(
                             conversion_error,
                             ncl_object::ObjectError::Storage(
                                 ncl_sys::StorageCondition::CapacityExceeded
+                                    | ncl_sys::StorageCondition::ControlStackExhausted
                             )
                         ) && let Some(condition) =
                             crate::signal::reserved_storage_condition(context)

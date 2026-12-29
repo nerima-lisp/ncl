@@ -52,7 +52,6 @@ fn read_name(runtime: &Runtime, ctx: &mut ThreadContext, text: &str) -> String {
 fn register_eval_stub(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    evaluator_sentinel: &mut (),
     function: ncl_object::RustBuiltin,
 ) {
     let evaluator = ncl_object::Builtin {
@@ -69,7 +68,7 @@ fn register_eval_stub(
             ncl_object::BuiltinImplementation::direct(evaluator, function),
         )
         .unwrap();
-    ctx.set_evaluator_runtime(std::ptr::from_mut(evaluator_sentinel));
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
 }
 
 fn set_common_lisp_value(ctx: &mut ThreadContext, runtime: &Runtime, name: &str, value: Word) {

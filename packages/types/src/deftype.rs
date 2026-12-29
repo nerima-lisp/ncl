@@ -198,32 +198,50 @@ fn expand_type_argument_tail(
 ) -> Result<(HeapRootedWord, bool), TypeError> {
     let tail = HeapRootedWord::new(ctx, tail)?;
     let property = HeapRootedWord::new(ctx, expansion.property)?;
-    if tail.get() == Word::NIL || !tail.get().is_cons() {
-        return Ok((tail, false));
+    let cursor = HeapRootedWord::new(ctx, tail.get())?;
+    let fast = HeapRootedWord::new(ctx, tail.get())?;
+    let suffix = HeapRootedWord::new(ctx, Word::NIL)?;
+    let mut values = Vec::new();
+    let mut last_changed = None;
+    let mut index = index;
+    while cursor.get().is_cons() {
+        let first = HeapRootedWord::new(ctx, car(ctx, cursor.get())?)?;
+        let rest = HeapRootedWord::new(ctx, cdr(ctx, cursor.get())?)?;
+        let (expanded, changed) = if is_type_argument(expansion.operator, index) {
+            expand_form(
+                ctx,
+                runtime,
+                first.get(),
+                property.get(),
+                expansion.depth + 1,
+                expansion.caller,
+            )?
+        } else {
+            (first, false)
+        };
+        values.push(expanded);
+        if changed {
+            last_changed = Some(values.len());
+            suffix.set(rest.get());
+        }
+        cursor.set(rest.get());
+        for _ in 0..2 {
+            if fast.get().is_cons() {
+                fast.set(cdr(ctx, fast.get())?);
+            }
+        }
+        if cursor.get().is_cons() && cursor.get() == fast.get() {
+            return Err(TypeError::InvalidForm);
+        }
+        index = index.checked_add(1).ok_or(TypeError::InvalidForm)?;
     }
-    let first_word = car(ctx, tail.get())?;
-    let first = HeapRootedWord::new(ctx, first_word)?;
-    let rest_word = cdr(ctx, tail.get())?;
-    let rest = HeapRootedWord::new(ctx, rest_word)?;
-    let (expanded_first, first_changed) = if is_type_argument(expansion.operator, index) {
-        expand_form(
-            ctx,
-            runtime,
-            first.get(),
-            property.get(),
-            expansion.depth + 1,
-            expansion.caller,
-        )?
-    } else {
-        (first, false)
+    let Some(count) = last_changed else {
+        return Ok((tail, false));
     };
-    let (expanded_rest, rest_changed) =
-        expand_type_argument_tail(ctx, runtime, rest.get(), index + 1, expansion)?;
-    if !first_changed && !rest_changed {
-        return Ok((tail, false));
+    for value in values.iter().take(count).rev() {
+        suffix.set(make_cons(ctx, runtime, value.get(), suffix.get())?);
     }
-    let rebuilt = make_cons(ctx, runtime, expanded_first.get(), expanded_rest.get())?;
-    Ok((HeapRootedWord::new(ctx, rebuilt)?, true))
+    Ok((suffix, true))
 }
 
 fn expand_function_parameters(

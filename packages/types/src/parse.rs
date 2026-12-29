@@ -46,6 +46,7 @@ pub fn parse_type_specifier_with_runtime(
 }
 
 fn to_type_form(ctx: &mut ThreadContext, word: Word) -> Result<TypeForm, TypeError> {
+    ctx.check_control_stack()?;
     if word == Word::NIL {
         return Ok(TypeForm::Value(crate::Value::Nil));
     }
@@ -89,6 +90,7 @@ fn to_type_form_with_runtime(
     runtime: &Runtime,
     word: Word,
 ) -> Result<TypeForm, TypeError> {
+    ctx.check_control_stack()?;
     let mut scope = Scope::new(ctx);
     let word: Handle<'_, Word> = scope.root(Local::from_word(word));
     let word_value = scope.get(word).as_word();

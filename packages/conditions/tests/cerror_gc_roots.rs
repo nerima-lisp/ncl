@@ -12,7 +12,6 @@ thread_local! {
 }
 
 fn declining_handler(
-    _runtime: std::ptr::NonNull<()>,
     ctx: &mut ThreadContext,
     _handler: Word,
     arguments: &[Word],
@@ -32,7 +31,7 @@ fn cerror_reads_its_condition_and_restart_again_after_allocating() -> Result<(),
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     ncl_conditions::register(&runtime, &mut ctx)?;
-    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     ctx.set_condition_handler_invoker(declining_handler);
     let class =
         condition_class(&mut ctx, &runtime, "ERROR").ok_or(ConditionError::NotACondition)?;

@@ -11,7 +11,6 @@ use ncl_object::{
 };
 
 use super::signal::{TypeAtom, string_designator, type_error};
-use crate::Runtime;
 
 const fn parameter(name: &'static str) -> Parameter {
     Parameter {
@@ -157,17 +156,15 @@ fn apropos(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let Some(pointer) = ctx.evaluator_runtime() else {
+    if !ctx.evaluator_is_active() {
         return Err(ObjectError::Layout);
-    };
+    }
     let list = matching_symbols(ctx, object, args)?;
     let cursor = HeapRootedWord::new(ctx, list)?;
     while cursor.get() != Word::NIL {
         let symbol = car(ctx, cursor.get())?;
-        ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
-            crate::load::print_loaded_value(runtime, symbol).map_err(|error| {
-                crate::native_error::runtime_error_to_object_error(ctx, object, error, None)
-            })
+        crate::load::print_loaded_value(ctx, object, symbol).map_err(|error| {
+            crate::native_error::runtime_error_to_object_error(ctx, object, error, None)
         })?;
         cursor.set(cdr(ctx, cursor.get())?);
     }

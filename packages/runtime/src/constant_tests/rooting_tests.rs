@@ -116,6 +116,7 @@ fn constant_references_survive_gc_stress_and_strict_forwarding() -> Result<(), S
         debug: Vec::new(),
     };
     let table = runtime
+        .evaluation()
         .make_constants(
             &function,
             &BTreeMap::new(),

@@ -10,8 +10,8 @@ use ncl_object::{
 };
 
 use super::{FileLoadOptions, file_with_options, finish_file_load};
-use crate::Runtime;
 use crate::file_environment::signal::string_designator;
+use crate::{Evaluation, evaluator::EvaluatorAccess};
 
 const fn parameter(name: &'static str) -> Parameter {
     Parameter {
@@ -138,7 +138,7 @@ fn load_module(
         )?;
         return Err(ObjectError::TypeError);
     }
-    let Some(pointer) = ctx.evaluator_runtime() else {
+    let Some(access) = ctx.evaluator_access::<EvaluatorAccess>() else {
         return Err(ObjectError::Layout);
     };
     let cursor = HeapRootedWord::new(ctx, pathnames.get())?;
@@ -154,11 +154,21 @@ fn load_module(
         }
         let pathname = HeapRootedWord::new(ctx, designator)?;
         let path = ncl_lib_pathnames::resolve_pathname(ctx, object, pathname.get())?;
-        ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
-            let loaded = file_with_options(runtime, &path, FileLoadOptions::default());
-            let mut values = MultipleValues::new();
-            finish_file_load(ctx, object, runtime, &pathname, true, &mut values, loaded)
-        })?;
+        let mut evaluation = Evaluation {
+            context: ctx,
+            access: &access,
+        };
+        let loaded = file_with_options(&mut evaluation, &path, FileLoadOptions::default());
+        let mut values = MultipleValues::new();
+        finish_file_load(
+            evaluation.context,
+            object,
+            &access.evaluator,
+            &pathname,
+            true,
+            &mut values,
+            loaded,
+        )?;
         if !is_list {
             break;
         }

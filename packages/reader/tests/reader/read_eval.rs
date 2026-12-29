@@ -84,8 +84,8 @@ fn dynamic_read_eval_accepts_a_non_nil_generalized_boolean() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    let mut evaluator_sentinel = ();
-    register_eval_stub(&mut ctx, &runtime, &mut evaluator_sentinel, return_form);
+
+    register_eval_stub(&mut ctx, &runtime, return_form);
     set_common_lisp_value(&mut ctx, &runtime, "*READ-EVAL*", Word::fixnum(0));
     let mut opts = standard(&runtime, &mut ctx);
     opts.set_read_evaluation(ncl_reader::ReadEvaluation::Dynamic);
@@ -108,8 +108,8 @@ fn read_eval_propagates_evaluator_errors() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    let mut evaluator_sentinel = ();
-    register_eval_stub(&mut ctx, &runtime, &mut evaluator_sentinel, fail_eval);
+
+    register_eval_stub(&mut ctx, &runtime, fail_eval);
     let mut opts = standard(&runtime, &mut ctx);
     opts.set_read_evaluation(ncl_reader::ReadEvaluation::Enabled);
 
@@ -142,13 +142,8 @@ fn dynamic_read_suppression_refreshes_after_nested_read_eval() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    let mut evaluator_sentinel = ();
-    register_eval_stub(
-        &mut ctx,
-        &runtime,
-        &mut evaluator_sentinel,
-        enable_read_suppression,
-    );
+
+    register_eval_stub(&mut ctx, &runtime, enable_read_suppression);
     set_common_lisp_value(&mut ctx, &runtime, "*READ-SUPPRESS*", Word::NIL);
     let mut opts = standard(&runtime, &mut ctx);
     opts.set_read_suppression(ncl_reader::ReadSuppression::Dynamic);

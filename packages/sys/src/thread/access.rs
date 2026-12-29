@@ -1,4 +1,4 @@
-use super::{RootToken, Thread};
+use super::{OwnedThread, RootToken, Thread};
 use crate::{CodeError, CodeObjectMetadata, CodePtr, StorageCondition, Word};
 use core::ptr::NonNull;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -115,55 +115,55 @@ fn atomic_object_word_cell(
 /// This view does not expose runtime-error payload mutation or consumption.
 #[derive(Debug)]
 pub struct ThreadAccess<'a> {
-    thread: &'a mut Thread,
+    thread: &'a mut OwnedThread,
 }
 
 impl<'a> ThreadAccess<'a> {
     /// Borrow a thread through this restricted API.
-    pub const fn new(thread: &'a mut Thread) -> Self {
+    pub const fn new(thread: &'a mut OwnedThread) -> Self {
         Self { thread }
     }
 
     /// Return the thread's address for synchronous native entry calls.
     #[must_use]
-    pub fn as_non_null(&mut self) -> NonNull<Thread> {
-        NonNull::from(&mut *self.thread)
+    pub const fn as_non_null(&mut self) -> NonNull<Thread> {
+        self.thread.pointer()
     }
 
     /// Return the address used to identify this thread within the process.
     #[must_use]
     pub fn identity(&self) -> usize {
-        core::ptr::from_ref(&*self.thread).addr()
+        self.thread.pointer().as_ptr().addr()
     }
 
     /// Whether any typed runtime-error source is pending.
     #[must_use]
     pub const fn runtime_error_pending(&self) -> bool {
-        self.thread.runtime_error_pending()
+        self.thread.get().runtime_error_pending()
     }
 
     /// Return the machine-visible multiple-value area.
     #[must_use]
     pub const fn multiple_values(&self) -> &[Word] {
-        self.thread.multiple_values()
+        self.thread.get().multiple_values()
     }
 
     /// Return the number of live words in the multiple-value area.
     #[must_use]
     pub const fn multiple_value_count(&self) -> usize {
-        self.thread.mv_count()
+        self.thread.get().mv_count()
     }
 
     /// Return the number of active generated-code handler frames.
     #[must_use]
     pub const fn handler_depth(&self) -> usize {
-        self.thread.handler_depth()
+        self.thread.get().handler_depth()
     }
 
     /// Return the number of active cleanup frames that `unwind-protect` can run.
     #[must_use]
     pub const fn cleanup_depth(&self) -> usize {
-        self.thread.cleanup_depth()
+        self.thread.get().cleanup_depth()
     }
 
     /// Register another thread with the heap associated with this thread.
@@ -247,10 +247,10 @@ impl<'a> ThreadAccess<'a> {
 
     /// Request a poll at the next generated safepoint.
     pub const fn request_poll(&mut self) {
-        self.thread.request_poll();
+        self.thread.get_mut().request_poll();
     }
 
-    /// Disable the conservative stack scan for a regression that needs the
+    /// Disable conservative stack and saved-register scans for a regression that needs the
     /// collect to relocate a word whose address remains in a caller frame.
     #[cfg(feature = "test-support")]
     #[doc(hidden)]
@@ -370,7 +370,7 @@ impl<'a> ThreadAccess<'a> {
 
     /// Record a reference store for the generational collector.
     pub fn write_barrier(&mut self, object: Word, slot: usize) {
-        crate::write_barrier(NonNull::from(&mut *self.thread), object, slot);
+        crate::write_barrier(self.thread.pointer(), object, slot);
     }
 
     /// Return the collection epoch of this thread's heap.
@@ -382,7 +382,7 @@ impl<'a> ThreadAccess<'a> {
     /// Return the current mutator's requested Lisp-heap bytes since its last collection.
     #[must_use]
     pub const fn bytes_cons_since_gc(&self) -> usize {
-        self.thread.bytes_cons
+        self.thread.get().bytes_cons
     }
 
     /// Return the heap's cumulative forwarded-object count for GC stress tests.
@@ -443,50 +443,6 @@ impl<'a> ThreadAccess<'a> {
             code,
             entry_offset,
             self.as_non_null().as_ptr(),
-            argc,
-            arguments,
-            rest,
-        )
-    }
-
-    /// Invoke a published native entry with an explicit function object.
-    ///
-    /// The argument layout and lifetime match [`Self::invoke_entry`].
-    pub fn invoke_entry_with_function(
-        &mut self,
-        code: &CodePtr,
-        entry_offset: usize,
-        function_object: u64,
-        argc: u64,
-        arguments: [u64; 4],
-        rest: u64,
-    ) -> (u64, u64) {
-        crate::invoke_entry_with_function(
-            code,
-            entry_offset,
-            self.as_non_null().as_ptr(),
-            function_object,
-            argc,
-            arguments,
-            rest,
-        )
-    }
-
-    /// Invoke a published native entry address with an explicit function object.
-    ///
-    /// The argument layout and lifetime match [`Self::invoke_entry`].
-    pub fn invoke_entry_with_function_address(
-        &mut self,
-        entry: usize,
-        function_object: u64,
-        argc: u64,
-        arguments: [u64; 4],
-        rest: u64,
-    ) -> (u64, u64) {
-        crate::invoke_entry_with_function_address(
-            entry,
-            self.as_non_null().as_ptr(),
-            function_object,
             argc,
             arguments,
             rest,

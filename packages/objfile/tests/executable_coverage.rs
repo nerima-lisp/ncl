@@ -16,6 +16,23 @@ fn image(architecture: Architecture) -> ExecutableImage {
 }
 
 #[test]
+fn mach_data_segment_contains_large_metadata() {
+    for size in [4096, 4097, 8192, 8193] {
+        let mut input = image(Architecture::X86_64);
+        input.metadata = vec![0; size];
+        let bytes =
+            write_mach_executable(&input, MachArchitecture::X86_64).expect("Mach executable");
+        let data = 32 + 152;
+        let vmsize = u64::from_le_bytes(bytes[data + 32..data + 40].try_into().expect("vmsize"));
+        let filesize =
+            u64::from_le_bytes(bytes[data + 48..data + 56].try_into().expect("filesize"));
+        assert_eq!(filesize, size as u64);
+        assert!(vmsize >= filesize, "metadata length {size}");
+        assert_eq!(vmsize % 4096, 0);
+    }
+}
+
+#[test]
 fn elf_executable_rejects_header_and_segment_metadata_errors() {
     let valid = write_elf_executable(&image(Architecture::X86_64)).expect("valid executable");
     let mut bad = valid.clone();

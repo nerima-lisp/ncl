@@ -82,7 +82,7 @@ fn failed_symbol_move_preserves_status(export: bool) -> Result<(), ObjectError> 
     }
     let name = fixture.string("X")?;
     let name = HeapRootedWord::new(&fixture.ctx, name)?;
-    let expected = package_for(&package).find_symbol(&fixture.ctx, name.get())?;
+    let expected = package_for(&package).find_symbol(&mut fixture.ctx, name.get())?;
     fixture
         .ctx
         .thread_access()
@@ -109,7 +109,7 @@ fn failed_symbol_move_preserves_status(export: bool) -> Result<(), ObjectError> 
         })
     );
     assert_eq!(
-        package_for(&package).find_symbol(&fixture.ctx, name.get())?,
+        package_for(&package).find_symbol(&mut fixture.ctx, name.get())?,
         expected
     );
     Ok(())

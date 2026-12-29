@@ -121,3 +121,11 @@ fn format_fresh_line_preserves_existing_line_start() {
         "",
     );
 }
+
+#[test]
+fn format_fresh_line_observes_two_way_output_position() {
+    assert_lisp_true(
+        r#"(let* ((out (make-string-output-stream)) (in (make-string-input-stream "")) (s (make-two-way-stream in out))) (write-string (format nil "x~%") out) (format s "~&y") (string= (get-output-stream-string out) (format nil "x~%y")))"#,
+        "",
+    );
+}

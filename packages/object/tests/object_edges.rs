@@ -124,6 +124,34 @@ fn simple_vector_ref_checks_malformed_layouts() -> Result<(), ObjectError> {
 }
 
 #[test]
+fn simple_vector_ref_rejects_a_different_heap_widetag() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let string = make_string(&mut ctx, &runtime, &['x'])?;
+    assert_eq!(simple_vector_ref(&ctx, string, 0), Err(ObjectError::TypeError));
+    Ok(())
+}
+
+#[test]
+fn simple_vector_ref_rejects_a_missing_length_slot() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let vector = ncl_object::allocate(
+        &mut ctx,
+        &runtime,
+        ncl_object::layout::widetag::SIMPLE_VECTOR,
+        0,
+    )?;
+    assert_eq!(
+        simple_vector_ref(&ctx, vector, 0),
+        Err(ObjectError::Storage(StorageCondition::ThreadNotRegistered))
+    );
+    Ok(())
+}
+
+#[test]
 fn the_constant_bit_of_nil_and_t_cannot_be_cleared() {
     let runtime = Runtime::new().unwrap_or_else(|error| panic!("Runtime::new failed: {error:?}"));
     let mut ctx = ThreadContext::new();

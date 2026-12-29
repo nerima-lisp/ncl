@@ -53,3 +53,11 @@ fn non_cl_quote_operators_round_trip_without_abbreviations() {
 fn listen_reports_immediately_available_standard_input() {
     assert_lisp_true("(listen *standard-input*)", "Q");
 }
+
+#[test]
+fn package_name_with_spaces_round_trips() {
+    assert_lisp_true(
+        r#"(let* ((p (make-package "odd name" :use nil)) (s (intern "X" p))) (eq s (read-from-string (write-to-string s))))"#,
+        "",
+    );
+}

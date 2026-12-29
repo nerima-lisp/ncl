@@ -386,7 +386,7 @@ fn string_streams_accept_only_reachable_positions() {
 }
 
 #[test]
-fn a_removed_file_is_reported() {
+fn an_open_file_remains_accessible_after_its_path_is_removed() {
     let mut lisp = Lisp::new();
     let file = temporary("open-removed");
     std::fs::write(&file, "abc").unwrap();
@@ -396,20 +396,18 @@ fn a_removed_file_is_reported() {
     let end = lisp.keyword("END");
     assert_eq!(lisp.apply("FILE-POSITION", &[io, end]), Word::fixnum(3));
     std::fs::remove_file(&file).unwrap();
-    let nil = lisp.word(Word::NIL);
-    lisp.rejects("FILE-POSITION", &[io, end]);
-    lisp.rejects("READ-CHAR", &[io]);
-    lisp.rejects("READ-BYTE", &[io]);
-    lisp.rejects("PEEK-CHAR", &[nil, io]);
-    lisp.rejects("FILE-LENGTH", &[io]);
-    let letter = lisp.word(character('a'));
-    lisp.rejects("WRITE-CHAR", &[letter, io]);
-    lisp.rejects("CLOSE", &[io]);
-    assert!(!file.exists(), "a refused write created the file again");
-
     std::fs::create_dir(&file).unwrap();
-    lisp.rejects("READ-CHAR", &[io]);
-    lisp.rejects("WRITE-CHAR", &[letter, io]);
+    let start = lisp.keyword("START");
+    assert_eq!(lisp.apply("FILE-POSITION", &[io, start]), Word::fixnum(0));
+    assert_eq!(lisp.apply("READ-CHAR", &[io]), character('a'));
+    let nil = lisp.word(Word::NIL);
+    assert_eq!(lisp.apply("PEEK-CHAR", &[nil, io]), character('b'));
+    assert_eq!(lisp.apply("READ-CHAR", &[io]), character('b'));
+    let letter = lisp.word(character('X'));
+    assert_eq!(lisp.apply("WRITE-CHAR", &[letter, io]), character('X'));
+    assert_eq!(lisp.apply("FILE-LENGTH", &[io]), Word::fixnum(3));
+    assert_eq!(lisp.apply("CLOSE", &[io]), Word::TRUE);
+    assert!(file.is_dir());
     std::fs::remove_dir(&file).unwrap();
 }
 

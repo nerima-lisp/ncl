@@ -315,6 +315,41 @@ fn package_lists_and_symbol_search_are_registered() -> Result<(), ObjectError> {
     Ok(())
 }
 
+#[test]
+fn find_all_symbols_preserves_package_order_and_deduplicates_inherited_symbols()
+-> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime, &mut ctx)?;
+    let source = Package::from_word(runtime.ensure_package(&mut ctx, "N25-SPEED-SOURCE")?);
+    let user = Package::from_word(runtime.ensure_package(&mut ctx, "N25-SPEED-USER")?);
+    let other = Package::from_word(runtime.ensure_package(&mut ctx, "N25-SPEED-OTHER")?);
+    let (shared, _) = source.intern(&mut ctx, &runtime, "N25-SPEED-NAME")?;
+    let name = ncl_object::symbol_name(&ctx, shared)?;
+    source.export(&mut ctx, &runtime, name)?;
+    user.use_package(&mut ctx, &runtime, source.as_word())?;
+    let (distinct, _) = other.intern(&mut ctx, &runtime, "N25-SPEED-NAME")?;
+    let packages = runtime.all_packages(&ctx)?;
+    let first_shared = packages
+        .iter()
+        .position(|package| *package == source.as_word() || *package == user.as_word())
+        .ok_or(ObjectError::Layout)?;
+    let first_distinct = packages
+        .iter()
+        .position(|package| *package == other.as_word())
+        .ok_or(ObjectError::Layout)?;
+    let expected = if first_shared < first_distinct {
+        vec![shared, distinct]
+    } else {
+        vec![distinct, shared]
+    };
+    let mut values = MultipleValues::new();
+    let found = find_all_symbols(&mut ctx, &runtime, &BuiltinArgs::new(&[name]), &mut values)?;
+    assert_eq!(list_items(&ctx, found)?, expected);
+    Ok(())
+}
+
 struct PackageIterationFixture {
     target: Package,
     local: Word,

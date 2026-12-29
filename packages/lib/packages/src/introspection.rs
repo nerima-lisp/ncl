@@ -21,7 +21,7 @@ use ncl_object::{
     BuiltinArgs, BuiltinName, HeapRootedWord, MultipleValues, ObjectError, ObjectRef, ObjectType,
     Package, Parameter, ParameterType, Runtime, ThreadContext, Word, classify_object,
 };
-use ncl_packages::{PackageListOperations, PackageOperations};
+use ncl_packages::PackageListOperations;
 use std::collections::HashSet;
 
 fn with_rooted_words<T>(

@@ -1,0 +1,27 @@
+name: M1 IO and printer audit regressions
+on:
+  push:
+    branches: [probe/m1-rows-io-audit3-v3]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+          components: rustfmt, clippy
+      - name: Reproduce two way output regression
+        run: cargo test --locked -p ncl --test audit3_io_pr format_fresh_line_observes_two_way_output_position -- --exact
+      - name: Check touched crate lint
+        if: always()
+        run: cargo clippy --locked -p ncl-lib-streams -p ncl-printer -p ncl-lib-format --all-targets --all-features -- -D warnings
+      - name: Check formatting
+        if: always()
+        run: cargo fmt --all -- --check
+      - name: Check standards
+        if: always()
+        run: python3 -I scripts/check_standards.py

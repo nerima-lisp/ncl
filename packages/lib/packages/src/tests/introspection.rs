@@ -327,13 +327,15 @@ fn find_all_symbols_preserves_order_and_deduplicates_inherited() -> Result<(), O
     let user = HeapRootedWord::new(&ctx, user)?;
     let other = runtime.ensure_package(&mut ctx, "N25-SPEED-OTHER")?;
     let other = HeapRootedWord::new(&ctx, other)?;
-    let (shared, _) = Package::from_word(source.get()).intern(&mut ctx, &runtime, "N25-SPEED-NAME")?;
+    let (shared, _) =
+        Package::from_word(source.get()).intern(&mut ctx, &runtime, "N25-SPEED-NAME")?;
     let shared = HeapRootedWord::new(&ctx, shared)?;
     let name = ncl_object::symbol_name(&ctx, shared.get())?;
     let name = HeapRootedWord::new(&ctx, name)?;
     Package::from_word(source.get()).export(&mut ctx, &runtime, name.get())?;
     Package::from_word(user.get()).use_package(&mut ctx, &runtime, source.get())?;
-    let (distinct, _) = Package::from_word(other.get()).intern(&mut ctx, &runtime, "N25-SPEED-NAME")?;
+    let (distinct, _) =
+        Package::from_word(other.get()).intern(&mut ctx, &runtime, "N25-SPEED-NAME")?;
     let distinct = HeapRootedWord::new(&ctx, distinct)?;
     assert_eq!(
         Package::from_word(user.get()).find_symbol_by_name(&mut ctx, "N25-SPEED-NAME")?,

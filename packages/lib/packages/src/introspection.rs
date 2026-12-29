@@ -220,7 +220,8 @@ fn find_all_symbols(
     let mut seen = HashSet::new();
     with_rooted_words(ctx, &mut packages, |ctx, packages| {
         for package in packages.iter().copied() {
-            if let Some((symbol, _)) = Package::from_word(package).find_symbol_by_name(ctx, &name)?
+            if let Some((symbol, _)) =
+                Package::from_word(package).find_symbol_by_name(ctx, &name)?
                 && seen.insert(symbol)
             {
                 symbols.push(symbol);

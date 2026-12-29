@@ -80,10 +80,8 @@ pub fn gray_direction_matches(
 
 /// Translate the `:EOF` marker that Gray input functions return.
 pub fn gray_input(ctx: &ThreadContext, value: Word) -> Peeked {
-    if value == Word::NIL {
-        return Peeked::Unavailable;
-    }
     let end = matches!(classify_object(ctx, value), ObjectRef::Symbol(_))
+        && value != Word::NIL
         && crate::file::symbol_text(ctx, value).is_ok_and(|name| name == "EOF");
     if end {
         Peeked::Eof

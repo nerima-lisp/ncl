@@ -406,10 +406,19 @@ fn reported_text(
     }
     // The function, and its arguments before and after the stream.
     let (function, leading, trailing) = if ncl_conditions::is_restart(ctx, runtime, object)? {
-        let Some(function) = ncl_conditions::restart_report_function(ctx, object)? else {
-            return Ok(None);
-        };
-        (function, None, Vec::new())
+        if let Some((control, arguments)) = ncl_conditions::restart_format_control(ctx, object)? {
+            let Some(format) = runtime.function(ctx, "COMMON-LISP", "FORMAT") else {
+                return Err(ObjectError::Unbound.into());
+            };
+            let mut trailing = vec![control];
+            trailing.extend(list_elements(ctx, arguments)?);
+            (format, None, trailing)
+        } else {
+            let Some(function) = ncl_conditions::restart_report_function(ctx, object)? else {
+                return Ok(None);
+            };
+            (function, None, Vec::new())
+        }
     } else {
         match ncl_conditions::report_function(ctx, object) {
             None => return Ok(None),

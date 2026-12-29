@@ -74,7 +74,18 @@ pub fn stream_class(ctx: &ThreadContext, stream: Stream) -> Result<StreamClass, 
     })
 }
 
-/// Whether a string output stream is at the start of a line, if known.
+/// The tracked line positions of the output sinks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OutputLineStart {
+    /// All tracked sinks agree on their position.
+    Known(bool),
+    /// At least one sink does not track its position.
+    Untracked,
+    /// Tracked sinks disagree on their positions.
+    Disagree,
+}
+
+/// Determine the line positions of a stream's output sinks.
 ///
 /// # Errors
 /// Returns an object-layer error if the stream state is malformed or closed.
@@ -82,20 +93,27 @@ pub fn known_output_line_start(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     stream: Stream,
-) -> Result<Option<bool>, ObjectError> {
+) -> Result<OutputLineStart, ObjectError> {
     let mut known = None;
-    let mut unknown = false;
+    let mut untracked = false;
+    let mut disagree = false;
     each_sink(ctx, runtime, stream, &mut |ctx, _, leaf| {
         if is_gray(ctx, leaf) || kind_of(ctx, leaf)? != StreamKind::StringOutput {
-            unknown = true;
+            untracked = true;
         } else {
             let line_start = string_output_at_line_start(ctx, leaf)?;
-            if known.is_some_and(|previous| previous != line_start) {
-                unknown = true;
-            }
+            disagree |= known.is_some_and(|previous| previous != line_start);
             known = Some(line_start);
         }
         Ok(())
     })?;
-    Ok(if unknown { None } else { known })
+    Ok(if disagree {
+        OutputLineStart::Disagree
+    } else if untracked {
+        OutputLineStart::Untracked
+    } else if let Some(line_start) = known {
+        OutputLineStart::Known(line_start)
+    } else {
+        OutputLineStart::Untracked
+    })
 }

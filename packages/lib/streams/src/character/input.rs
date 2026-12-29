@@ -184,6 +184,9 @@ pub fn leaf_peek_available(
             Ok(Peeked::Unit(pending))
         };
     }
+    if crate::file::interactive_input_buffered(ctx, state)? == Some(false) {
+        return Ok(Peeked::Unavailable);
+    }
     leaf_peek(ctx, runtime, stream)
 }
 

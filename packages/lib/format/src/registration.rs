@@ -202,7 +202,11 @@ fn format_to_stream(
             |control, arguments, ctx, runtime| {
                 let mut sink = StringSink::new();
                 let mut output = FormatOutput::new(&mut sink, SizeLimit::of(runtime));
-                output.line_start = line_start.unwrap_or(false);
+                output.line_start = match line_start {
+                    ncl_lib_streams::character::OutputLineStart::Known(value) => value,
+                    ncl_lib_streams::character::OutputLineStart::Untracked => true,
+                    ncl_lib_streams::character::OutputLineStart::Disagree => false,
+                };
                 let consumed = run(control, arguments, ctx, runtime, &mut output)?;
                 Ok((sink.into_string(), consumed))
             },

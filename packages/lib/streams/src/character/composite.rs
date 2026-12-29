@@ -392,11 +392,14 @@ fn peek_impl(
     require_finite(ctx, stream, 0)?;
     let stream = resolve(ctx, stream)?;
     if is_gray(ctx, stream) {
-        if !blocking && call_gray(ctx, runtime, "STREAM-LISTEN", &[stream.into()])? == Word::NIL {
-            return Ok(Peeked::Unavailable);
-        }
-        let value = call_gray(ctx, runtime, "STREAM-PEEK-CHAR", &[stream.into()])?;
-        return Ok(gray_input(ctx, value));
+        let mut word = stream.into();
+        return with_root(ctx, &mut word, |ctx, word| {
+            if !blocking && call_gray(ctx, runtime, "STREAM-LISTEN", &[*word])? == Word::NIL {
+                return Ok(Peeked::Unavailable);
+            }
+            let value = call_gray(ctx, runtime, "STREAM-PEEK-CHAR", &[*word])?;
+            Ok(gray_input(ctx, value))
+        });
     }
     super::ensure_open(ctx, stream_state(ctx, stream)?)?;
     match kind_of(ctx, stream)? {

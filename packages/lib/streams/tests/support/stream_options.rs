@@ -156,9 +156,30 @@ fn reading_a_write_only_handle_reports_error_and_keeps_it_usable() {
 #[cfg(target_os = "linux")]
 #[test]
 fn fifo_io_reports_seek_errors_without_hanging() {
+    struct Fixture(std::path::PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0.join("fifo"));
+            let _ = std::fs::remove_dir(&self.0);
+        }
+    }
+    fn wait_bounded(child: &mut std::process::Child) -> std::process::ExitStatus {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                return status;
+            }
+            if std::time::Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("FIFO test child timed out");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
     const CHILD: &str = "NCL_FIFO_IO_TEST_CHILD";
     const PARENT: &str = "NCL_FIFO_IO_TEST_PARENT";
-    let is_child = std::env::var(PARENT).ok().is_some_and(|expected| {
+    let is_child = std::env::var(PARENT).is_ok_and(|expected| {
         let status = std::fs::read_to_string("/proc/self/status").unwrap();
         status
             .lines()
@@ -190,27 +211,6 @@ fn fifo_io_reports_seek_errors_without_hanging() {
         assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
         println!("fifo seek failures verified");
         return;
-    }
-    struct Fixture(std::path::PathBuf);
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_file(self.0.join("fifo"));
-            let _ = std::fs::remove_dir(&self.0);
-        }
-    }
-    fn wait_bounded(child: &mut std::process::Child) -> std::process::ExitStatus {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                return status;
-            }
-            if std::time::Instant::now() >= deadline {
-                child.kill().unwrap();
-                child.wait().unwrap();
-                panic!("FIFO test child timed out");
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
     }
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

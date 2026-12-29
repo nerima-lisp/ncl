@@ -145,7 +145,10 @@ impl Opening<'_> {
         match policy {
             MissingPolicy::Nil => Ok(false),
             MissingPolicy::Error => Err(self.error(ctx, FileError::NotFound)),
-            MissingPolicy::Create => fs::OpenOptions::new().write(true).create_new(true).open(self.path)
+            MissingPolicy::Create => fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(self.path)
                 .map(|_| true)
                 .map_err(|error| self.os_error(ctx, &error)),
         }
@@ -155,7 +158,11 @@ impl Opening<'_> {
         for index in 0..1024 {
             let mut backup = std::ffi::OsString::from(self.path);
             backup.push(format!(".ncl-backup-{index}"));
-            match fs::OpenOptions::new().write(true).create_new(true).open(&backup) {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&backup)
+            {
                 Ok(reservation) => {
                     drop(reservation);
                     if let Err(error) = fs::rename(self.path, &backup) {

@@ -6,9 +6,10 @@ use ncl_conditions::{
     make_condition, pop_cleanup, push_cleanup, push_handler, push_restart, signal, signal_matched,
 };
 use ncl_object::{
-    ConditionHandlerInvoker, FunctionObject, HeapRootedWord, Instance, ObjectError, Package,
-    Runtime, StorageCondition, ThreadContext, Word, instance_class, make_cons, make_instance,
-    make_simple_vector, make_string, set_symbol_value, simple_vector_set, slot_set, symbol_value,
+    BuiltinArgs, ConditionHandlerInvoker, FunctionObject, HeapRootedWord, Instance, MultipleValues,
+    ObjectError, Package, Runtime, StorageCondition, ThreadContext, Word, instance_class, make_cons,
+    make_instance, make_simple_vector, make_string, set_symbol_value, simple_vector_set, slot_set,
+    symbol_value,
 };
 
 const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
@@ -432,6 +433,34 @@ fn absent_restarts_are_nil_or_a_control_error() -> Result<(), ConditionError> {
         let outcome = call(&runtime, &mut ctx, (CL, name, &[]))?;
         assert_eq!(outcome, Err(ObjectError::ControlError), "{name}");
     }
+    Ok(())
+}
+
+#[test]
+fn find_restart_callback_rejects_missing_arguments_and_unregistered_context()
+-> Result<(), ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    let function = builtin(&runtime, &mut ctx, CL, "FIND-RESTART")?;
+    let implementation = runtime
+        .builtin_implementation(&ctx, function)
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let empty = BuiltinArgs::new(&[]);
+    assert_eq!(
+        (implementation.function)(&mut ctx, &runtime, &empty, &mut MultipleValues::new()),
+        Err(ObjectError::TypeError)
+    );
+    let words = [Word::fixnum(1)];
+    let args = BuiltinArgs::new(&words);
+    let mut unregistered = ThreadContext::new();
+    assert_eq!(
+        (implementation.function)(
+            &mut unregistered,
+            &runtime,
+            &args,
+            &mut MultipleValues::new(),
+        ),
+        Err(ObjectError::Layout)
+    );
     Ok(())
 }
 

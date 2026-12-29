@@ -30,12 +30,16 @@ fn elf_symbol_references_output_section_index() {
     let mut input = object();
     input.sections[0].kind = ElfSectionKind::Metadata;
     let bytes = input.write().expect("valid ELF");
-    let shoff = u64::from_le_bytes(bytes[40..48].try_into().expect("section offset")) as usize;
-    let symtab = u64::from_le_bytes(
+    let shoff = usize::try_from(u64::from_le_bytes(
+        bytes[40..48].try_into().expect("section offset"),
+    ))
+    .expect("section offset fits usize");
+    let symtab = usize::try_from(u64::from_le_bytes(
         bytes[shoff + 6 * 64 + 24..shoff + 6 * 64 + 32]
             .try_into()
             .expect("symbol offset"),
-    ) as usize;
+    ))
+    .expect("symbol offset fits usize");
     assert_eq!(&bytes[symtab + 24 + 5..symtab + 24 + 8], &[0, 3, 0]);
 }
 
@@ -61,14 +65,18 @@ fn elf_relocates_rodata_to_external_symbol() {
         addend: 0,
     });
     let bytes = input.write().expect("valid ELF");
-    let shoff = u64::from_le_bytes(bytes[40..48].try_into().expect("section offset")) as usize;
+    let shoff = usize::try_from(u64::from_le_bytes(
+        bytes[40..48].try_into().expect("section offset"),
+    ))
+    .expect("section offset fits usize");
     let count = u16::from_le_bytes(bytes[60..62].try_into().expect("section count")) as usize;
     let shstr = u16::from_le_bytes(bytes[62..64].try_into().expect("string section")) as usize;
-    let names = u64::from_le_bytes(
+    let names = usize::try_from(u64::from_le_bytes(
         bytes[shoff + shstr * 64 + 24..shoff + shstr * 64 + 32]
             .try_into()
             .expect("string offset"),
-    ) as usize;
+    ))
+    .expect("string offset fits usize");
     let header = (1..count)
         .map(|i| shoff + i * 64)
         .find(|&at| {
@@ -76,11 +84,12 @@ fn elf_relocates_rodata_to_external_symbol() {
             bytes[names + name..].starts_with(b".rela.rodata\0")
         })
         .expect("rodata relocation section");
-    let offset = u64::from_le_bytes(
+    let offset = usize::try_from(u64::from_le_bytes(
         bytes[header + 24..header + 32]
             .try_into()
             .expect("relocation offset"),
-    ) as usize;
+    ))
+    .expect("relocation offset fits usize");
     let info = u64::from_le_bytes(
         bytes[offset + 8..offset + 16]
             .try_into()

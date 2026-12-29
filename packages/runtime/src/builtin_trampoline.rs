@@ -139,7 +139,9 @@ extern "C" fn make_rest_list_native(
             }
             let argument_tokens = arguments
                 .iter_mut()
-                .map(|word| ncl_object::push_heap_root(object, word))
+                .filter_map(|word| {
+                    (!word.is_fixnum()).then(|| ncl_object::push_heap_root(object, word))
+                })
                 .collect::<Vec<_>>();
             let result = (|| {
                 let Some(name) = object.builtin_symbol(BuiltinIdentifier::new(

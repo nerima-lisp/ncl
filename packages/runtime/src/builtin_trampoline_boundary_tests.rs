@@ -100,3 +100,36 @@ fn helpers_report_bad_arguments_and_missing_builtins() -> Result<(), Box<dyn std
     assert!(keyword.is_err(), "{keyword:?}");
     Ok(())
 }
+
+#[test]
+fn rest_list_mixed_arguments_survive_gc_and_forwarding() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let text = ncl_object::make_string(&mut runtime.context, &runtime.object, &['x', 'y'])?;
+    let text = ncl_object::HeapRootedWord::new(&runtime.context, text)?;
+    runtime.context.set_gc_stress(true);
+    runtime.context.set_strict_forwarding(true);
+    let low = Word::fixnum(-(1_i64 << 62));
+    let high = Word::fixnum((1_i64 << 62) - 1);
+    let text_argument = text.get();
+    let (list, _) = runtime.evaluation().invoke_native(|thread| {
+        let value = make_rest_list_native(
+            thread.as_ptr(),
+            low.bits(),
+            text_argument.bits(),
+            high.bits(),
+            0,
+            0,
+            Word::fixnum(3).bits(),
+            Word::fixnum(0).bits(),
+        );
+        (value, 0)
+    })?;
+    assert_eq!(ncl_object::car(&runtime.context, list)?, low);
+    let tail = ncl_object::cdr(&runtime.context, list)?;
+    assert_eq!(ncl_object::car(&runtime.context, tail)?, text.get());
+    assert_eq!(ncl_object::string_ref(&runtime.context, text.get(), 1)?, 'y');
+    let tail = ncl_object::cdr(&runtime.context, tail)?;
+    assert_eq!(ncl_object::car(&runtime.context, tail)?, high);
+    assert_eq!(ncl_object::cdr(&runtime.context, tail)?, Word::NIL);
+    Ok(())
+}

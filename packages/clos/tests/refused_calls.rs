@@ -303,6 +303,34 @@ fn instance_with_a_bound_slot(runtime: &Runtime, ctx: &mut ThreadContext) -> Wor
 }
 
 #[test]
+fn allocate_instance_survives_an_optional_metaclass_cache_allocation_failure() {
+    let (runtime, mut ctx) = setup();
+    let class = class_without_slots(&runtime, &mut ctx);
+    assert!(runtime.library_word("%CLOS-OBJECT-METACLASS").is_none());
+    let function = runtime
+        .function(&mut ctx, "COMMON-LISP", "ALLOCATE-INSTANCE")
+        .unwrap();
+    let function = FunctionObject::try_from(function).unwrap();
+    let implementation = runtime.builtin_implementation(&ctx, function).unwrap();
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(0)
+        .unwrap();
+    let result = (implementation.function)(
+        &mut ctx,
+        &runtime,
+        &BuiltinArgs::new(&[class]),
+        &mut MultipleValues::new(),
+    );
+    let probe = make_simple_vector(&mut ctx, &runtime, &[]);
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)
+        .unwrap();
+    assert!(result.is_ok());
+    assert!(probe.is_ok());
+    assert!(runtime.library_word("%CLOS-OBJECT-METACLASS").is_none());
+}
+
+#[test]
 fn every_failed_allocation_of_the_object_protocol_is_reported() {
     type Prepare = fn(&Runtime, &mut ThreadContext) -> Word;
     let sweeps: [(&str, Prepare); 2] = [
@@ -314,8 +342,13 @@ fn every_failed_allocation_of_the_object_protocol_is_reported() {
             .map_while(|count| {
                 let (runtime, mut ctx) = setup();
                 let argument = prepare(&runtime, &mut ctx);
-                call_failing_after(&runtime, &mut ctx, name, &[argument], count).err()
+                match call_failing_after(&runtime, &mut ctx, name, &[argument], count) {
+                    Ok(_) if name == "ALLOCATE-INSTANCE" && count == 0 => Some(None),
+                    Ok(_) => None,
+                    Err(error) => Some(Some(error)),
+                }
             })
+            .flatten()
             .collect::<Vec<_>>();
         assert!((1..ALLOCATION_LIMIT).contains(&failures.len()), "{name}");
         assert!(failures.iter().all(|error| *error == EXHAUSTED), "{name}");

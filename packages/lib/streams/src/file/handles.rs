@@ -127,6 +127,7 @@ mod tests {
                 super::super::make_file_stream(&mut ctx, &runtime, attributes, spec),
                 Err(ncl_object::ObjectError::Layout)
             ));
+            println!("poisoned table rejected file stream");
             return;
         }
         let mut child = std::process::Command::new(
@@ -137,6 +138,8 @@ mod tests {
             "file::handles::tests::poisoned_table_rejects_new_file_streams",
         ])
         .env(CHILD, "1")
+        .arg("--nocapture")
+        .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap_or_else(|error| panic!("spawn: {error}"));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -146,6 +149,14 @@ mod tests {
                 .unwrap_or_else(|error| panic!("wait: {error}"))
             {
                 assert!(status.success());
+                let mut stdout = String::new();
+                let mut pipe = child
+                    .stdout
+                    .take()
+                    .unwrap_or_else(|| panic!("missing stdout"));
+                std::io::Read::read_to_string(&mut pipe, &mut stdout)
+                    .unwrap_or_else(|error| panic!("stdout: {error}"));
+                assert!(stdout.contains("poisoned table rejected file stream"));
                 break;
             }
             if std::time::Instant::now() >= deadline {

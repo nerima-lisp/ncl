@@ -166,7 +166,13 @@ pub(super) fn lower_prim(
     match prim {
         Prim::FixnumAdd => emit(assembler, Inst::BinRR(BinOp::Add, FUNCTION_OBJECT, ENTRY)),
         Prim::FixnumSub => emit(assembler, Inst::BinRR(BinOp::Sub, FUNCTION_OBJECT, ENTRY)),
-        Prim::FixnumMul => emit(assembler, Inst::ImulRR(FUNCTION_OBJECT, ENTRY)),
+        Prim::FixnumMul => emit_sequence(
+            assembler,
+            [
+                Inst::ShiftImm(Shift::Sar, ENTRY, FIXNUM_SHIFT),
+                Inst::ImulRR(FUNCTION_OBJECT, ENTRY),
+            ],
+        ),
         Prim::FixnumEq | Prim::Eq | Prim::Eql | Prim::FixnumLt | Prim::FixnumLe => {
             let condition = if matches!(prim, Prim::FixnumLt) {
                 Cond::L

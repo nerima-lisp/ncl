@@ -219,13 +219,20 @@ pub(super) fn lower_prim(
                 shift: Shift::Lsl(0),
             },
         )?,
-        Prim::FixnumMul => emit(
+        Prim::FixnumMul => emit_sequence(
             assembler,
-            Inst::Mul {
-                rd: Reg(16),
-                rn: Reg(16),
-                rm: Reg(17),
-            },
+            [
+                Inst::AsrImm {
+                    rd: Reg(17),
+                    rn: Reg(17),
+                    amount: 1,
+                },
+                Inst::Mul {
+                    rd: Reg(16),
+                    rn: Reg(16),
+                    rm: Reg(17),
+                },
+            ],
         )?,
         Prim::FixnumEq | Prim::Eq | Prim::Eql => {
             emit(

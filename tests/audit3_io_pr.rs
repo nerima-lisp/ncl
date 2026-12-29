@@ -48,3 +48,8 @@ fn non_cl_quote_operators_round_trip_without_abbreviations() {
         "",
     );
 }
+
+#[test]
+fn listen_reports_immediately_available_standard_input() {
+    assert_lisp_true("(listen *standard-input*)", "Q");
+}

@@ -101,19 +101,26 @@ fn paired_cons_reads_preserve_checks_and_survive_collection() -> Result<(), crat
     let mut scope = Scope::new(&mut ctx);
     let first = scope.root(Local::from_word(Word::fixnum(7)));
     let second = scope.root(Local::from_word(Word::fixnum(9)));
+    let nil = scope.root(Local::from_word(Word::NIL));
     let cons = scope.make_cons(&runtime, first, second)?;
     let outer = scope.make_cons(&runtime, first, cons)?;
     let improper = scope.make_cons(&runtime, first, second)?;
+    let last = scope.make_cons(&runtime, first, nil)?;
     scope.collect(true)?;
     let outer_word = scope.get(outer).as_word();
     let cons_word = scope.get(cons).as_word();
     let improper_word = scope.get(improper).as_word();
+    let last_word = scope.get(last).as_word();
     assert_eq!(
         crate::cdr_then_car(scope.ctx, outer_word),
         Ok((cons_word, Word::fixnum(7)))
     );
     assert_eq!(
         crate::cdr_then_car(scope.ctx, Word::NIL),
+        Ok((Word::NIL, Word::NIL))
+    );
+    assert_eq!(
+        crate::cdr_then_car(scope.ctx, last_word),
         Ok((Word::NIL, Word::NIL))
     );
     assert_eq!(
@@ -127,6 +134,13 @@ fn paired_cons_reads_preserve_checks_and_survive_collection() -> Result<(), crat
     let invalid = Word::pointer(1_usize << 36, ncl_sys::LowTag::List);
     assert_eq!(
         crate::cdr_then_car(scope.ctx, invalid),
+        Err(crate::ObjectError::Storage(
+            ncl_sys::StorageCondition::ThreadNotRegistered
+        ))
+    );
+    crate::rplacd(scope.context_mut(), improper_word, invalid)?;
+    assert_eq!(
+        crate::cdr_then_car(scope.ctx, improper_word),
         Err(crate::ObjectError::Storage(
             ncl_sys::StorageCondition::ThreadNotRegistered
         ))

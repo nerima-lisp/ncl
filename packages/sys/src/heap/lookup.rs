@@ -20,6 +20,7 @@ impl Heap {
         } else {
             None
         };
+        drop(state);
         Some((next, value))
     }
 

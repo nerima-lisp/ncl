@@ -155,7 +155,7 @@ fn empty_elf_sections_allow_zero_offset_relocations() {
 #[test]
 fn private_section_header_rejects_unrepresentable_symbol_count() {
     assert_eq!(
-        write_section_header(&mut Vec::new(), &[(0, 0); 10], &[0; 9], 7, usize::MAX,),
+        write_section_header(&mut Vec::new(), 0, (0, 0), 7, usize::MAX,),
         Err(ObjectError::InvalidField {
             field: "symbol count",
             value: u64::MAX,
@@ -164,13 +164,55 @@ fn private_section_header_rejects_unrepresentable_symbol_count() {
 }
 
 #[test]
+fn elf_field_helpers_reject_out_of_bounds() {
+    let bytes = [0; 2];
+    assert_eq!(
+        read_field::<2>(&bytes, 1),
+        Err(ObjectError::Truncated {
+            offset: 1,
+            needed: 2
+        })
+    );
+    assert_eq!(
+        read_field::<8>(&bytes, 1),
+        Err(ObjectError::Truncated {
+            offset: 1,
+            needed: 8
+        })
+    );
+}
+
+#[test]
+fn private_relocation_encoder_rejects_missing_local_symbol() {
+    let mut value = object();
+    value.relocations.push(Relocation {
+        section: SectionId(1),
+        offset: 0,
+        kind: RelocKind::Abs64,
+        symbol: SymbolRef::Local(0),
+        addend: 0,
+    });
+    assert_eq!(
+        encode_rela(&value, &[], Some(SectionId(1)), 62),
+        Err(ObjectError::InvalidReference {
+            kind: "symbol",
+            index: 0
+        })
+    );
+}
+
+#[test]
 fn private_elf_helpers_write_all_section_header_kinds() {
     let mut bytes = Vec::new();
-    let ranges = [(0, 0); 10];
-    let names: Vec<u32> = (0..9).collect();
     for index in 1..10 {
         assert_eq!(
-            write_section_header(&mut bytes, &ranges, &names, index, 1),
+            write_section_header(
+                &mut bytes,
+                u32::try_from(index - 1).unwrap_or_default(),
+                (0, 0),
+                index,
+                1
+            ),
             Ok(())
         );
     }

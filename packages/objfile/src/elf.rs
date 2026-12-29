@@ -1,4 +1,7 @@
 use crate::{ObjectError, RelocKind, Relocation, Section, SectionId, SymbolRef};
+#[path = "elf_helpers.rs"]
+mod helpers;
+use helpers::{align, elf_size, read_field, symbol_section};
 
 #[cfg(test)]
 #[path = "elf_coverage_tests.rs"]
@@ -127,7 +130,7 @@ impl ElfObject {
             }
         }
         let section_id = |kind| self.sections.iter().find(|s| s.kind == kind).map(|s| s.id);
-        let (rela_text, rela_rodata, rela_ncl) = (
+        let relas: [_; 3] = (
             encode_rela(self, &symbols, section_id(ElfSectionKind::Text), machine)?,
             encode_rela(self, &symbols, section_id(ElfSectionKind::Rodata), machine)?,
             encode_rela(
@@ -136,16 +139,13 @@ impl ElfObject {
                 section_id(ElfSectionKind::Metadata),
                 machine,
             )?,
-        );
-        align(&mut out, 8);
-        ranges[4] = (out.len() as u64, rela_text.len() as u64);
-        out.extend_from_slice(&rela_text);
-        align(&mut out, 8);
-        ranges[5] = (out.len() as u64, rela_rodata.len() as u64);
-        out.extend_from_slice(&rela_rodata);
-        align(&mut out, 8);
-        ranges[6] = (out.len() as u64, rela_ncl.len() as u64);
-        out.extend_from_slice(&rela_ncl);
+        )
+            .into();
+        for (range, rela) in ranges.iter_mut().skip(4).zip(relas) {
+            align(&mut out, 8);
+            *range = (elf_size(out.len())?, elf_size(rela.len())?);
+            out.extend_from_slice(&rela);
+        }
         finish_elf(ElfFinish {
             object: self,
             out,
@@ -212,26 +212,24 @@ fn finish_elf(finish: ElfFinish<'_>) -> Result<Vec<u8>, ObjectError> {
         machine,
     } = finish;
     let mut symtab = vec![0; 24];
-    for (index, symbol) in symbols.iter().enumerate() {
-        let mut entry = [0; 24];
-        entry[0..4].copy_from_slice(&symbol_names[index].to_le_bytes());
-        entry[4] = if symbol.global { 0x10 } else { 0 };
-        entry[6..8].copy_from_slice(&u16::from(symbol_section(object, symbol)).to_le_bytes());
-        entry[8..16].copy_from_slice(&symbol.value.to_le_bytes());
-        symtab.extend_from_slice(&entry);
+    for (symbol, name) in symbols.iter().zip(&symbol_names) {
+        symtab.extend_from_slice(&name.to_le_bytes());
+        symtab.push(if symbol.global { 0x10 } else { 0 });
+        symtab.push(0);
+        symtab.extend_from_slice(&u16::from(symbol_section(object, symbol)).to_le_bytes());
+        symtab.extend_from_slice(&symbol.value.to_le_bytes());
+        symtab.extend_from_slice(&0u64.to_le_bytes());
     }
     align(&mut out, 8);
-    ranges[7] = (out.len() as u64, symtab.len() as u64);
-    out.extend_from_slice(&symtab);
-    ranges[8] = (out.len() as u64, strtab.len() as u64);
-    out.extend_from_slice(&strtab);
-    ranges[9] = (out.len() as u64, shstr.len() as u64);
-    out.extend_from_slice(&shstr);
+    for (range, table) in ranges.iter_mut().skip(7).zip([symtab, strtab, shstr]) {
+        *range = (elf_size(out.len())?, elf_size(table.len())?);
+        out.extend_from_slice(&table);
+    }
     align(&mut out, 8);
     let shoff = out.len() as u64;
     out.extend_from_slice(&[0; 64]);
-    for index in 1..10 {
-        write_section_header(&mut out, &ranges, &name_offsets, index, first_global)?;
+    for (index, (name, range)) in (1..10).zip(name_offsets.iter().zip(ranges.iter().skip(1))) {
+        write_section_header(&mut out, *name, *range, index, first_global)?;
     }
     out[0..4].copy_from_slice(b"\x7fELF");
     out[4] = 2;
@@ -242,15 +240,16 @@ fn finish_elf(finish: ElfFinish<'_>) -> Result<Vec<u8>, ObjectError> {
     out[20..24].copy_from_slice(&1u32.to_le_bytes());
     out[40..48].copy_from_slice(&shoff.to_le_bytes());
     out[58..60].copy_from_slice(&64u16.to_le_bytes());
-    out[60..62].copy_from_slice(&10u16.to_le_bytes());
-    out[62..64].copy_from_slice(&9u16.to_le_bytes());
+    for (slot, byte) in out.iter_mut().skip(60).zip([10, 0, 9, 0]) {
+        *slot = byte;
+    }
     Ok(out)
 }
 
 fn write_section_header(
     out: &mut Vec<u8>,
-    ranges: &[(u64, u64); 10],
-    names: &[u32],
+    name: u32,
+    range: (u64, u64),
     index: usize,
     symbols: usize,
 ) -> Result<(), ObjectError> {
@@ -275,17 +274,16 @@ fn write_section_header(
         ),
         _ => (3, 0, 0, 0, 1, 0),
     };
-    let mut sh = [0; 64];
-    sh[0..4].copy_from_slice(&names[index - 1].to_le_bytes());
-    sh[4..8].copy_from_slice(&ty.to_le_bytes());
-    sh[8..16].copy_from_slice(&flags.to_le_bytes());
-    sh[24..32].copy_from_slice(&ranges[index].0.to_le_bytes());
-    sh[32..40].copy_from_slice(&ranges[index].1.to_le_bytes());
-    sh[40..44].copy_from_slice(&link.to_le_bytes());
-    sh[44..48].copy_from_slice(&info.to_le_bytes());
-    sh[48..56].copy_from_slice(&align_value.to_le_bytes());
-    sh[56..64].copy_from_slice(&entsize.to_le_bytes());
-    out.extend_from_slice(&sh);
+    out.extend_from_slice(&name.to_le_bytes());
+    out.extend_from_slice(&ty.to_le_bytes());
+    out.extend_from_slice(&flags.to_le_bytes());
+    out.extend_from_slice(&0u64.to_le_bytes());
+    out.extend_from_slice(&range.0.to_le_bytes());
+    out.extend_from_slice(&range.1.to_le_bytes());
+    out.extend_from_slice(&link.to_le_bytes());
+    out.extend_from_slice(&info.to_le_bytes());
+    out.extend_from_slice(&align_value.to_le_bytes());
+    out.extend_from_slice(&entsize.to_le_bytes());
     Ok(())
 }
 
@@ -317,19 +315,12 @@ pub fn validate_elf(bytes: &[u8], architecture: ElfArchitecture) -> Result<(), O
             value: u64::from(machine),
         });
     }
-    let section_count = usize::from(u16::from_le_bytes([bytes[60], bytes[61]]));
+    let section_count = usize::from(u16::from_le_bytes(read_field(bytes, 60)?));
     if bytes.get(58..60) != Some(64u16.to_le_bytes().as_slice()) || section_count != 10 {
         return Err(ObjectError::InvalidStructure("invalid ELF section table"));
     }
     let shoff = crate::types::target_usize(
-        u64::from_le_bytes(
-            bytes[40..48]
-                .try_into()
-                .map_err(|_| ObjectError::Truncated {
-                    offset: 40,
-                    needed: 8,
-                })?,
-        ),
+        u64::from_le_bytes(read_field(bytes, 40)?),
         "section offset",
         u64::MAX,
     )?;
@@ -417,9 +408,19 @@ fn encode_rela(
         let typ = elf_type(relocation.kind, machine)?;
         let symbol = match relocation.symbol {
             SymbolRef::Local(index) => {
-                let original = &object.symbols[index as usize];
-                let position = object.symbols[..index as usize]
+                let index = usize::try_from(index)
+                    .map_err(|_| ObjectError::InvalidStructure("invalid symbol index"))?;
+                let original = object
+                    .symbols
+                    .get(index)
+                    .ok_or(ObjectError::InvalidReference {
+                        kind: "symbol",
+                        index,
+                    })?;
+                let position = object
+                    .symbols
                     .iter()
+                    .take(index)
                     .filter(|s| s.global == original.global)
                     .count();
                 let base = if original.global {
@@ -463,21 +464,6 @@ const fn elf_type(kind: RelocKind, machine: u16) -> Result<u32, ObjectError> {
         _ => Err(ObjectError::UnsupportedRelocation(kind)),
     }
 }
-fn symbol_section(object: &ElfObject, symbol: &ElfSymbol) -> u8 {
-    symbol
-        .section
-        .and_then(|id| object.sections.iter().find(|section| section.id == id))
-        .map_or(0, |section| match section.kind {
-            ElfSectionKind::Text => 1,
-            ElfSectionKind::Rodata => 2,
-            ElfSectionKind::Metadata => 3,
-        })
-}
-fn align(bytes: &mut Vec<u8>, alignment: usize) {
-    let padding = (alignment - bytes.len() % alignment) % alignment;
-    bytes.resize(bytes.len() + padding, 0);
-}
-
 /// Converts generic sections into ELF section descriptions.
 #[must_use]
 pub fn sections_from_generic(sections: &[Section]) -> Vec<ElfSection> {

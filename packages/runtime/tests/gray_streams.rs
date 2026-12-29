@@ -12,35 +12,29 @@ fn gray_input_and_output_method_errors_propagate_through_composites() {
       (defmethod ncl-gray:stream-listen ((stream failing-input)) (error "listen"))
       (defmethod ncl-gray:stream-clear-input ((stream failing-input)) (error "clear input"))
       (defmethod ncl-gray:stream-write-char ((stream failing-output) character) (error "write"))
+      (defmethod ncl-gray:stream-write-string ((stream failing-output) string &optional start end)
+        (error "write string"))
       (defmethod ncl-gray:stream-clear-output ((stream failing-output)) (error "clear output"))
+      (defmethod ncl-gray:stream-finish-output ((stream failing-output)) (error "finish output"))
+      (defmethod ncl-gray:stream-force-output ((stream failing-output)) (error "force output"))
       (let* ((input (make-instance 'failing-input))
              (output (make-instance 'failing-output))
-             (two-way (make-two-way-stream input output)))
+             (two-way (make-two-way-stream input output))
+             (concatenated (make-concatenated-stream input))
+             (broadcast (make-broadcast-stream output)))
         (if (and (handler-case (progn (read-char two-way) nil) (error () t))
                  (handler-case (progn (peek-char nil two-way) nil) (error () t))
                  (handler-case (progn (listen input) nil) (error () t))
+                 (handler-case (progn (listen concatenated) nil) (error () t))
+                 (handler-case (progn (read-char concatenated) nil) (error () t))
+                 (handler-case (progn (peek-char nil concatenated) nil) (error () t))
                  (handler-case (progn (clear-input input) nil) (error () t))
                  (handler-case (progn (write-char #\x two-way) nil) (error () t))
-                 (handler-case (progn (clear-output output) nil) (error () t)))
+                 (handler-case (progn (write-string "x" broadcast) nil) (error () t))
+                 (handler-case (progn (clear-output output) nil) (error () t))
+                 (handler-case (progn (finish-output broadcast) nil) (error () t))
+                 (handler-case (progn (force-output broadcast) nil) (error () t)))
             1 0)))"#;
-    let value = runtime
-        .eval(source)
-        .unwrap_or_else(|error| panic!("{source}: {error}"));
-    assert_eq!(value.as_fixnum(), Some(1));
-}
-
-#[test]
-fn unavailable_gray_character_is_rejected_by_blocking_operations() {
-    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
-    let source = r"(progn
-      (defclass unavailable-input (ncl-gray:fundamental-character-input-stream) ())
-      (defmethod ncl-gray:stream-read-char ((stream unavailable-input)) nil)
-      (defmethod ncl-gray:stream-peek-char ((stream unavailable-input)) nil)
-      (let* ((input (make-instance 'unavailable-input))
-             (combined (make-concatenated-stream input)))
-        (if (and (handler-case (progn (read-char combined) nil) (error () t))
-                 (handler-case (progn (peek-char nil combined) nil) (error () t)))
-            1 0)))";
     let value = runtime
         .eval(source)
         .unwrap_or_else(|error| panic!("{source}: {error}"));

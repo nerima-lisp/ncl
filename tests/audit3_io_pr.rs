@@ -61,3 +61,11 @@ fn package_name_with_spaces_round_trips() {
         "",
     );
 }
+
+#[test]
+fn format_fresh_line_uses_existing_string_stream_position() {
+    assert_lisp_true(
+        r#"(let ((s (make-string-output-stream))) (write-string "x" s) (format s "~&y") (string= (get-output-stream-string s) (format nil "x~%y")))"#,
+        "",
+    );
+}

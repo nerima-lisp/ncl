@@ -3,17 +3,17 @@ use super::support::in_package_name;
 use super::top_level::eval_top_level;
 use super::{current_read_options, print_loaded_value};
 use crate::evalwhen::TopLevelMode;
-use crate::{Runtime, RuntimeError, compile};
+use crate::{Evaluation, RuntimeError, compile};
 use ncl_object::{HeapRootedWord, Word};
 use ncl_reader::{ReadOptions, Readtable, StringSource, read};
 use ncl_readtables::Readtable as ObjectReadtable;
 
-pub fn source_forms(runtime: &mut Runtime, source: &str) -> Result<Word, RuntimeError> {
+pub fn source_forms(runtime: &mut Evaluation<'_>, source: &str) -> Result<Word, RuntimeError> {
     source_forms_with_print(runtime, source, TopLevelMode::Execute, false, false)
 }
 
 pub fn source_forms_with_mode(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     source: &str,
     mode: TopLevelMode,
 ) -> Result<Word, RuntimeError> {
@@ -21,7 +21,7 @@ pub fn source_forms_with_mode(
 }
 
 pub(super) fn source_forms_with_print(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     source: &str,
     mode: TopLevelMode,
     print_results: bool,
@@ -38,7 +38,7 @@ pub(super) fn source_forms_with_print(
 }
 
 pub fn source_forms_with_capture(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     source: &str,
     mode: TopLevelMode,
     capture: &mut compile::graph::Capture,
@@ -47,7 +47,7 @@ pub fn source_forms_with_capture(
 }
 
 fn source_forms_inner(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     source: &str,
     mode: TopLevelMode,
     print_results: bool,
@@ -56,7 +56,7 @@ fn source_forms_inner(
 ) -> Result<Word, RuntimeError> {
     let mut input = StringSource::new(source);
     let mut options = None;
-    let result_root = HeapRootedWord::new(&runtime.context, Word::NIL)?;
+    let result_root = HeapRootedWord::new(runtime.context, Word::NIL)?;
 
     // Read one form, evaluate it, then read the next: package markers such as
     // `cl-bench:` only resolve once a preceding `defpackage`/`in-package` in
@@ -69,12 +69,12 @@ fn source_forms_inner(
             } else {
                 match options.take() {
                     Some(options) => options,
-                    None => ReadOptions::standard(&mut runtime.context, &runtime.object)?,
+                    None => ReadOptions::standard(runtime.context, &runtime.access.object)?,
                 }
             };
             if !use_dynamic_reader {
                 let readtable_root = HeapRootedWord::new(
-                    &runtime.context,
+                    runtime.context,
                     current_options.readtable().object().as_word(),
                 )?;
                 apply_current_read_flags(runtime, &mut current_options)?;
@@ -83,18 +83,18 @@ fn source_forms_inner(
                 )));
             }
             let Some(form) = read(
-                &mut runtime.context,
-                &runtime.object,
+                runtime.context,
+                &runtime.access.object,
                 &mut input,
                 &current_options,
             )?
             else {
                 break;
             };
-            let form = HeapRootedWord::new(&runtime.context, form)?;
+            let form = HeapRootedWord::new(runtime.context, form)?;
             if let Some(capture) = capture.as_deref_mut() {
                 let readtable = HeapRootedWord::new(
-                    &runtime.context,
+                    runtime.context,
                     current_options.readtable().object().as_word(),
                 )?;
                 capture.form(runtime, form.get())?;
@@ -105,7 +105,7 @@ fn source_forms_inner(
             let package = if use_dynamic_reader {
                 None
             } else {
-                in_package_name(&runtime.context, form.get())?
+                in_package_name(runtime.context, form.get())?
             };
             result_root.set(eval_top_level(
                 runtime,
@@ -117,7 +117,7 @@ fn source_forms_inner(
                 current_options.set_current_package(package)?;
             }
             if print_results {
-                print_loaded_value(runtime, result_root.get())?;
+                print_loaded_value(runtime.context, &runtime.access.object, result_root.get())?;
             }
             options = Some(current_options);
         }
@@ -130,16 +130,16 @@ fn source_forms_inner(
 }
 
 pub(super) fn fasl_forms(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     graph: compile::graph::Graph,
     print_results: bool,
 ) -> Result<Word, RuntimeError> {
     let mut restore = compile::graph::Restore::new(runtime, graph)?;
     let forms = restore.forms().to_vec();
-    let result = HeapRootedWord::new(&runtime.context, Word::NIL)?;
+    let result = HeapRootedWord::new(runtime.context, Word::NIL)?;
     for id in forms {
         let form = restore.form(runtime, id)?;
-        let form = HeapRootedWord::new(&runtime.context, form)?;
+        let form = HeapRootedWord::new(runtime.context, form)?;
         let mut current_options = current_read_options(runtime, None)?;
         result.set(eval_top_level(
             runtime,
@@ -150,7 +150,7 @@ pub(super) fn fasl_forms(
             },
         )?);
         if print_results {
-            print_loaded_value(runtime, result.get())?;
+            print_loaded_value(runtime.context, &runtime.access.object, result.get())?;
         }
     }
     Ok(result.get())

@@ -11,7 +11,7 @@ fn capture_rejects_excessive_vector_depth() -> Result<(), Box<dyn std::error::Er
         "(loop with value = 0 repeat 256 do (setf value (vector value)) finally (return value))",
     )?;
     let deep = HeapRootedWord::new(&runtime.context, deep)?;
-    let mut capture = Capture::new(&mut runtime)?;
+    let mut capture = runtime.with_evaluator_access(Capture::new)?;
     assert!(matches!(
         runtime.with_evaluator_access(|runtime| capture.form(runtime, deep.get())),
         Err(RuntimeError::Native(message)) if message == "FASL object graph nesting exceeds 256"
@@ -21,7 +21,7 @@ fn capture_rejects_excessive_vector_depth() -> Result<(), Box<dyn std::error::Er
         "(loop with value = 0 repeat 255 do (setf value (vector value)) finally (return value))",
     )?;
     let shallow = HeapRootedWord::new(&runtime.context, shallow)?;
-    let mut capture = Capture::new(&mut runtime)?;
+    let mut capture = runtime.with_evaluator_access(Capture::new)?;
     runtime.with_evaluator_access(|runtime| capture.form(runtime, shallow.get()))?;
     Ok(())
 }
@@ -32,7 +32,7 @@ fn pathname_literal_round_trips_through_capture_and_restore()
     let mut runtime = Runtime::new()?;
     let original = runtime.eval("#p\"sample.lisp\"")?;
     let original = HeapRootedWord::new(&runtime.context, original)?;
-    let mut capture = Capture::new(&mut runtime)?;
+    let mut capture = runtime.with_evaluator_access(Capture::new)?;
     runtime.with_evaluator_access(|runtime| capture.form(runtime, original.get()))?;
     let graph = capture.finish();
     assert!(
@@ -42,7 +42,7 @@ fn pathname_literal_round_trips_through_capture_and_restore()
             .any(|node| matches!(node, Node::Pathname(_)))
     );
     let graph = Graph::decode(&graph.encode()?)?;
-    let mut restore = Restore::new(&runtime, graph)?;
+    let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
     let restored = runtime.with_evaluator_access(|runtime| restore.form(runtime, 0))?;
     assert_eq!(
         runtime.format_result(restored),
@@ -104,7 +104,7 @@ fn restore_rejects_invalid_values_and_excessive_depth() -> Result<(), Box<dyn st
             nodes,
         };
         let graph = Graph::decode(&graph.encode()?)?;
-        let mut restore = Restore::new(&runtime, graph)?;
+        let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
         assert!(
             runtime
                 .with_evaluator_access(|runtime| restore.form(runtime, 0))
@@ -115,7 +115,7 @@ fn restore_rejects_invalid_values_and_excessive_depth() -> Result<(), Box<dyn st
         forms: vec![0],
         nodes: vec![Node::Nil],
     };
-    let mut restore = Restore::new(&runtime, graph)?;
+    let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
     assert!(
         runtime
             .with_evaluator_access(|runtime| restore.form(runtime, u32::MAX))
@@ -134,10 +134,10 @@ fn literal_vector_round_trips_numbers_packages_and_shared_symbols()
                    (find-package \"COMMON-LISP\") symbol symbol))",
     )?;
     let original = HeapRootedWord::new(&runtime.context, original)?;
-    let mut capture = Capture::new(&mut runtime)?;
+    let mut capture = runtime.with_evaluator_access(Capture::new)?;
     runtime.with_evaluator_access(|runtime| capture.form(runtime, original.get()))?;
     let bytes = capture.finish().encode()?;
-    let mut restore = Restore::new(&runtime, Graph::decode(&bytes)?)?;
+    let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
     let id = *restore.forms().first().ok_or("missing form")?;
     let restored = runtime.with_evaluator_access(|runtime| restore.form(runtime, id))?;
     let restored = HeapRootedWord::new(&runtime.context, restored)?;
@@ -165,10 +165,10 @@ fn literal_vector_can_refer_to_itself() -> Result<(), Box<dyn std::error::Error>
     let mut runtime = Runtime::new()?;
     let vector = runtime.eval("(let ((v (vector nil))) (setf (aref v 0) v) v)")?;
     let vector = HeapRootedWord::new(&runtime.context, vector)?;
-    let mut capture = Capture::new(&mut runtime)?;
+    let mut capture = runtime.with_evaluator_access(Capture::new)?;
     runtime.with_evaluator_access(|runtime| capture.form(runtime, vector.get()))?;
     let bytes = capture.finish().encode()?;
-    let mut restore = Restore::new(&runtime, Graph::decode(&bytes)?)?;
+    let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
     let id = *restore.forms().first().ok_or("missing form")?;
     let restored = runtime.with_evaluator_access(|runtime| restore.form(runtime, id))?;
     assert_eq!(simple_vector_ref(&runtime.context, restored, 0)?, restored);
@@ -186,7 +186,7 @@ fn literal_graph_operations_report_allocation_failures_and_recover()
     let mut capture_failures = 0;
     let mut encoded = None;
     for count in 0..2048 {
-        let mut capture = Capture::new(&mut runtime)?;
+        let mut capture = runtime.with_evaluator_access(Capture::new)?;
         runtime
             .context
             .thread_access()
@@ -209,7 +209,7 @@ fn literal_graph_operations_report_allocation_failures_and_recover()
     let mut restore_failures = 0;
     let mut restored = false;
     for count in 0..2048 {
-        let mut restore = Restore::new(&runtime, Graph::decode(&bytes)?)?;
+        let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
         let id = *restore.forms().first().ok_or("missing form")?;
         runtime
             .context
@@ -333,7 +333,7 @@ fn instance_capture_invokes_make_load_form_once() -> Result<(), Box<dyn std::err
            (incf *capture-calls*)
            '(make-instance 'capture-item))",
     )?;
-    let mut capture = Capture::new(&mut runtime)?;
+    let mut capture = runtime.with_evaluator_access(Capture::new)?;
     let object = runtime.eval("(make-instance 'capture-item)")?;
     let object = HeapRootedWord::new(&runtime.context, object)?;
     runtime.with_evaluator_access(|runtime| {

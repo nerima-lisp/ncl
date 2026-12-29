@@ -61,7 +61,7 @@ fn restore_rejects_a_direct_creation_cycle() -> Result<(), Box<dyn std::error::E
             initialization: None,
         }],
     };
-    let mut restore = Restore::new(&runtime, graph)?;
+    let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
     assert!(
         runtime
             .with_evaluator_access(|runtime| restore.form(runtime, 0))
@@ -87,7 +87,7 @@ fn instance_capture_and_restore_recover_from_allocation_failures()
     let mut bytes = None;
     let mut failures = 0;
     for count in 0..2048 {
-        let mut capture = Capture::new(&mut runtime)?;
+        let mut capture = runtime.with_evaluator_access(Capture::new)?;
         runtime
             .context
             .thread_access()
@@ -110,7 +110,7 @@ fn instance_capture_and_restore_recover_from_allocation_failures()
     let mut failures = 0;
     let mut restored = false;
     for count in 0..2048 {
-        let mut restore = Restore::new(&runtime, Graph::decode(&bytes)?)?;
+        let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
         runtime
             .context
             .thread_access()
@@ -158,7 +158,7 @@ fn restore_propagates_failing_creation_and_initialization_forms()
             ],
         };
         let graph = Graph::decode(&graph.encode()?)?;
-        let mut restore = Restore::new(&runtime, graph)?;
+        let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
         assert!(
             runtime
                 .with_evaluator_access(|runtime| restore.form(runtime, 0))
@@ -217,7 +217,7 @@ fn capture_rejects_logical_pathnames_and_functions() -> Result<(), Box<dyn std::
     ] {
         let value = runtime.eval(source)?;
         let value = HeapRootedWord::new(&runtime.context, value)?;
-        let mut capture = Capture::new(&mut runtime)?;
+        let mut capture = runtime.with_evaluator_access(Capture::new)?;
         let result = runtime.with_evaluator_access(|runtime| capture.form(runtime, value.get()));
         assert!(matches!(result, Err(RuntimeError::Native(message)) if message.contains(expected)));
     }
@@ -233,7 +233,7 @@ fn capture_rejects_unsupported_nested_functions() -> Result<(), Box<dyn std::err
     ] {
         let value = runtime.eval(source)?;
         let value = HeapRootedWord::new(&runtime.context, value)?;
-        let mut capture = Capture::new(&mut runtime)?;
+        let mut capture = runtime.with_evaluator_access(Capture::new)?;
         let result = runtime.with_evaluator_access(|runtime| capture.form(runtime, value.get()));
         assert!(
             matches!(result, Err(RuntimeError::Native(message)) if message.contains("unsupported FASL literal object"))

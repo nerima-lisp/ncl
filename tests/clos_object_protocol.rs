@@ -6,6 +6,24 @@ mod common;
 
 use std::process::Command;
 
+#[test]
+fn audit3_obsolete_instances_are_updated_on_access() {
+    assert_eval(
+        "(progn
+           (defvar *obsolete-updates* 0)
+           (defclass obsolete-cell () ((value :initform 42)))
+           (defmethod update-instance-for-redefined-class :before
+               ((instance obsolete-cell) added discarded plist &rest initargs)
+             (declare (ignore instance added discarded plist initargs))
+             (incf *obsolete-updates*))
+           (let ((cell (make-instance 'obsolete-cell)))
+             (make-instances-obsolete 'obsolete-cell)
+             (slot-value cell 'value)
+             *obsolete-updates*))",
+        "1",
+    );
+}
+
 fn assert_eval(source: &str, expected: &str) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ncl"));
     command.args(["--eval", source]);

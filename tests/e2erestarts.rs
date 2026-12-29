@@ -2,6 +2,19 @@
 
 use ncl_runtime::Runtime;
 
+#[test]
+fn audit3_cerror_continue_restart_formats_its_report() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[(
+        "(let (report) \
+           (handler-bind ((error (lambda (c) \
+                            (setq report (princ-to-string (find-restart 'continue c))) \
+                            (continue c)))) \
+             (cerror \"Retry ~A\" \"failure ~A\" 42)) \
+           report)",
+        "\"Retry 42\"",
+    )])
+}
+
 fn assert_forms(cases: &[(&str, &str)]) -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;
     for (source, expected) in cases {

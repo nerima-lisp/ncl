@@ -75,9 +75,7 @@ impl PackageOperations for Package {
                 {
                     return Err(ObjectError::PackageConflict);
                 }
-                let mut symbol = if let Some(symbol) = internal.get(ctx, *name)? {
-                    symbol
-                } else {
+                let Some(mut symbol) = internal.get(ctx, *name)? else {
                     let external =
                         HashTable::from_word(get(ctx, *package, widetag::PACKAGE, EXTERNAL)?);
                     if external.get(ctx, *name)?.is_some() {
@@ -88,10 +86,8 @@ impl PackageOperations for Package {
                     else {
                         return Ok(false);
                     };
-                    Self::from_word(*package).import(ctx, runtime, *name, symbol)?;
-                    HashTable::from_word(get(ctx, *package, widetag::PACKAGE, INTERNAL)?)
-                        .get(ctx, *name)?
-                        .ok_or(ObjectError::Layout)?
+                    Self::from_word(*package).export_absent_symbol(ctx, runtime, symbol)?;
+                    return Ok(true);
                 };
                 ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {
                     HashTable::from_word(get(ctx, *package, widetag::PACKAGE, EXTERNAL)?)
@@ -101,6 +97,48 @@ impl PackageOperations for Package {
                     .remove(ctx, runtime, *name)?
                     .ok_or(ObjectError::Layout)?;
                 Ok(true)
+            })
+        })
+    }
+
+    fn export_absent_symbol(
+        self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        symbol: Word,
+    ) -> Result<(), ObjectError> {
+        let mut package = self.as_word();
+        ncl_object::with_root(ctx, &mut package, |ctx, package| {
+            Self::from_word(*package).ensure_unlocked(ctx)?;
+            let mut symbol = symbol;
+            ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {
+                let mut name = ncl_object::symbol_name(ctx, *symbol)?;
+                ncl_object::with_root(ctx, &mut name, |ctx, name| {
+                    if let Some((existing, status)) =
+                        Self::from_word(*package).find_symbol(ctx, *name)?
+                        && (existing != *symbol || status != ncl_object::FindStatus::Inherited)
+                    {
+                        return Err(ObjectError::PackageConflict);
+                    }
+                    if !Self::from_word(*package)
+                        .users_in_conflict(ctx, *name, *symbol)?
+                        .is_empty()
+                    {
+                        return Err(ObjectError::PackageConflict);
+                    }
+                    let homeless = ncl_object::symbol_package(ctx, *symbol)? == Word::NIL;
+                    HashTable::from_word(get(ctx, *package, widetag::PACKAGE, EXTERNAL)?)
+                        .insert(ctx, runtime, *name, *symbol)?;
+                    if homeless {
+                        put(
+                            ctx,
+                            *symbol,
+                            ncl_object::layout::symbol_offset::PACKAGE,
+                            *package,
+                        )?;
+                    }
+                    Ok(())
+                })
             })
         })
     }

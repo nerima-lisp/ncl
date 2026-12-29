@@ -55,13 +55,24 @@ pub fn export_symbol(
                 correctable_package_error(ctx, runtime, PackageError::Conflict, *package)?;
             }
             unlocked_users_in_conflict(ctx, *package, *symbol)?;
-            import_symbol(ctx, runtime, *package, *symbol)?;
+            let name = symbol_name(ctx, *symbol)?;
+            let found = Package::from_word(*package).find_symbol(ctx, name)?;
+            let direct = found.is_none_or(|(found, status)| {
+                found == *symbol && status == ncl_object::FindStatus::Inherited
+            });
+            if !direct {
+                import_symbol(ctx, runtime, *package, *symbol)?;
+            }
             while let Some((user, kept)) = unlocked_users_in_conflict(ctx, *package, *symbol)?.pop()
             {
                 Package::from_word(user).shadowing_import(ctx, runtime, kept)?;
             }
             let name = symbol_name(ctx, *symbol)?;
-            Package::from_word(*package).export(ctx, runtime, name)?;
+            if direct {
+                Package::from_word(*package).export_absent_symbol(ctx, runtime, *symbol)?;
+            } else {
+                Package::from_word(*package).export(ctx, runtime, name)?;
+            }
             Ok(())
         })
     })

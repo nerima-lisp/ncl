@@ -97,6 +97,17 @@ pub trait PackageOperations {
         name: Word,
     ) -> Result<bool, ObjectError>;
 
+    /// Export a symbol that is absent or inherited under its name.
+    ///
+    /// # Errors
+    /// Returns [`ObjectError`] if the package is locked, names conflict, or insertion fails.
+    fn export_absent_symbol(
+        self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        symbol: Word,
+    ) -> Result<(), ObjectError>;
+
     /// Make an external symbol internal in this package.
     ///
     /// # Errors

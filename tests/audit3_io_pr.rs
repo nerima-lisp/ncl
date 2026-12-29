@@ -132,3 +132,11 @@ fn format_fresh_line_observes_two_way_output_position() {
         "",
     );
 }
+
+#[test]
+fn format_fresh_line_handles_disagreeing_broadcast_positions() {
+    assert_lisp_true(
+        r#"(let* ((a (make-string-output-stream)) (b (make-string-output-stream)) (both (make-broadcast-stream a b))) (write-string "x" a) (format both "~&y") (and (string= (get-output-stream-string a) (format nil "x~%y")) (string= (get-output-stream-string b) (format nil "~%y"))))"#,
+        "",
+    );
+}

@@ -68,6 +68,36 @@ fn position_and_interactive_queries_reject_closed_or_invalid_streams() {
 }
 
 #[test]
+fn malformed_handle_identifiers_reject_io_without_touching_the_file() {
+    let mut lisp = Lisp::new();
+    let file = temporary("malformed-handle-identifiers");
+    std::fs::write(&file, b"unchanged").unwrap();
+    let path = lisp.string(file.to_str().unwrap());
+    let stream = lisp.open(path, &[("DIRECTION", "IO")]).unwrap();
+    let stream = lisp.keep(stream);
+    let letter = lisp.word(character('x'));
+    let byte = lisp.word(Word::fixnum(120));
+    let nil = lisp.word(Word::NIL);
+    for slot in [5, 6] {
+        let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(stream))).unwrap();
+        let original = simple_vector_ref(&lisp.ctx, state, slot).unwrap();
+        simple_vector_set(&mut lisp.ctx, state, slot, Word::NIL).unwrap();
+        for name in ["READ-CHAR", "READ-BYTE", "FILE-LENGTH", "FINISH-OUTPUT"] {
+            lisp.rejects(name, &[stream]);
+        }
+        lisp.rejects("PEEK-CHAR", &[nil, stream]);
+        lisp.rejects("WRITE-CHAR", &[letter, stream]);
+        lisp.rejects("WRITE-BYTE", &[byte, stream]);
+        let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(stream))).unwrap();
+        simple_vector_set(&mut lisp.ctx, state, slot, original).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"unchanged");
+    }
+    assert_eq!(lisp.apply("READ-CHAR", &[stream]), character('u'));
+    assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn open_honors_existence_policies() {
     let mut lisp = Lisp::new();
     let file = temporary("open-policies");

@@ -1,6 +1,6 @@
 use super::{
     ObjectError, ObjectRef, Peeked, Runtime, Stream, StreamKind, ThreadContext, Word, call_gray,
-    car, cdr, classify_object, ensure_open, gray_input, is_gray, leaf_next, leaf_peek, leaf_unread,
+    car, cdr, classify_object, ensure_open, gray_input, is_gray, leaf_next, leaf_peek, leaf_peek_available, leaf_unread,
     require_finite, simple_vector_ref, simple_vector_set, stream_state, write_byte_to_leaf,
     write_character_to_leaf,
 };
@@ -372,9 +372,29 @@ pub fn peek_unit(
     runtime: &Runtime,
     stream: Stream,
 ) -> Result<Peeked, ObjectError> {
+    peek_impl(ctx, runtime, stream, true)
+}
+
+pub fn peek_available(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Stream,
+) -> Result<Peeked, ObjectError> {
+    peek_impl(ctx, runtime, stream, false)
+}
+
+fn peek_impl(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Stream,
+    blocking: bool,
+) -> Result<Peeked, ObjectError> {
     require_finite(ctx, stream, 0)?;
     let stream = resolve(ctx, stream)?;
     if is_gray(ctx, stream) {
+        if !blocking && call_gray(ctx, runtime, "STREAM-LISTEN", &[stream.into()])? == Word::NIL {
+            return Ok(Peeked::Unavailable);
+        }
         let value = call_gray(ctx, runtime, "STREAM-PEEK-CHAR", &[stream.into()])?;
         return Ok(gray_input(ctx, value));
     }
@@ -382,10 +402,10 @@ pub fn peek_unit(
     match kind_of(ctx, stream)? {
         StreamKind::TwoWay | StreamKind::Echo => {
             let input = component(ctx, stream, 1)?;
-            peek_unit(ctx, runtime, input)
+            peek_impl(ctx, runtime, input, blocking)
         }
         StreamKind::Concatenated => {
-            first_available(ctx, stream, &mut |ctx, head| peek_unit(ctx, runtime, head))
+            first_available(ctx, stream, &mut |ctx, head| peek_impl(ctx, runtime, head, blocking))
         }
         StreamKind::Broadcast | StreamKind::Synonym => Err(ObjectError::TypeError),
         StreamKind::Data
@@ -398,7 +418,13 @@ pub fn peek_unit(
         | StreamKind::StandardInput
         | StreamKind::StandardOutput
         | StreamKind::StandardError
-        | StreamKind::StandardTwoWay => leaf_peek(ctx, runtime, stream),
+        | StreamKind::StandardTwoWay => {
+            if blocking {
+                leaf_peek(ctx, runtime, stream)
+            } else {
+                leaf_peek_available(ctx, runtime, stream)
+            }
+        }
     }
 }
 

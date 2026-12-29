@@ -178,25 +178,42 @@ pub fn leaf_peek(
     stream: Stream,
 ) -> Result<Peeked, ObjectError> {
     let state = stream_state(ctx, stream)?;
-    if matches!(
-        state_kind(ctx, state)?,
-        StreamKind::StandardInput | StreamKind::StandardTwoWay
-    ) {
-        return Ok(Peeked::Unavailable);
-    }
     let pos = position(ctx, state, POSITION)?;
     let result = leaf_next(ctx, runtime, stream, Unit::Character)?;
-    if let Peeked::Unit(character) = result
-        && state_kind(ctx, state)? == StreamKind::FileInput
-    {
-        let character = character
-            .as_character()
-            .and_then(char::from_u32)
-            .ok_or(ObjectError::Layout)?;
-        crate::file::unread_interactive(ctx, state, character)?;
+    if let Peeked::Unit(character) = result {
+        match state_kind(ctx, state)? {
+            StreamKind::StandardInput | StreamKind::StandardTwoWay => {
+                leaf_unread(ctx, stream, character)?;
+            }
+            StreamKind::FileInput => {
+                let character = character
+                    .as_character()
+                    .and_then(char::from_u32)
+                    .ok_or(ObjectError::Layout)?;
+                crate::file::unread_interactive(ctx, state, character)?;
+            }
+            _ => {}
+        }
     }
     set_position(ctx, state, POSITION, pos)?;
     Ok(result)
+}
+
+pub fn leaf_peek_available(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Stream,
+) -> Result<Peeked, ObjectError> {
+    let state = stream_state(ctx, stream)?;
+    if matches!(state_kind(ctx, state)?, StreamKind::StandardInput | StreamKind::StandardTwoWay) {
+        let pending = simple_vector_ref(ctx, state, 2)?;
+        return if pending == Word::NIL || position(ctx, state, 3)? != 0 {
+            Ok(Peeked::Unavailable)
+        } else {
+            Ok(Peeked::Unit(pending))
+        };
+    }
+    leaf_peek(ctx, runtime, stream)
 }
 
 pub fn leaf_unread(

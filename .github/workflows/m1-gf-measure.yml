@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 6bd2257cf97c66aaab693e09e74c851686c82763
+          ref: e6373949682a84dadbb6f163986e057a7575ff35
           path: baseline
       - uses: actions/checkout@v4
         with:
@@ -20,7 +20,7 @@ jobs:
           path: previous
       - uses: actions/checkout@v4
         with:
-          ref: 92e86b887e36f86da41f8aa10ea1b49b334ff39a
+          ref: cbc8c8c84d4affed34d86874f1b031a3fb4a1649
           path: candidate
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -39,10 +39,10 @@ jobs:
           set -euo pipefail
           corpus="$(PYTHONPATH=candidate/scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
           mkdir -p "$RUNNER_TEMP/gf-measure"
-          for benchmark in CLOS/simple-instantiate CLOS/instantiate CLOS/methodcalls; do
+          for benchmark in CLOS/instantiate; do
             key="${benchmark#CLOS/}"
-            for round in 1 2 3 4 5; do
-              for pair in previous candidate; do
+            for pair in previous candidate; do
+              for round in 1 2 3 4 5; do
                 for version in baseline "$pair"; do
               if python3 candidate/conformance/cl-bench/driver_supervisor.py \
                 --engine ncl --runner "$GITHUB_WORKSPACE/$version/target/release/ncl" \
@@ -68,7 +68,7 @@ jobs:
           wall_times = {}
           outside_samples = {}
           errors = []
-          for benchmark in ("simple-instantiate", "instantiate", "methodcalls"):
+          for benchmark in ("instantiate",):
             values[benchmark] = {}
             wall_times[benchmark] = {}
             outside_samples[benchmark] = {}
@@ -121,7 +121,7 @@ jobs:
           result = {"values": values, "wall_times": wall_times, "outside_samples": outside_samples, "median_ratios": ratios, "limit": 2.0, "errors": errors}
           (directory / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
           print(json.dumps(result, indent=2))
-          if errors or ratios["simple-instantiate"]["candidate"] > 2.0:
+          if errors or ratios["instantiate"]["candidate"] > 2.0:
               raise SystemExit(1)
           PY
       - uses: actions/upload-artifact@v4

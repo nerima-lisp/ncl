@@ -30,7 +30,6 @@ pub enum ExistsPolicy {
     Nil,
     Append,
     Overwrite,
-    Rename,
     Supersede,
 }
 
@@ -47,8 +46,7 @@ pub fn exists_policy(ctx: &ThreadContext, value: Word) -> Result<ExistsPolicy, O
         "NIL" => Ok(ExistsPolicy::Nil),
         "APPEND" => Ok(ExistsPolicy::Append),
         "OVERWRITE" => Ok(ExistsPolicy::Overwrite),
-        "RENAME" => Ok(ExistsPolicy::Rename),
-        "SUPERSEDE" | "NEW-VERSION" | "RENAME-AND-DELETE" => Ok(ExistsPolicy::Supersede),
+        "SUPERSEDE" | "NEW-VERSION" | "RENAME" | "RENAME-AND-DELETE" => Ok(ExistsPolicy::Supersede),
         _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown policies
     }
 }

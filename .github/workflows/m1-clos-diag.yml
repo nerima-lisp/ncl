@@ -114,6 +114,13 @@ jobs:
               perf report --stdio --no-children -i "$prefix.data" > "$prefix.self.txt"
               perf report --stdio --children -i "$prefix.data" > "$prefix.inclusive.txt"
               perf script --ns -i "$prefix.data" -F time,period,sym > "$prefix.samples.txt"
+              read -r prep_start body_start body_end < <(python3 .github/clos_perf_windows.py "$prefix")
+              printf '%s %s %s\n' "$prep_start" "$body_start" "$body_end" > "$prefix.windows.txt"
+              for phase in prep body; do
+                if [ "$phase" = prep ]; then start="$prep_start"; end="$body_start"; else start="$body_start"; end="$body_end"; fi
+                perf report --stdio --no-children --percent-limit 1 -g graph,1 --time "$start,$end" -i "$prefix.data" > "$prefix.$phase.self.txt"
+                perf report --stdio --children --percent-limit 1 -g graph,1 --time "$start,$end" -i "$prefix.data" > "$prefix.$phase.inclusive.txt"
+              done
             done
           done
       - uses: actions/upload-artifact@v4

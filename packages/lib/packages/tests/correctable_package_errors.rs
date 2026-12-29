@@ -19,6 +19,7 @@ enum Answer {
     Lock(&'static str),
     /// Continue, with one allocation of the operation failing after this many.
     Exhaust(usize),
+    ExhaustOnContinue,
 }
 
 /// Act on the answer that the handler word encodes, then collect.
@@ -39,6 +40,16 @@ fn respond(ctx: &mut ThreadContext, handler: Word, _: &[Word]) -> Result<Word, O
     }
     ctx.collect(true)?;
     Ok(Word::NIL)
+}
+
+fn respond_and_exhaust(
+    ctx: &mut ThreadContext,
+    handler: Word,
+    args: &[Word],
+) -> Result<Word, ObjectError> {
+    let result = respond(ctx, handler, args)?;
+    ctx.thread_access().set_fail_allocation_after_for_test(0)?;
+    Ok(result)
 }
 
 fn start() -> Result<(Runtime, ThreadContext), ObjectError> {
@@ -68,7 +79,9 @@ fn call(
         .map(|word| HeapRootedWord::new(ctx, *word))
         .collect::<Result<Vec<_>, _>>()?;
     let handler = match answer {
-        Answer::Continue | Answer::Exhaust(_) => string(ctx, runtime, "CONTINUE")?,
+        Answer::Continue | Answer::Exhaust(_) | Answer::ExhaustOnContinue => {
+            string(ctx, runtime, "CONTINUE")?
+        }
         Answer::Lock(name) => {
             let restart = string(ctx, runtime, "CONTINUE")?;
             let locked = package(ctx, runtime, name)?.as_word();
@@ -89,11 +102,67 @@ fn call(
         ctx.thread_access()
             .set_fail_allocation_after_for_test(count)?;
     }
+    if matches!(answer, Answer::ExhaustOnContinue) {
+        ctx.set_condition_handler_invoker(respond_and_exhaust);
+    }
     let result = runtime.call_builtin(ctx, function, &args);
     ctx.thread_access()
         .set_fail_allocation_after_for_test(usize::MAX)?;
+    ctx.set_condition_handler_invoker(respond);
     pop_handler(ctx, runtime, chain);
     result
+}
+
+fn failed_export_preserves_symbol(inherited: bool) -> Result<(), ObjectError> {
+        let (runtime, mut ctx) = start()?;
+        for name in ["FAIL-OWNER", "FAIL-TARGET"] {
+            runtime.ensure_package(&mut ctx, name)?;
+        }
+        let owner = package(&ctx, &runtime, "FAIL-OWNER")?;
+        owner.intern(&mut ctx, &runtime, "X")?;
+        let name = string(&mut ctx, &runtime, "X")?;
+        package(&ctx, &runtime, "FAIL-OWNER")?.export(&mut ctx, &runtime, name)?;
+        if inherited {
+            let owner = package(&ctx, &runtime, "FAIL-OWNER")?.as_word();
+            package(&ctx, &runtime, "FAIL-TARGET")?.use_package(&mut ctx, &runtime, owner)?;
+        }
+        for index in 0..6 {
+            let name = format!("S{index}");
+            package(&ctx, &runtime, "FAIL-TARGET")?.intern(&mut ctx, &runtime, &name)?;
+            let name = string(&mut ctx, &runtime, &name)?;
+            package(&ctx, &runtime, "FAIL-TARGET")?.export(&mut ctx, &runtime, name)?;
+        }
+        let symbol = found(&mut ctx, &runtime, "FAIL-OWNER", "X")?
+            .ok_or(ObjectError::Layout)?
+            .0;
+        let symbol = HeapRootedWord::new(&ctx, symbol)?;
+        let target = package(&ctx, &runtime, "FAIL-TARGET")?.as_word();
+        let expected = if inherited { Some(FindStatus::Inherited) } else { None };
+        assert_eq!(
+            found(&mut ctx, &runtime, "FAIL-TARGET", "X")?.map(|(_, status)| status),
+            expected
+        );
+        let answer = if inherited { Answer::Exhaust(0) } else { Answer::ExhaustOnContinue };
+        let result = call(&mut ctx, &runtime, "EXPORT", &[symbol.get(), target], answer);
+        assert_eq!(
+            result,
+            Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded))
+        );
+        assert_eq!(
+            found(&mut ctx, &runtime, "FAIL-TARGET", "X")?.map(|(_, status)| status),
+            expected
+        );
+    Ok(())
+}
+
+#[test]
+fn failed_export_preserves_inherited_symbol() -> Result<(), ObjectError> {
+    failed_export_preserves_symbol(true)
+}
+
+#[test]
+fn failed_export_preserves_inaccessible_symbol() -> Result<(), ObjectError> {
+    failed_export_preserves_symbol(false)
 }
 
 fn package(ctx: &ThreadContext, runtime: &Runtime, name: &str) -> Result<Package, ObjectError> {

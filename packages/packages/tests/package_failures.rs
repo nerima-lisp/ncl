@@ -169,6 +169,44 @@ fn failed_export_of_inherited_symbol_preserves_inherited_status() -> Result<(), 
 }
 
 #[test]
+fn failed_external_insertion_preserves_inherited_symbol() -> Result<(), ObjectError> {
+    let mut fixture = Fixture::new()?;
+    let owner = fixture.package("OWNER")?;
+    let owner = HeapRootedWord::new(&fixture.ctx, owner.as_word())?;
+    let user = fixture.package("USER")?;
+    let user = HeapRootedWord::new(&fixture.ctx, user.as_word())?;
+    let package = |word: &HeapRootedWord| Package::from_word(word.get());
+    fixture.intern(package(&owner))?;
+    assert!(fixture.export(package(&owner))?);
+    package(&user).use_package(&mut fixture.ctx, &fixture.runtime, owner.get())?;
+    for index in 0..6 {
+        let text = format!("S{index}");
+        package(&user).intern(&mut fixture.ctx, &fixture.runtime, &text)?;
+        let name = fixture.string(&text)?;
+        assert!(package(&user).export(&mut fixture.ctx, &fixture.runtime, name)?);
+    }
+    let name = fixture.string("X")?;
+    let name = HeapRootedWord::new(&fixture.ctx, name)?;
+    let before = package(&user).find_symbol(&mut fixture.ctx, name.get())?;
+    assert_eq!(before.map(|(_, status)| status), Some(FindStatus::Inherited));
+    fixture
+        .ctx
+        .thread_access()
+        .set_fail_allocation_after_for_test(0)?;
+    let result = package(&user).export(&mut fixture.ctx, &fixture.runtime, name.get());
+    fixture
+        .ctx
+        .thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)?;
+    assert_eq!(
+        result,
+        Err(ObjectError::Storage(StorageCondition::CapacityExceeded))
+    );
+    assert_eq!(package(&user).find_symbol(&mut fixture.ctx, name.get())?, before);
+    Ok(())
+}
+
+#[test]
 fn symbol_moves_report_a_corrupt_source_table_count() -> Result<(), ObjectError> {
     const HASH_TABLE_COUNT: usize = 2;
     for export in [true, false] {

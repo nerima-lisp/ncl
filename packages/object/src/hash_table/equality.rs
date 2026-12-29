@@ -31,7 +31,7 @@ pub(super) fn equal(
     }
 }
 
-/// Distinct cyclic cons keys may not terminate under EQUAL.
+/// Compare content, including distinct cyclic cons structures.
 fn content_equal(
     ctx: &ThreadContext,
     left: Word,
@@ -40,6 +40,7 @@ fn content_equal(
 ) -> Result<bool, ObjectError> {
     let mut pending = Vec::new();
     let mut seen = HashSet::new();
+    let mut untracked_conses = 64;
     let mut next = Some((left, right));
     while let Some((left, right)) = next.take().or_else(|| pending.pop()) {
         if left == right || (fold && characters_equal(left, right)) {
@@ -69,8 +70,12 @@ fn content_equal(
             return Ok(false);
         }
         if left.is_cons() && right.is_cons() {
-            if fold && !seen.insert((left.bits(), right.bits())) {
-                continue;
+            if fold || untracked_conses == 0 {
+                if !seen.insert((left.bits(), right.bits())) {
+                    continue;
+                }
+            } else {
+                untracked_conses -= 1;
             }
             pending.push((cons_part(ctx, left, 1)?, cons_part(ctx, right, 1)?));
             pending.push((cons_part(ctx, left, 0)?, cons_part(ctx, right, 0)?));

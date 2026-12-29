@@ -2,7 +2,7 @@ name: M1 CLOS benchmark diagnosis
 
 on:
   push:
-    branches: [lane/m1-clos-bench-diag]
+    branches: [lane/m1-clos-speed-profile]
 
 permissions:
   contents: read
@@ -67,11 +67,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac
-          path: baseline
-      - uses: actions/checkout@v4
-        with:
-          ref: 26e46a08b3864dc8199a9bc04b773023532b040c
+          ref: 2ede3a1ae5f8218d0de94ae7b8fb9ee420b042fa
           path: candidate
       - uses: actions/setup-python@v5
         with:
@@ -79,13 +75,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.98.0
-      - name: Build both revisions with profiling symbols
+      - name: Build GF revision with profiling symbols
         env:
           CARGO_PROFILE_RELEASE_DEBUG: '1'
           CARGO_PROFILE_RELEASE_STRIP: none
           RUSTFLAGS: -C force-frame-pointers=yes
         run: |
-          cargo build --manifest-path baseline/Cargo.toml --locked --release
           cargo build --manifest-path candidate/Cargo.toml --locked --release
       - name: Obtain pinned corpus
         run: |
@@ -98,11 +93,13 @@ jobs:
           chmod +x .github/clos_perf_runner.py
           sudo sysctl -w kernel.perf_event_paranoid=-1
           unset NCL_CL_BENCH_SBCL_RESULTS NCL_CL_BENCH_CHECKPOINT
-          for variant in baseline candidate; do
-            for label in methodcalls instantiate fib; do
+          for variant in candidate; do
+            for label in methodcalls instantiate after complex fib; do
               case "$label" in
                 methodcalls) name=CLOS/methodcalls ;;
                 instantiate) name=CLOS/instantiate ;;
+                after) name=CLOS/method+after ;;
+                complex) name=CLOS/complex-methods ;;
                 fib) name=EQL-SPECIALIZED-FIB ;;
               esac
               prefix="$RUNNER_TEMP/clos-perf/$variant-$label"

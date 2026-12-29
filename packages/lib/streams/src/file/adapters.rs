@@ -162,7 +162,7 @@ impl Opening<'_> {
                         target
                     } else {
                         path.parent()
-                            .unwrap_or(std::path::Path::new(""))
+                            .unwrap_or_else(|| std::path::Path::new(""))
                             .join(target)
                     };
                 }

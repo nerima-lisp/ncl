@@ -1,7 +1,7 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Peeked, Runtime, StreamKind,
     ThreadContext, Word, call_gray, classify_object, common_lisp_symbol, each_sink, input_leaf,
-    is_gray, kind_of, make_cons, make_simple_vector, make_stream, peek_unit, resolve, slot,
+    is_gray, kind_of, make_cons, make_simple_vector, make_stream, resolve, slot,
     stream_from_args, stream_or_default,
 };
 use crate::file::stream_direction_matches;
@@ -205,13 +205,13 @@ pub fn listen_adapter(
         let ready = call_gray(ctx, runtime, "STREAM-LISTEN", &[leaf.into()])? != Word::NIL;
         return Ok(if ready { Word::TRUE } else { Word::NIL });
     }
-    Ok(match peek_unit(ctx, runtime, stream)? {
+    Ok(match super::peek_available(ctx, runtime, stream)? {
         Peeked::Unit(_) => Word::TRUE,
         Peeked::Eof | Peeked::Unavailable => Word::NIL,
     })
 }
 
-/// `CLEAR-INPUT`: no stream here buffers interactive input, so only the designator is checked.
+/// `CLEAR-INPUT`: discard any buffered standard-input character.
 pub fn clear_input_adapter(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -222,8 +222,10 @@ pub fn clear_input_adapter(
     let leaf = input_leaf(ctx, stream)?;
     if is_gray(ctx, leaf) {
         call_gray(ctx, runtime, "STREAM-CLEAR-INPUT", &[leaf.into()])?;
-    } else {
-        kind_of(ctx, leaf)?;
+    } else if matches!(kind_of(ctx, leaf)?, StreamKind::StandardInput | StreamKind::StandardTwoWay) {
+        let state = super::stream_state(ctx, leaf)?;
+        super::simple_vector_set(ctx, state, 2, Word::NIL)?;
+        super::set_position(ctx, state, 3, 0)?;
     }
     Ok(Word::NIL)
 }

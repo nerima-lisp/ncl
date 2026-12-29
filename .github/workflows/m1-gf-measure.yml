@@ -20,7 +20,7 @@ jobs:
           path: previous
       - uses: actions/checkout@v4
         with:
-          ref: cbc8c8c84d4affed34d86874f1b031a3fb4a1649
+          ref: 725aa2cb7c0a782eeb6d1b8179ab309076d1a61d
           path: candidate
       - uses: dtolnay/rust-toolchain@stable
         with:

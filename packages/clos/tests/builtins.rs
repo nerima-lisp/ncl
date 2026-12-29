@@ -108,6 +108,41 @@ fn find_class_signals_for_missing_uninterned_name() {
 }
 
 #[test]
+fn find_class_uses_current_qualified_and_unqualified_bindings() {
+    let (runtime, mut ctx) = setup();
+    let name = intern(&runtime, &mut ctx, "COMMON-LISP", "NCL-LOOKUP-TEST");
+    let name = ncl_object::HeapRootedWord::new(&ctx, name).unwrap();
+    let integer = runtime.class(&mut ctx, "INTEGER").unwrap();
+    let integer = ncl_object::HeapRootedWord::new(&ctx, integer).unwrap();
+    let symbol = runtime.class(&mut ctx, "SYMBOL").unwrap();
+    let symbol = ncl_object::HeapRootedWord::new(&ctx, symbol).unwrap();
+    runtime
+        .define_class(&mut ctx, "NCL-LOOKUP-TEST", integer.get())
+        .unwrap();
+    runtime
+        .define_class(&mut ctx, "COMMON-LISP::NCL-LOOKUP-TEST", symbol.get())
+        .unwrap();
+    assert_eq!(
+        ncl_clos::lookup_class_designator(&mut ctx, &runtime, name.get()),
+        Ok(Some(symbol.get()))
+    );
+    runtime
+        .define_class(&mut ctx, "COMMON-LISP::NCL-LOOKUP-TEST", Word::UNBOUND)
+        .unwrap();
+    assert_eq!(
+        ncl_clos::lookup_class_designator(&mut ctx, &runtime, name.get()),
+        Ok(Some(integer.get()))
+    );
+    runtime
+        .define_class(&mut ctx, "NCL-LOOKUP-TEST", symbol.get())
+        .unwrap();
+    assert_eq!(
+        ncl_clos::lookup_class_designator(&mut ctx, &runtime, name.get()),
+        Ok(Some(symbol.get()))
+    );
+}
+
+#[test]
 fn typep_accepts_optional_environment() {
     let (runtime, mut ctx) = setup();
     let typep = function(&runtime, &mut ctx, "TYPEP");

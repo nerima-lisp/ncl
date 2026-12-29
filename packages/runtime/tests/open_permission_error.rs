@@ -6,7 +6,8 @@ fn missing_policy_does_not_hide_permission_errors() {
     use ncl_runtime::Runtime;
     use std::os::unix::fs::PermissionsExt;
 
-    let directory = std::env::temp_dir().join(format!("ncl-open-permission-{}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("ncl-open-permission-{}", std::process::id()));
     std::fs::create_dir(&directory).unwrap_or_else(|error| panic!("fixture: {error}"));
     let path = directory.join("file");
     std::fs::write(&path, b"content").unwrap_or_else(|error| panic!("fixture: {error}"));
@@ -24,7 +25,9 @@ fn missing_policy_does_not_hide_permission_errors() {
     std::fs::remove_dir_all(&directory).unwrap_or_else(|error| panic!("cleanup: {error}"));
     assert!(matches!(metadata, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied));
     assert_eq!(
-        result.unwrap_or_else(|error| panic!("open: {error}")).as_fixnum(),
+        result
+            .unwrap_or_else(|error| panic!("open: {error}"))
+            .as_fixnum(),
         Some(1)
     );
 }

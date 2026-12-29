@@ -861,6 +861,29 @@ fn file_string_length_rejects_a_malformed_character_without_writing() {
 }
 
 #[test]
+fn malformed_standard_input_buffer_is_rejected_without_reading_the_terminal() {
+    let mut lisp = Lisp::new();
+    let zero = Word::fixnum(0);
+    let cases = [
+        [zero, Word::fixnum(9), zero],
+        [zero, character('é'), Word::fixnum(99)],
+        [zero, character('a'), Word::NIL],
+        [Word::NIL, character('a'), zero],
+    ];
+    for [position, pending, offset] in cases {
+        for name in ["READ-CHAR", "READ-BYTE", "CLEAR-INPUT"] {
+            let stream = lisp.raw_stream(&[
+                Word::fixnum(-6),
+                position,
+                pending,
+                offset,
+            ]);
+            lisp.rejects(name, &[stream]);
+        }
+    }
+}
+
+#[test]
 fn malformed_input_states_are_refused() {
     const DATA: i64 = 0;
     const STRING_INPUT: i64 = -1;

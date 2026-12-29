@@ -64,7 +64,7 @@ pub fn take_octets(
     let has_handle = simple_vector_ref(ctx, state, FILE_ID)? != Word::NIL;
     let octets = if kind == StreamKind::FileIo || has_handle {
         let handle = super::handles::get(ctx, state)?;
-        let _guard = handle.io.lock().map_err(|_| ObjectError::Layout)?;
+        let mut guard = handle.io.lock().map_err(|_| ObjectError::Layout)?;
         let mut file = &*handle.file;
         if kind == StreamKind::FileIo {
             file.seek(SeekFrom::Start(
@@ -72,11 +72,25 @@ pub fn take_octets(
             ))
             .map_err(|_| ObjectError::Layout)?;
         }
-        let limit = u64::try_from(count).map_err(|_| ObjectError::Layout)?;
         let mut octets = Vec::with_capacity(count);
-        file.take(limit)
-            .read_to_end(&mut octets)
-            .map_err(|_| ObjectError::Layout)?;
+        if kind == StreamKind::FileInput {
+            while octets.len() < count {
+                if let Some(byte) = guard.pop_front() {
+                    octets.push(byte);
+                } else {
+                    let mut byte = [0_u8; 1];
+                    if file.read(&mut byte).map_err(|_| ObjectError::Layout)? == 0 {
+                        break;
+                    }
+                    octets.push(byte[0]);
+                }
+            }
+        } else {
+            let limit = u64::try_from(count).map_err(|_| ObjectError::Layout)?;
+            file.take(limit)
+                .read_to_end(&mut octets)
+                .map_err(|_| ObjectError::Layout)?;
+        }
         octets
     } else {
         buffered_octets(ctx, state, position, count)?
@@ -86,6 +100,25 @@ pub fn take_octets(
     }
     set_position(ctx, state, POSITION, position.saturating_add(count))?;
     Ok(Some(octets))
+}
+
+pub fn unread_interactive(
+    ctx: &ThreadContext,
+    state: Word,
+    character: char,
+) -> Result<bool, ObjectError> {
+    if state_kind(ctx, state)? != StreamKind::FileInput
+        || simple_vector_ref(ctx, state, FILE_ID)? == Word::NIL
+    {
+        return Ok(false);
+    }
+    let handle = super::handles::get(ctx, state)?;
+    let mut queue = handle.io.lock().map_err(|_| ObjectError::Layout)?;
+    let mut bytes = [0; 4];
+    for byte in character.encode_utf8(&mut bytes).as_bytes().iter().rev() {
+        queue.push_front(*byte);
+    }
+    Ok(true)
 }
 
 /// Take one integer in the element format of the file stream behind `state`.

@@ -6,13 +6,14 @@
 use super::fill_objects;
 use crate::ImageError;
 use crate::format::ImageFile;
+
 use crate::image_builtin_support::{BUILTIN, BUILTIN_ID, BUILTIN_NAME, image_builtin};
 use crate::record::{BuiltinIdentity, Record, Ref};
 use ncl_object::hash_table::{HashTable, HashTest, Weakness};
 use ncl_object::{
-    BuiltinImplementation, Function, HeapRootedWord, HeapRootedWords, ObjectError, Runtime,
-    ThreadContext, Word, function_entry, function_name, function_offset, make_cons,
-    make_simple_vector,
+    ArrayElementType, BuiltinImplementation, Function, HeapRootedWord, HeapRootedWords,
+    ObjectError, Runtime, ThreadContext, Word, function_entry, function_name, function_offset,
+    make_cons, make_simple_vector, make_specialized_array,
 };
 
 fn crafted_image(objects: Vec<Record>, roots: Vec<Ref>) -> Result<Vec<u8>, ImageError> {
@@ -425,4 +426,38 @@ fn rejects_captures_on_a_function_that_is_not_a_closure() -> Result<(), ImageErr
         );
     }
     Ok(())
+}
+
+#[test]
+fn hash_table_does_not_insert_an_invalid_bit_vector_key() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Equalp, Weakness::None).unwrap();
+    let table = HeapRootedWord::new(&ctx, table.as_word()).unwrap();
+    let bits = make_specialized_array(
+        &mut ctx,
+        &runtime,
+        ArrayElementType::Bit,
+        &[Word::fixnum(0)],
+    )
+    .unwrap();
+    let bits = HeapRootedWord::new(&ctx, bits).unwrap();
+    let records = [
+        Record::HashTable {
+            test: 3,
+            weakness: 0,
+            entries: vec![(Ref::Object(1), Ref::Immediate(Word::NIL.bits()))],
+        },
+        Record::SpecializedArray {
+            element_type: 1,
+            elements: vec![Word::fixnum(2).bits()],
+        },
+    ];
+    let roots = rooted(&ctx, &[table.get(), bits.get()]).unwrap();
+    assert_eq!(
+        fill_objects(&runtime, &mut ctx, &records, roots.as_slice()),
+        Err(ImageError::Object(ObjectError::TypeError))
+    );
+    assert_eq!(HashTable::from_word(table.get()).count(&ctx).unwrap(), 0);
 }

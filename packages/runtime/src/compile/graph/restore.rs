@@ -128,8 +128,11 @@ impl Restore {
                 self.set(index, value.into())?;
             }
             Node::Double(bits) => {
-                let value =
-                    make_double(runtime.context, &runtime.access.object, f64::from_bits(bits))?;
+                let value = make_double(
+                    runtime.context,
+                    &runtime.access.object,
+                    f64::from_bits(bits),
+                )?;
                 self.set(index, value.into())?;
             }
             Node::Ratio(numerator, denominator) | Node::Complex(numerator, denominator) => {
@@ -147,7 +150,9 @@ impl Restore {
                 self.set(index, word)?;
             }
             Node::Package(name) => {
-                let package = runtime.access.object
+                let package = runtime
+                    .access
+                    .object
                     .find_package(runtime.context, &name)
                     .ok_or_else(invalid)?;
                 self.set(index, package)?;
@@ -248,7 +253,12 @@ impl Restore {
         let mut current = index;
         let mut pair = (car, cdr);
         let mut visited = Vec::new();
-        let word = make_cons(runtime.context, &runtime.access.object, Word::NIL, Word::NIL)?;
+        let word = make_cons(
+            runtime.context,
+            &runtime.access.object,
+            Word::NIL,
+            Word::NIL,
+        )?;
         self.set(current, word)?;
         self.set_state(current, State::Initializing)?;
         loop {
@@ -266,7 +276,12 @@ impl Restore {
             };
             if let Some(next_pair) = next_pair {
                 self.set_state(next, State::Creating)?;
-                let word = make_cons(runtime.context, &runtime.access.object, Word::NIL, Word::NIL)?;
+                let word = make_cons(
+                    runtime.context,
+                    &runtime.access.object,
+                    Word::NIL,
+                    Word::NIL,
+                )?;
                 self.set(next, word)?;
                 self.set_state(next, State::Initializing)?;
                 rplacd(runtime.context, self.get(current)?, self.get(next)?)?;
@@ -305,7 +320,11 @@ impl Restore {
         self.set(index, word)
     }
 
-    fn initialize(&mut self, runtime: &mut Evaluation<'_>, index: usize) -> Result<(), RuntimeError> {
+    fn initialize(
+        &mut self,
+        runtime: &mut Evaluation<'_>,
+        index: usize,
+    ) -> Result<(), RuntimeError> {
         if self.state(index)? != State::Created {
             return Ok(());
         }
@@ -405,7 +424,9 @@ impl Restore {
 }
 
 fn symbol(runtime: &mut Evaluation<'_>, package: &str, name: &str) -> Result<Word, RuntimeError> {
-    let package = runtime.access.object
+    let package = runtime
+        .access
+        .object
         .find_package(runtime.context, package)
         .ok_or_else(invalid)?;
     Ok(Package::from_word(package)

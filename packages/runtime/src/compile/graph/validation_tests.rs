@@ -61,7 +61,8 @@ fn restore_rejects_a_direct_creation_cycle() -> Result<(), Box<dyn std::error::E
             initialization: None,
         }],
     };
-    let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
+    let mut restore =
+        runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
     assert!(
         runtime
             .with_evaluator_access(|runtime| restore.form(runtime, 0))
@@ -110,7 +111,8 @@ fn instance_capture_and_restore_recover_from_allocation_failures()
     let mut failures = 0;
     let mut restored = false;
     for count in 0..2048 {
-        let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
+        let mut restore = runtime
+            .with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&bytes)?))?;
         runtime
             .context
             .thread_access()
@@ -158,7 +160,8 @@ fn restore_propagates_failing_creation_and_initialization_forms()
             ],
         };
         let graph = Graph::decode(&graph.encode()?)?;
-        let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
+        let mut restore =
+            runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, graph))?;
         assert!(
             runtime
                 .with_evaluator_access(|runtime| restore.form(runtime, 0))

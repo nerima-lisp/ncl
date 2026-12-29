@@ -247,6 +247,7 @@ fn image_format_known_limitation_does_not_detect_changed_immediate_number() -> R
 }
 
 #[test]
+
 fn a_load_reports_each_failed_allocation() -> Result<(), ImageError> {
     let image = image()?;
     for failures in 0..256 {

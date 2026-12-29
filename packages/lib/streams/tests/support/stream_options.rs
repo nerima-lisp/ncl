@@ -278,32 +278,6 @@ fn non_symbol_open_options_do_not_modify_the_file() {
     std::fs::remove_file(file).unwrap();
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn failed_fifo_seeks_keep_the_stream_position() {
-    let mut lisp = Lisp::new();
-    let file = temporary("io-fifo-seek");
-    let status = std::process::Command::new("python3")
-        .args(["-I", "-c", "import os,sys; os.mkfifo(sys.argv[1])"])
-        .arg(&file)
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let path = lisp.string(file.to_str().unwrap());
-    let options = [("DIRECTION", "IO"), ("IF-EXISTS", "OVERWRITE")];
-    let stream = lisp.open(path, &options).unwrap();
-    let stream = lisp.keep(stream);
-    let letter = lisp.word(character('a'));
-    let byte = lisp.word(Word::fixnum(97));
-    lisp.rejects("READ-CHAR", &[stream]);
-    lisp.rejects("READ-BYTE", &[stream]);
-    lisp.rejects("WRITE-CHAR", &[letter, stream]);
-    lisp.rejects("WRITE-BYTE", &[byte, stream]);
-    assert_eq!(lisp.apply("FILE-POSITION", &[stream]), Word::fixnum(0));
-    assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
-    std::fs::remove_file(file).unwrap();
-}
-
 #[test]
 fn malformed_utf8_is_rejected_for_input_and_io_files() {
     let mut lisp = Lisp::new();

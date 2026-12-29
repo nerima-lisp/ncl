@@ -143,10 +143,30 @@ impl Opening<'_> {
         match policy {
             MissingPolicy::Nil => Ok(false),
             MissingPolicy::Error => Err(self.error(ctx, FileError::NotFound)),
-            MissingPolicy::Create => fs::File::create(self.path)
+            MissingPolicy::Create => fs::OpenOptions::new().write(true).create_new(true).open(self.path)
                 .map(|_| true)
                 .map_err(|error| self.os_error(ctx, &error)),
         }
+    }
+
+    fn rename_existing(&self, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+        for index in 0..1024 {
+            let mut backup = std::ffi::OsString::from(self.path);
+            backup.push(format!(".ncl-backup-{index}"));
+            match fs::OpenOptions::new().write(true).create_new(true).open(&backup) {
+                Ok(reservation) => {
+                    drop(reservation);
+                    if let Err(error) = fs::rename(self.path, &backup) {
+                        let _ = fs::remove_file(&backup);
+                        return Err(self.os_error(ctx, &error));
+                    }
+                    return Ok(());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(self.os_error(ctx, &error)),
+            }
+        }
+        Err(self.error(ctx, FileError::InvalidPath))
     }
 
     const fn spec(&self, kind: StreamKind) -> FileStreamSpec<'_> {
@@ -235,9 +255,14 @@ impl Opening<'_> {
         if existed && policy == ExistsPolicy::Nil {
             return Ok(Word::NIL);
         }
+        let renamed = existed && policy == ExistsPolicy::Rename;
+        if renamed {
+            self.rename_existing(ctx)?;
+        }
         let (interactive, length) = fs::OpenOptions::new()
             .read(kind == StreamKind::FileIo)
             .write(true)
+            .create_new(renamed)
             .truncate(policy == ExistsPolicy::Supersede)
             .open(self.path)
             .and_then(|file| Ok((file.is_terminal(), file.metadata()?.len())))

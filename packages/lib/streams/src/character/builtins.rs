@@ -1,8 +1,8 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Peeked, Runtime, StreamKind,
     ThreadContext, Word, call_gray, classify_object, common_lisp_symbol, each_sink, input_leaf,
-    is_gray, kind_of, make_cons, make_simple_vector, make_stream, resolve, slot,
-    stream_from_args, stream_or_default,
+    is_gray, kind_of, make_cons, make_simple_vector, make_stream, resolve, slot, stream_from_args,
+    stream_or_default,
 };
 use crate::file::stream_direction_matches;
 use crate::type_error::{direction_error, named_type_error, type_error};
@@ -222,7 +222,10 @@ pub fn clear_input_adapter(
     let leaf = input_leaf(ctx, stream)?;
     if is_gray(ctx, leaf) {
         call_gray(ctx, runtime, "STREAM-CLEAR-INPUT", &[leaf.into()])?;
-    } else if matches!(kind_of(ctx, leaf)?, StreamKind::StandardInput | StreamKind::StandardTwoWay) {
+    } else if matches!(
+        kind_of(ctx, leaf)?,
+        StreamKind::StandardInput | StreamKind::StandardTwoWay
+    ) {
         let state = super::stream_state(ctx, leaf)?;
         let pending = super::simple_vector_ref(ctx, state, 2)?;
         if pending != Word::NIL {
@@ -235,7 +238,12 @@ pub fn clear_input_adapter(
                 .checked_sub(super::position(ctx, state, 3)?)
                 .ok_or(ObjectError::Layout)?;
             let current = super::position(ctx, state, super::POSITION)?;
-            super::set_position(ctx, state, super::POSITION, current.saturating_add(remaining))?;
+            super::set_position(
+                ctx,
+                state,
+                super::POSITION,
+                current.saturating_add(remaining),
+            )?;
         }
         super::simple_vector_set(ctx, state, 2, Word::NIL)?;
         super::set_position(ctx, state, 3, 0)?;

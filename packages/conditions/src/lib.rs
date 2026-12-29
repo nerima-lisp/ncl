@@ -51,7 +51,7 @@ pub use report::{ReportFunction, condition_report, report_function, unhandled_re
 pub use restart::{
     CleanupRecord, RestartRecord, compute_restarts, find_restart, invoke_restart,
     invoke_restart_by_name, is_restart, pop_cleanup, pop_restart, push_cleanup, push_restart,
-    restart_name, restart_report_function, restart_text, unwind,
+    restart_format_control, restart_name, restart_report_function, restart_text, unwind,
 };
 pub use slots::read_builtin_slot;
 pub use type_errors::{index_type_error, type_error};

@@ -355,6 +355,23 @@ pub fn restart_report_function(
     Ok(is_function(ctx, report).then_some(report))
 }
 
+/// Return the format control and arguments of a `CERROR` restart.
+///
+/// # Errors
+/// Returns an object-layer error when `restart` is malformed.
+pub fn restart_format_control(
+    ctx: &ThreadContext,
+    restart: Word,
+) -> Result<Option<(Word, Word)>, ObjectError> {
+    let restart = records::RestartRecord::from_word(restart);
+    let report = restart.report(ctx)?;
+    if restart.function(ctx)?.is_unbound() && report.is_cons() {
+        Ok(Some((car(ctx, report)?, cdr(ctx, report)?)))
+    } else {
+        Ok(None)
+    }
+}
+
 /// The report string of a restart, or its name when no string reports it.
 ///
 /// # Errors

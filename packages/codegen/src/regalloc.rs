@@ -282,8 +282,9 @@ pub fn allocate(function: &Function, target: AllocationTarget) -> Allocation {
         .keys()
         .copied()
         .collect::<Vec<_>>();
+    let roots = crate::machine_verify::RootIndex::new(&allocation);
     for point in points {
-        let (registers, _) = crate::machine_verify::root_locations_at(&allocation, point);
+        let (registers, _) = crate::machine_verify::root_locations_at(&allocation, &roots, point);
         allocation.safepoint_registers.insert(point, registers);
     }
     allocation

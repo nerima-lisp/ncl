@@ -74,11 +74,52 @@ fn roots_are_the_live_word_values_at_their_locations() {
     allocation
         .safepoint_values
         .insert(0, (1..=5).map(ValueId).collect());
+    let index = RootIndex::new(&allocation);
     assert_eq!(
-        root_locations_at(&allocation, 0),
+        root_locations_at(&allocation, &index, 0),
         (vec![6], vec![crate::FRAME_HEADER_WORDS + 1])
     );
-    assert_eq!(root_locations_at(&allocation, 1), (Vec::new(), Vec::new()));
+    assert_eq!(
+        root_locations_at(&allocation, &index, 1),
+        (Vec::new(), Vec::new())
+    );
+}
+
+#[test]
+fn roots_include_a_value_when_any_interval_is_a_word() {
+    let mut allocation = allocation_of(
+        vec![
+            interval(1, Ty::I64),
+            interval(1, Ty::Word),
+            interval(2, Ty::Word),
+            interval(2, Ty::I64),
+            interval(3, Ty::I64),
+            interval(4, Ty::Word),
+            interval(5, Ty::Word),
+        ],
+        vec![
+            (1, Location::Register(7)),
+            (2, Location::Spill(1)),
+            (3, Location::Register(8)),
+            (5, Location::Spill(u32::MAX)),
+        ],
+    );
+    allocation.safepoint_values.insert(
+        0,
+        vec![
+            ValueId(5),
+            ValueId(4),
+            ValueId(3),
+            ValueId(2),
+            ValueId(1),
+            ValueId(1),
+        ],
+    );
+    let index = RootIndex::new(&allocation);
+    assert_eq!(
+        root_locations_at(&allocation, &index, 0),
+        (vec![7], vec![crate::FRAME_HEADER_WORDS + 1])
+    );
 }
 
 /// The lookup as it was before it stopped hashing every interval.
@@ -134,6 +175,7 @@ fn roots_match_the_word_set_lookup_for_every_mix_of_values() {
             (9, Location::Register(6)),
         ],
     );
+    let index = RootIndex::new(&allocation);
     // Every subset of the values, listed descending with each one repeated.
     for mask in 0u32..1 << 11 {
         let mut allocation = allocation.clone();
@@ -144,7 +186,7 @@ fn roots_match_the_word_set_lookup_for_every_mix_of_values() {
             .collect();
         allocation.safepoint_values.insert(0, live);
         assert_eq!(
-            root_locations_at(&allocation, 0),
+            root_locations_at(&allocation, &index, 0),
             roots_by_word_set(&allocation, 0),
             "mask {mask:#b}"
         );

@@ -45,6 +45,7 @@ pub(super) fn load_immediate(
 
 pub(super) struct ValueSlots {
     pub(super) allocation: Allocation,
+    pub(super) roots: crate::machine_verify::RootIndex,
     pub(super) outgoing_base: u32,
     pub(super) callee_saved_base: u32,
     pub(super) incoming_args_base: Option<u32>,
@@ -59,7 +60,7 @@ impl ValueSlots {
 
     pub(super) fn roots(&self, position: u32) -> Result<(Vec<u16>, Vec<u16>), CodegenError> {
         let (registers, slots) =
-            crate::machine_verify::root_locations_at(&self.allocation, position);
+            crate::machine_verify::root_locations_at(&self.allocation, &self.roots, position);
         let slots = slots
             .into_iter()
             .map(|slot| u16::try_from(slot).map_err(|_| CodegenError::FrameOverflow))

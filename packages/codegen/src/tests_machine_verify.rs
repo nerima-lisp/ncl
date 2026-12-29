@@ -217,7 +217,9 @@ fn rejects_frame_area_mismatch_and_omits_raw_address_roots() {
 
     let mut address_allocation = allocation;
     address_allocation.intervals[0].ty = Ty::Address;
-    let (registers, slots) = crate::machine_verify::root_locations_at(&address_allocation, 1);
+    let roots = crate::machine_verify::RootIndex::new(&address_allocation);
+    let (registers, slots) =
+        crate::machine_verify::root_locations_at(&address_allocation, &roots, 1);
     assert!(registers.is_empty());
     assert!(slots.is_empty());
 }
@@ -436,6 +438,7 @@ fn verifies_target_map_spill_incoming_and_outgoing_roots() {
     ));
     allocation.incoming_args_base = Some(allocation.spill_words);
     allocation.outgoing_base = allocation.spill_words + 5;
+    let roots = crate::machine_verify::RootIndex::new(&allocation);
     let frame = FrameLayout::new(0, allocation.spill_words + 5, 2).unwrap();
     let frame_words = u16::try_from(frame.frame_words).unwrap();
     let live_slots = (4_u16..12).collect::<Vec<_>>();
@@ -449,13 +452,27 @@ fn verifies_target_map_spill_incoming_and_outgoing_roots() {
     )
     .unwrap();
     assert!(
-        crate::machine_verify::verify_safepoint_map(&allocation, frame, 0, crate::FLAG_CALL, &map,)
-            .is_ok()
+        crate::machine_verify::verify_safepoint_map(
+            &allocation,
+            &roots,
+            frame,
+            0,
+            crate::FLAG_CALL,
+            &map,
+        )
+        .is_ok()
     );
 
     map.bitmap[0] &= !(1 << 5);
     assert_eq!(
-        crate::machine_verify::verify_safepoint_map(&allocation, frame, 0, crate::FLAG_CALL, &map,),
+        crate::machine_verify::verify_safepoint_map(
+            &allocation,
+            &roots,
+            frame,
+            0,
+            crate::FLAG_CALL,
+            &map,
+        ),
         Err(MachineVerificationError::SafepointMismatch)
     );
 }

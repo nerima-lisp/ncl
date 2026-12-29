@@ -71,6 +71,7 @@ fn compile_function_aarch64_with_multiple_values(
         .spill_words
         .checked_add(incoming_words)
         .ok_or(CodegenError::FrameOverflow)?;
+    let root_index = crate::machine_verify::RootIndex::new(&allocation);
     let frame = FrameLayout::new(
         0,
         allocation
@@ -238,6 +239,7 @@ fn compile_function_aarch64_with_multiple_values(
                     site.end_offset,
                     frame,
                     &allocation,
+                    &root_index,
                     position,
                     FLAG_ALLOCATION_SLOW,
                 )?;
@@ -262,6 +264,7 @@ fn compile_function_aarch64_with_multiple_values(
                     site.end_offset,
                     frame,
                     &allocation,
+                    &root_index,
                     position,
                     FLAG_CALL,
                 )?;
@@ -292,6 +295,7 @@ fn compile_function_aarch64_with_multiple_values(
                         site.end_offset,
                         frame,
                         &allocation,
+                        &root_index,
                         position,
                         FLAG_LOOP_BACKEDGE,
                     )?;
@@ -373,6 +377,7 @@ fn compile_function_aarch64_with_multiple_values(
                     call_site.end_offset,
                     frame,
                     &allocation,
+                    &root_index,
                     position,
                     FLAG_CALL,
                 )?;

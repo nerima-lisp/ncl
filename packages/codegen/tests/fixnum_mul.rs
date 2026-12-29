@@ -84,3 +84,91 @@ fn multiplication_preserves_the_fixnum_tag() {
         assert_eq!(count, 1);
     }
 }
+
+#[test]
+fn fixed_template_emits_fixnum_operations() {
+    use ncl_asm_x86_64::{Assembler, BinOp, Cond, Inst, Reg, Shift};
+    use ncl_ir::Constant;
+
+    for (prim, instructions) in [
+        (
+            Prim::FixnumAdd,
+            vec![Inst::BinRR(BinOp::Add, Reg::R10, Reg::R11)],
+        ),
+        (
+            Prim::FixnumSub,
+            vec![Inst::BinRR(BinOp::Sub, Reg::R10, Reg::R11)],
+        ),
+        (
+            Prim::FixnumMul,
+            vec![
+                Inst::ShiftImm(Shift::Sar, Reg::R11, 1),
+                Inst::ImulRR(Reg::R10, Reg::R11),
+            ],
+        ),
+        (
+            Prim::FixnumEq,
+            vec![
+                Inst::CmpRR(Reg::R10, Reg::R11),
+                Inst::Setcc(Cond::E, Reg::R10),
+            ],
+        ),
+        (
+            Prim::FixnumLt,
+            vec![
+                Inst::CmpRR(Reg::R10, Reg::R11),
+                Inst::Setcc(Cond::L, Reg::R10),
+            ],
+        ),
+        (
+            Prim::FixnumLe,
+            vec![
+                Inst::CmpRR(Reg::R10, Reg::R11),
+                Inst::Setcc(Cond::Le, Reg::R10),
+            ],
+        ),
+    ] {
+        let mut builder = FunctionBuilder::new(
+            ncl_ir::FunctionId(901),
+            "arithmetic",
+            Vec::new(),
+            vec![Ty::I64],
+        );
+        let mut args = Vec::new();
+        for value in [2, -3] {
+            let constant = builder.add_constant(Constant::Fixnum(value));
+            args.push(
+                builder
+                    .push_op(OpKind::Const { result: constant }, &[Ty::I64])
+                    .expect("constant")[0],
+            );
+        }
+        let result = builder
+            .push_op(
+                OpKind::Prim {
+                    op: prim,
+                    args,
+                    condition: None,
+                },
+                &[Ty::I64],
+            )
+            .expect("primitive")[0];
+        builder
+            .terminate(Terminator::Return {
+                values: vec![result],
+            })
+            .expect("return");
+        let compiled = ncl_codegen::compile_function(&builder.finish(), &ncl_codegen::X86_64Abi)
+            .expect("compile");
+        let mut assembler = Assembler::new();
+        for instruction in instructions {
+            assembler.emit(&instruction).expect("encode");
+        }
+        assert!(
+            compiled
+                .code
+                .windows(assembler.bytes().len())
+                .any(|bytes| bytes == assembler.bytes())
+        );
+    }
+}

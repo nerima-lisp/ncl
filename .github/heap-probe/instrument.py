@@ -50,6 +50,7 @@ sites = [
 for path, anchor, index, namespace in sites:
     insert(path, anchor, f"    {namespace}::diag::hit({index});\n")
 
+insert("packages/clos/Cargo.toml", "[dependencies]\n", 'ncl-sys = { path = "../sys" }\n')
 insert("packages/clos/src/lib_dispatch_lookup.rs", "    while plist.is_cons() {\n", "        ncl_sys::diag::hit(12);\n")
 insert("packages/clos/src/lib_dispatch_lookup.rs", "        if let Some(cache) = DispatchCache::read(ctx, value)? {\n", "            ncl_sys::diag::hit(13);\n")
 insert("packages/clos/src/lib_dispatch_lookup.rs", "    while plist != Word::NIL {\n", "        ncl_sys::diag::hit(14);\n")

@@ -1,0 +1,100 @@
+use super::{ObjectError, ThreadContext, Word, simple_vector_ref};
+use std::collections::HashMap;
+use std::collections::hash_map::RandomState;
+use std::fs::File;
+use std::hash::{BuildHasher, Hash, Hasher};
+use std::sync::{Arc, Mutex, OnceLock};
+
+pub struct OpenFile {
+    pub file: Arc<File>,
+    pub io: Mutex<()>,
+}
+
+struct Handles {
+    epoch: i64,
+    next: i64,
+    files: HashMap<i64, Arc<OpenFile>>,
+}
+
+fn handles() -> &'static Mutex<Handles> {
+    static TABLE: OnceLock<Mutex<Handles>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut hasher = RandomState::new().build_hasher();
+        0_u8.hash(&mut hasher);
+        let epoch = i64::try_from(hasher.finish() & ((1_u64 << 60) - 1)).unwrap_or(0);
+        Mutex::new(Handles {
+            epoch,
+            next: 0,
+            files: HashMap::new(),
+        })
+    })
+}
+
+pub fn insert(file: File) -> Result<(i64, i64), ObjectError> {
+    let mut table = handles().lock().map_err(|_| ObjectError::Layout)?;
+    let id = table.next;
+    table.next = id
+        .checked_add(1)
+        .filter(|next| *next < (1_i64 << 60))
+        .ok_or(ObjectError::Layout)?;
+    table.files.insert(
+        id,
+        Arc::new(OpenFile {
+            file: Arc::new(file),
+            io: Mutex::new(()),
+        }),
+    );
+    Ok((table.epoch, id))
+}
+
+fn key(ctx: &ThreadContext, state: Word) -> Result<(i64, i64), ObjectError> {
+    let epoch = simple_vector_ref(ctx, state, super::FILE_EPOCH)?
+        .as_fixnum()
+        .ok_or(ObjectError::TypeError)?;
+    let id = simple_vector_ref(ctx, state, super::FILE_ID)?
+        .as_fixnum()
+        .ok_or(ObjectError::TypeError)?;
+    Ok((epoch, id))
+}
+
+pub fn get(ctx: &ThreadContext, state: Word) -> Result<Arc<OpenFile>, ObjectError> {
+    let (epoch, id) = key(ctx, state)?;
+    lookup(epoch, id)
+}
+
+fn lookup(epoch: i64, id: i64) -> Result<Arc<OpenFile>, ObjectError> {
+    let table = handles().lock().map_err(|_| ObjectError::Layout)?;
+    if epoch != table.epoch {
+        return Err(ObjectError::TypeError);
+    }
+    table.files.get(&id).cloned().ok_or(ObjectError::TypeError)
+}
+
+pub fn remove(epoch: i64, id: i64) -> Result<(), ObjectError> {
+    let mut table = handles().lock().map_err(|_| ObjectError::Layout)?;
+    if epoch != table.epoch || table.files.remove(&id).is_none() {
+        return Err(ObjectError::TypeError);
+    }
+    Ok(())
+}
+
+pub fn close(ctx: &ThreadContext, state: Word) -> Result<(), ObjectError> {
+    let (epoch, id) = key(ctx, state)?;
+    remove(epoch, id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{insert, lookup, remove};
+
+    #[test]
+    fn stale_epoch_and_closed_handle_never_reach_a_live_file() {
+        let path = std::env::current_exe().unwrap_or_else(|error| panic!("executable: {error}"));
+        let file = std::fs::File::open(path).unwrap_or_else(|error| panic!("open: {error}"));
+        let (epoch, id) = insert(file).unwrap_or_else(|error| panic!("insert: {error:?}"));
+        assert!(lookup(epoch ^ 1, id).is_err());
+        assert!(lookup(epoch, id).is_ok());
+        remove(epoch, id).unwrap_or_else(|error| panic!("close: {error:?}"));
+        assert!(lookup(epoch, id).is_err());
+    }
+}

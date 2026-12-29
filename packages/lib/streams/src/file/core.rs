@@ -11,8 +11,10 @@ pub const FILE_PATH: usize = 2;
 pub const FILE_PATHNAME: usize = 3;
 /// The [`super::ElementFormat::code`] of the elements.
 pub const FILE_ELEMENT: usize = 4;
+pub const FILE_EPOCH: usize = 5;
+pub const FILE_ID: usize = 6;
 /// The first octet buffered by an input file stream.
-pub const FILE_DATA: usize = 5;
+pub const FILE_DATA: usize = 7;
 
 pub fn text(ctx: &ThreadContext, value: Word) -> Result<String, ObjectError> {
     ncl_arrays::string_text(ctx, value)?
@@ -72,7 +74,6 @@ pub struct FileAttributes {
 }
 
 /// What a new file stream starts from.
-#[derive(Clone, Copy)]
 pub struct FileStreamSpec<'a> {
     pub path: &'a str,
     pub kind: StreamKind,
@@ -83,6 +84,7 @@ pub struct FileStreamSpec<'a> {
     pub element: i64,
     pub contents: &'a [u8],
     pub interactive: bool,
+    pub file: Option<std::fs::File>,
 }
 
 pub fn make_file_stream(
@@ -97,13 +99,14 @@ pub fn make_file_stream(
     } else {
         (spec.kind.code(), position)
     };
+    let handle = spec.file.map(super::handles::insert).transpose()?;
     let fields = [
         attributes.pathname,
         attributes.direction,
         attributes.element_type,
         attributes.external_format,
     ];
-    with_roots(ctx, &fields, |ctx, fields| {
+    let result = with_roots(ctx, &fields, |ctx, fields| {
         let [pathname, direction, element_type, external_format] = fields else {
             return Err(ObjectError::Layout);
         };
@@ -115,6 +118,8 @@ pub fn make_file_stream(
                 *path,
                 **pathname,
                 Word::fixnum(spec.element),
+                handle.map_or(Word::NIL, |(epoch, _)| Word::fixnum(epoch)),
+                handle.map_or(Word::NIL, |(_, id)| Word::fixnum(id)),
             ];
             let contents = spec.contents.iter();
             state.extend(contents.map(|octet| Word::fixnum(i64::from(*octet))));
@@ -135,5 +140,11 @@ pub fn make_file_stream(
             implementation,
         )?
         .into())
-    })
+    });
+    if result.is_err() {
+        if let Some((epoch, id)) = handle {
+            super::handles::remove(epoch, id)?;
+        }
+    }
+    result
 }

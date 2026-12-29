@@ -1,8 +1,8 @@
 //! Stream predicates, `CLOSE`, and `FILE-POSITION`.
 
 use super::{
-    BuiltinArgs, CLOSED, DATA, FILE_DATA, MultipleValues, ObjectError, ObjectRef, POSITION,
-    Runtime, Stream, StreamKind, ThreadContext, Word, classify_object, ensure_open,
+    BuiltinArgs, CLOSED, DATA, FILE_DATA, FILE_ID, MultipleValues, ObjectError, ObjectRef,
+    POSITION, Runtime, Stream, StreamKind, ThreadContext, Word, classify_object, ensure_open,
     file_byte_length, file_element, flush_file_stream, simple_vector_ref, simple_vector_set,
     state_kind, stream_from_args, stream_state, symbol_text,
 };
@@ -30,9 +30,20 @@ pub fn close_adapter(
     // Closing a closed stream is permitted and has nothing left to flush.
     let kind = state_kind(ctx, state)?;
     if kind != StreamKind::Closed {
-        flush_file_stream(ctx, state)?;
+        let flushed = flush_file_stream(ctx, state);
+        let released = if matches!(
+            kind,
+            StreamKind::FileInput | StreamKind::FileOutput | StreamKind::FileIo
+        ) && simple_vector_ref(ctx, state, FILE_ID)? != Word::NIL
+        {
+            super::handles::close(ctx, state)
+        } else {
+            Ok(())
+        };
         simple_vector_set(ctx, state, 1, Word::fixnum(kind.code()))?;
         simple_vector_set(ctx, state, 0, Word::fixnum(CLOSED))?;
+        flushed?;
+        released?;
     }
     Ok(Word::TRUE)
 }

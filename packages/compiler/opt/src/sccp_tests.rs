@@ -2,8 +2,132 @@ use super::{DeadCodeElimination, Module, Sccp};
 use crate::FunctionPass;
 use crate::tests_support::Fixture;
 use ncl_ir::{
-    Compare, Constant, Convert, FunctionBuilder, FunctionId, OpKind, Prim, Terminator, Ty,
+    Compare, Constant, Convert, FunctionBuilder, FunctionId, HandlerKind, HandlerRegion,
+    HandlerRegionId, OpKind, Param, Prim, ScalarTypeHint, Terminator, Ty, ValueId,
 };
+
+#[test]
+fn catch_result_is_not_folded_to_normal_return() {
+    let mut builder = FunctionBuilder::new(
+        FunctionId(9),
+        "catch",
+        vec![Param {
+            name: "condition".into(),
+            ty: Ty::Bool,
+        }],
+        vec![Ty::Word],
+    );
+    let entry = ncl_ir::BlockId(0);
+    let tag_index = builder.add_constant(Constant::Nil);
+    let tag = builder
+        .push_op(OpKind::Const { result: tag_index }, &[Ty::Word])
+        .fixture()[0];
+    let true_index = builder.add_constant(Constant::T);
+    let normal = builder
+        .push_op(OpKind::Const { result: true_index }, &[Ty::Word])
+        .fixture()[0];
+    builder
+        .push_op(
+            OpKind::EnterHandler {
+                region: HandlerRegionId(0),
+            },
+            &[],
+        )
+        .fixture();
+    let normal_branch = builder.create_block(Vec::new());
+    let first = builder.create_block(Vec::new());
+    let second = builder.create_block(Vec::new());
+    let thrower = builder.create_block(Vec::new());
+    builder
+        .terminate(Terminator::Throw { condition: tag })
+        .fixture();
+    let join_value = builder.fresh_value();
+    let join = builder.create_block(vec![(Ty::Word, join_value)]);
+    let hinted = builder
+        .push_op(
+            OpKind::TypeHint {
+                value: join_value,
+                ty: ScalarTypeHint::Boolean,
+            },
+            &[Ty::Word],
+        )
+        .fixture()[0];
+    builder
+        .terminate(Terminator::Return {
+            values: vec![hinted],
+        })
+        .fixture();
+    let caught = builder.fresh_value();
+    let handler = builder.create_block(vec![(Ty::Word, caught)]);
+    builder
+        .push_op(
+            OpKind::LeaveHandler {
+                region: HandlerRegionId(0),
+            },
+            &[],
+        )
+        .fixture();
+    builder
+        .terminate(Terminator::Jump {
+            target: join,
+            args: vec![caught],
+        })
+        .fixture();
+    for block in [first, second] {
+        builder.position_at(block).fixture();
+        builder
+            .push_op(
+                OpKind::LeaveHandler {
+                    region: HandlerRegionId(0),
+                },
+                &[],
+            )
+            .fixture();
+        builder
+            .terminate(Terminator::Jump {
+                target: join,
+                args: vec![normal],
+            })
+            .fixture();
+    }
+    builder.position_at(normal_branch).fixture();
+    builder
+        .terminate(Terminator::Branch {
+            condition: ValueId(0),
+            then_target: first,
+            then_args: vec![],
+            else_target: second,
+            else_args: vec![],
+        })
+        .fixture();
+    builder.position_at(entry).fixture();
+    builder
+        .terminate(Terminator::Branch {
+            condition: ValueId(0),
+            then_target: normal_branch,
+            then_args: vec![],
+            else_target: thrower,
+            else_args: vec![],
+        })
+        .fixture();
+    builder.add_handler_region(HandlerRegion {
+        id: HandlerRegionId(0),
+        kind: HandlerKind::Catch,
+        protected: vec![entry, normal_branch, first, second, thrower],
+        handler,
+        cleanup: None,
+        catch_tag: Some(tag),
+        binding_targets: Vec::new(),
+        depth: 0,
+        parent: None,
+    });
+    let mut function = builder.finish();
+    Sccp.run(&mut function, &Module::default()).fixture();
+    assert!(matches!(
+        function.blocks[join.0 as usize].ops[0].kind,
+        OpKind::TypeHint { .. }
+    ));
+}
 
 #[test]
 fn folds_checked_fixnum_arithmetic() {

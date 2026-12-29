@@ -403,6 +403,20 @@ impl FunctionPass for Sccp {
         let mut reachable = HashSet::from([entry]);
         let mut incoming = HashMap::<BlockId, Vec<Vec<State>>>::new();
         let mut work = VecDeque::from([entry]);
+        for target in function
+            .handler_regions
+            .iter()
+            .flat_map(|region| std::iter::once(region.handler).chain(region.cleanup))
+        {
+            if let Some(block) = function.blocks.iter().find(|block| block.id == target) {
+                for parameter in &block.params {
+                    states.insert(parameter.value, State::Overdefined);
+                }
+                if reachable.insert(target) {
+                    work.push_back(target);
+                }
+            }
+        }
         while let Some(block_id) = work.pop_front() {
             let Some(block_index) = function
                 .blocks

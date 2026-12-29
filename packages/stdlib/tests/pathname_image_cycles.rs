@@ -73,6 +73,52 @@ fn image(slot: usize, shape: Shape) -> Result<Vec<u8>, Failure> {
     Ok(ncl_image::save(&runtime, &mut ctx, &words, &[])?)
 }
 
+/// The loaded roots are two pathnames that still refer to themselves in `slot`.
+fn assert_restored(
+    ctx: &ThreadContext,
+    paths: [&HeapRootedWord; 2],
+    slot: usize,
+    shape: Shape,
+) -> Result<(), ObjectError> {
+    let [left, right] = paths;
+    assert_ne!(left.get(), right.get(), "two pathnames");
+    for path in [left, right] {
+        let value = slot_ref(ctx, Instance::from_word(path.get()), slot)?;
+        let referred = match shape {
+            Shape::Direct => value,
+            Shape::ThroughList => {
+                assert_eq!(cdr(ctx, value)?, Word::NIL, "slot {slot} {shape:?}");
+                car(ctx, value)?
+            }
+        };
+        assert_eq!(referred, path.get(), "slot {slot} {shape:?}");
+    }
+    Ok(())
+}
+
+/// An entry under the first pathname is found by both.
+fn assert_tables_find(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    paths: [&HeapRootedWord; 2],
+    label: &str,
+) -> Result<(), ObjectError> {
+    let [first, _] = paths;
+    for test in [HashTest::Equal, HashTest::Equalp] {
+        let table = HashTable::new(ctx, runtime, test, Weakness::None)?;
+        let table = HeapRootedWord::new(ctx, table.as_word())?;
+        HashTable::from_word(table.get()).insert(ctx, runtime, first.get(), Word::fixnum(1))?;
+        for key in paths {
+            assert_eq!(
+                HashTable::from_word(table.get()).get(ctx, key.get()),
+                Ok(Some(Word::fixnum(1))),
+                "{label}: {test:?} table"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Each path that takes pathnames, and whether it gives a value (`true`) or an
 /// error for the loaded pair.
 fn walk(slot: usize, shape: Shape, adopt_class: bool) -> Result<Vec<(String, bool)>, Failure> {
@@ -86,18 +132,7 @@ fn walk(slot: usize, shape: Shape, adopt_class: bool) -> Result<Vec<(String, boo
     let [left, right] = roots.as_slice() else {
         panic!("two roots");
     };
-    assert_ne!(left.get(), right.get(), "two pathnames");
-    for path in [left, right] {
-        let value = slot_ref(&ctx, Instance::from_word(path.get()), slot)?;
-        let referred = match shape {
-            Shape::Direct => value,
-            Shape::ThroughList => {
-                assert_eq!(cdr(&ctx, value)?, Word::NIL, "slot {slot} {shape:?}");
-                car(&ctx, value)?
-            }
-        };
-        assert_eq!(referred, path.get(), "slot {slot} {shape:?}");
-    }
+    assert_restored(&ctx, [left, right], slot, shape)?;
     if adopt_class {
         // The image carries its own copy of the class, so give the loaded
         // pathnames the class of this runtime to reach the pathname functions.
@@ -164,23 +199,7 @@ fn walk(slot: usize, shape: Shape, adopt_class: bool) -> Result<Vec<(String, boo
         call(&mut ctx, &runtime, "SXHASH", &[right.get()])?,
         "{label}: SXHASH"
     );
-    for test in [HashTest::Equal, HashTest::Equalp] {
-        let table = HashTable::new(&mut ctx, &runtime, test, Weakness::None)?;
-        let table = HeapRootedWord::new(&ctx, table.as_word())?;
-        HashTable::from_word(table.get()).insert(
-            &mut ctx,
-            &runtime,
-            left.get(),
-            Word::fixnum(1),
-        )?;
-        for key in [left, right] {
-            assert_eq!(
-                HashTable::from_word(table.get()).get(&mut ctx, key.get()),
-                Ok(Some(Word::fixnum(1))),
-                "{label}: {test:?} table"
-            );
-        }
-    }
+    assert_tables_find(&mut ctx, &runtime, [left, right], &label)?;
     Ok(outcomes)
 }
 

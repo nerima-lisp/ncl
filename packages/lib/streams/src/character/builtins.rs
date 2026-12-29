@@ -224,6 +224,19 @@ pub fn clear_input_adapter(
         call_gray(ctx, runtime, "STREAM-CLEAR-INPUT", &[leaf.into()])?;
     } else if matches!(kind_of(ctx, leaf)?, StreamKind::StandardInput | StreamKind::StandardTwoWay) {
         let state = super::stream_state(ctx, leaf)?;
+        let pending = super::simple_vector_ref(ctx, state, 2)?;
+        if pending != Word::NIL {
+            let character = pending
+                .as_character()
+                .and_then(char::from_u32)
+                .ok_or(ObjectError::Layout)?;
+            let remaining = character
+                .len_utf8()
+                .checked_sub(super::position(ctx, state, 3)?)
+                .ok_or(ObjectError::Layout)?;
+            let current = super::position(ctx, state, super::POSITION)?;
+            super::set_position(ctx, state, super::POSITION, current.saturating_add(remaining))?;
+        }
         super::simple_vector_set(ctx, state, 2, Word::NIL)?;
         super::set_position(ctx, state, 3, 0)?;
     }

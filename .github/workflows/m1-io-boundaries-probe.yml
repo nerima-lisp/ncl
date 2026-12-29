@@ -1,0 +1,30 @@
+name: M1 IO boundary probe
+on:
+  push:
+    branches: [probe/m1-io-boundaries-f4-v2]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+          components: rustfmt
+      - name: Stream errors
+        run: cargo test --locked -p ncl-lib-streams --test composite_streams --no-fail-fast
+      - name: Printer errors
+        if: always()
+        run: cargo test --locked -p ncl-printer --test write_failures --no-fail-fast
+      - name: Gray errors
+        if: always()
+        run: cargo test --locked -p ncl-runtime --test gray_streams --no-fail-fast
+      - name: Broadcast position
+        if: always()
+        run: cargo test --locked -p ncl --test audit3_io_pr --no-fail-fast
+      - name: Formatting
+        if: always()
+        run: cargo fmt --all -- --check

@@ -7,8 +7,8 @@ use std::time::Duration;
 use ncl_object::hash_table::{HashTable, HashTest, Weakness};
 use ncl_object::{
     BuiltinFunctionCaller, FunctionArguments, FunctionCaller, FunctionDesignator, FunctionObject,
-    HeapRootedWord, Instance, MultipleValues, ObjectError, Runtime, ThreadContext, Word,
-    instance_offset, make_cons, make_string, slot_set,
+    HeapRootedWord, Instance, MultipleValues, ObjectError, Runtime, ThreadContext, Word, car, cdr,
+    instance_offset, make_cons, make_string, slot_ref, slot_set,
 };
 
 /// The namestring, the version, and the type-only mark.
@@ -86,6 +86,18 @@ fn walk(slot: usize, shape: Shape, adopt_class: bool) -> Result<Vec<(String, boo
     let [left, right] = roots.as_slice() else {
         panic!("two roots");
     };
+    assert_ne!(left.get(), right.get(), "two pathnames");
+    for path in [left, right] {
+        let value = slot_ref(&ctx, Instance::from_word(path.get()), slot)?;
+        let referred = match shape {
+            Shape::Direct => value,
+            Shape::ThroughList => {
+                assert_eq!(cdr(&ctx, value)?, Word::NIL, "slot {slot} {shape:?}");
+                car(&ctx, value)?
+            }
+        };
+        assert_eq!(referred, path.get(), "slot {slot} {shape:?}");
+    }
     if adopt_class {
         // The image carries its own copy of the class, so give the loaded
         // pathnames the class of this runtime to reach the pathname functions.
@@ -148,8 +160,8 @@ fn walk(slot: usize, shape: Shape, adopt_class: bool) -> Result<Vec<(String, boo
     );
 
     assert_eq!(
-        call(&mut ctx, &runtime, "SXHASH", &[left.get()]),
-        call(&mut ctx, &runtime, "SXHASH", &[right.get()]),
+        call(&mut ctx, &runtime, "SXHASH", &[left.get()])?,
+        call(&mut ctx, &runtime, "SXHASH", &[right.get()])?,
         "{label}: SXHASH"
     );
     for test in [HashTest::Equal, HashTest::Equalp] {
@@ -227,8 +239,8 @@ fn self_and_mutually_referential_keys_hash_alike() {
             assert_eq!(equal, Ok(Word::TRUE), "{name}");
         }
         assert_eq!(
-            call(&mut ctx, &runtime, "SXHASH", &[own.get()]),
-            call(&mut ctx, &runtime, "SXHASH", &[first.get()]),
+            call(&mut ctx, &runtime, "SXHASH", &[own.get()])?,
+            call(&mut ctx, &runtime, "SXHASH", &[first.get()])?,
         );
         for test in [HashTest::Equal, HashTest::Equalp] {
             let table = HashTable::new(&mut ctx, &runtime, test, Weakness::None)?;

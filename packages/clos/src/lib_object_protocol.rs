@@ -48,7 +48,7 @@ fn allocate_instance_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
-    let class = scope.root(Local::from_word(args.required(0)?));
+    let class: Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
     let class_word = scope.get(class).as_word();
     let slots = simple_vector_ref(scope.context(), class_word, CLASS_EFFECTIVE_SLOTS)?;
     let slot_count = match slots {

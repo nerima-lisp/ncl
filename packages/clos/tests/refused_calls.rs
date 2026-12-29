@@ -183,6 +183,42 @@ fn class_of_rechecks_the_metaclass_after_registry_and_kind_changes() {
         ncl_clos::class_of(&mut ctx, &runtime, class.get()),
         Ok(replacement.get())
     );
+    ncl_object::simple_vector_set(&mut ctx, class.get(), KIND, Word::fixnum(0)).unwrap();
+    let builtin = runtime.class(&mut ctx, "BUILT-IN-CLASS").unwrap();
+    assert_eq!(
+        ncl_clos::class_of(&mut ctx, &runtime, class.get()),
+        Ok(builtin)
+    );
+    ncl_object::simple_vector_set(&mut ctx, class.get(), KIND, NUMBER).unwrap();
+    assert_ne!(
+        ncl_clos::class_of(&mut ctx, &runtime, class.get()).unwrap(),
+        replacement.get()
+    );
+    ncl_object::simple_vector_set(&mut ctx, class.get(), KIND, Word::NIL).unwrap();
+    runtime
+        .define_class(&mut ctx, "STANDARD-CLASS", Word::UNBOUND)
+        .unwrap();
+    assert_eq!(
+        ncl_clos::class_of(&mut ctx, &runtime, class.get()),
+        Err(ObjectError::Layout)
+    );
+}
+
+#[test]
+fn a_failed_metaclass_cache_allocation_keeps_class_of_working() {
+    let (runtime, mut ctx) = setup();
+    let class = class_without_slots(&runtime, &mut ctx);
+    let class = ncl_object::HeapRootedWord::new(&ctx, class).unwrap();
+    let metaclass = runtime.class(&mut ctx, "STANDARD-CLASS").unwrap();
+    let metaclass = ncl_object::HeapRootedWord::new(&ctx, metaclass).unwrap();
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(0)
+        .unwrap();
+    let result = ncl_clos::class_of(&mut ctx, &runtime, class.get());
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)
+        .unwrap();
+    assert_eq!(result, Ok(metaclass.get()));
 }
 
 #[test]

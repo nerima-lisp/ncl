@@ -164,6 +164,86 @@ fn private_section_header_rejects_unrepresentable_symbol_count() {
 }
 
 #[test]
+fn private_section_header_rejects_missing_name_or_range() {
+    assert_eq!(
+        write_section_header(&mut Vec::new(), &[(0, 0); 10], &[], 1, 1),
+        Err(ObjectError::InvalidStructure("missing section name"))
+    );
+    assert_eq!(
+        write_section_header(&mut Vec::new(), &[(0, 0); 10], &[0; 10], 10, 1),
+        Err(ObjectError::InvalidStructure("missing section range"))
+    );
+}
+
+#[test]
+fn elf_field_helpers_reject_out_of_bounds() {
+    let mut bytes = [0; 2];
+    assert_eq!(
+        write_field(&mut bytes, 1, &[1, 2]),
+        Err(ObjectError::InvalidStructure("ELF field out of bounds"))
+    );
+    assert_eq!(
+        read_field::<2>(&bytes, 1),
+        Err(ObjectError::Truncated {
+            offset: 1,
+            needed: 2
+        })
+    );
+    assert_eq!(
+        read_field::<8>(&bytes, 1),
+        Err(ObjectError::Truncated {
+            offset: 1,
+            needed: 8
+        })
+    );
+}
+
+#[test]
+fn private_relocation_encoder_rejects_missing_local_symbol() {
+    let mut value = object();
+    value.relocations.push(Relocation {
+        section: SectionId(1),
+        offset: 0,
+        kind: RelocKind::Abs64,
+        symbol: SymbolRef::Local(0),
+        addend: 0,
+    });
+    assert_eq!(
+        encode_rela(&value, &[], Some(SectionId(1)), 62),
+        Err(ObjectError::InvalidReference {
+            kind: "symbol",
+            index: 0
+        })
+    );
+}
+
+#[test]
+fn elf_finish_rejects_missing_symbol_name() {
+    let value = object();
+    let symbol = ElfSymbol {
+        name: "x".into(),
+        section: None,
+        value: 0,
+        global: false,
+    };
+    assert_eq!(
+        finish_elf(ElfFinish {
+            object: &value,
+            out: vec![0; 64],
+            ranges: [(0, 0); 10],
+            name_offsets: vec![0; 9],
+            strtab: vec![0],
+            shstr: vec![0],
+            symbol_names: vec![],
+            symbols: vec![symbol],
+            first_global: 2,
+            machine: 62,
+        }),
+        Err(ObjectError::InvalidStructure("missing symbol name"))
+    );
+}
+
+#[test]
 fn private_elf_helpers_write_all_section_header_kinds() {
     let mut bytes = Vec::new();
     let ranges = [(0, 0); 10];

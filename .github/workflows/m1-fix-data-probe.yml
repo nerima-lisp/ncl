@@ -20,3 +20,4 @@ jobs:
           cargo nextest run --locked -p ncl-lib-sequences -p ncl-lib-hash-tables
           -p ncl-conditions -p ncl-packages --no-fail-fast
           -E 'test(remove_with_positive_bignum_count) | test(remove_with_negative_bignum_count) | test(duplicate_options_use_the_first_value) | test(restart_object_is_hidden_from_other_conditions) | test(failed_export_preserves_internal_symbol) | test(failed_unexport_preserves_external_symbol)'
+      - run: cargo test --locked -p ncl-lib-sequences -p ncl-lib-hash-tables -p ncl-conditions -p ncl-packages --no-fail-fast

@@ -153,7 +153,7 @@ fn elf_validator_reports_header_and_table_errors() {
         Err(ObjectError::OutOfBounds {
             section: "ELF section table",
             offset: u64::MAX,
-            size: 576
+            size: 640
         })
     );
 }

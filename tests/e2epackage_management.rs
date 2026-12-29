@@ -2,6 +2,19 @@
 
 use std::process::Command;
 
+#[test]
+fn audit3_make_package_uses_the_first_duplicate_keyword_value() {
+    let source = r#"(let ((package (make-package "AUDIT3-PACKAGE"
+                                    :use nil :use '("COMMON-LISP")
+                                    :nicknames '("AUDIT3-FIRST")
+                                    :nicknames '("AUDIT3-SECOND"))))
+                      (and (null (package-use-list package))
+                           (equal (package-nicknames package) '("AUDIT3-FIRST"))))"#;
+    let (success, actual) = eval(source);
+    assert!(success, "{source} failed: {actual}");
+    assert_eq!(actual, "T", "{source}");
+}
+
 fn eval(source: &str) -> (bool, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_ncl"))
         .args(["--eval", source])

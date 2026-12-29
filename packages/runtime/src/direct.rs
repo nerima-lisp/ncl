@@ -65,7 +65,7 @@ impl Evaluation<'_> {
                 self.eval_form(form)
             };
         }
-        let (expr, mut literals) = self.expand_form_with_mode(form, compiling)?;
+        let (expr, mut literals) = self.expand_form_with_mode(form, compiling, true)?;
         let mut compiled = Vec::new();
         let result = self
             .prepare(&expr, &mut literals, &mut compiled)

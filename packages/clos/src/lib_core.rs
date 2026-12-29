@@ -221,6 +221,7 @@ fn class_object_metaclass(
     object: Word,
 ) -> Result<Option<Word>, ObjectError> {
     const CACHE: &str = "%CLOS-OBJECT-METACLASS";
+    const METACLASSES: [&str; 3] = ["BUILT-IN-CLASS", "STRUCTURE-CLASS", "STANDARD-CLASS"];
     if !matches!(classify_object(ctx, object), ObjectRef::SimpleVector(_)) {
         return Ok(None);
     }
@@ -238,11 +239,14 @@ fn class_object_metaclass(
             == simple_vector_ref(scope.context(), object_word, CLASS_IDENTITY)?
     {
         let kind = simple_vector_ref(scope.context(), object_word, CLASS_KIND)?;
-        let index = match kind {
-            kind if kind == Word::fixnum(0) => Some(3),
-            kind if kind == Word::fixnum(1) => Some(4),
-            Word::NIL | mop::FORWARD_REFERENCED_KIND => Some(5),
-            _ => None,
+        let index = if kind == Word::fixnum(0) {
+            Some(3)
+        } else if kind == Word::fixnum(1) {
+            Some(4)
+        } else if kind == Word::NIL || kind == mop::FORWARD_REFERENCED_KIND {
+            Some(5)
+        } else {
+            None
         };
         if let Some(index) = index {
             let class = simple_vector_ref(scope.context(), cache, index)?;
@@ -267,7 +271,7 @@ fn class_object_metaclass(
         let object_word = scope.get(object).as_word();
         let identity = simple_vector_ref(scope.context(), object_word, CLASS_IDENTITY)?;
         let mut words = vec![scope.get(generation).as_word(), object_word, identity];
-        for name in ["BUILT-IN-CLASS", "STRUCTURE-CLASS", "STANDARD-CLASS"] {
+        for name in METACLASSES {
             let metaclass = runtime.class(scope.context_mut(), name)
                 .filter(|class| *class != Word::UNBOUND && *class != Word::fixnum(1)) // check-added-lines: allow(unbound) class registry placeholders
                 .unwrap_or(Word::NIL);

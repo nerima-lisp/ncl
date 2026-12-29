@@ -318,7 +318,7 @@ pub fn validate_elf(bytes: &[u8], architecture: ElfArchitecture) -> Result<(), O
         });
     }
     let section_count = usize::from(u16::from_le_bytes([bytes[60], bytes[61]]));
-    if u16::from_le_bytes([bytes[58], bytes[59]]) != 64 || section_count == 0 {
+    if u16::from_le_bytes([bytes[58], bytes[59]]) != 64 || section_count != 10 {
         return Err(ObjectError::InvalidStructure("invalid ELF section table"));
     }
     let shoff = crate::types::target_usize(

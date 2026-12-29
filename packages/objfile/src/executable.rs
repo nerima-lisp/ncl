@@ -40,11 +40,7 @@ pub fn validate_elf_executable(
     if phentsize != 56 || phnum < 2 {
         return Err(ObjectError::InvalidStructure("invalid ELF program headers"));
     }
-    let table_size = phentsize
-        .checked_mul(phnum)
-        .ok_or(ObjectError::InvalidStructure(
-            "program header table overflow",
-        ))?;
+    let table_size = phentsize * phnum;
     if phoff
         .checked_add(table_size)
         .is_none_or(|end| end > bytes.len())
@@ -291,7 +287,12 @@ pub fn write_mach_executable(
             segment: "__DATA",
             vmaddr: 0x1_0000_0000 + u64::try_from(layout.data_offset).unwrap_or(u64::MAX),
             fileoff: u64::try_from(layout.data_offset).unwrap_or(u64::MAX),
-            vmsize: 0x1000,
+            vmsize: layout
+                .metadata_size
+                .checked_add(0x0fff)
+                .ok_or(ObjectError::InvalidStructure("executable size overflow"))?
+                .max(0x1000)
+                & !0x0fff,
             filesize: layout.metadata_size,
             maxprot: 3,
             initprot: 1,

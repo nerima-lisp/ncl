@@ -97,7 +97,7 @@ pub fn class_is_instantiable_cached<'ctx>(
     const CACHE: &str = "%CLOS-INSTANTIABLE-CLASS";
     let cell = class_generation_cell(scope, runtime)?;
     let generation = car(scope.context(), scope.get(cell).as_word())?;
-    let generation = scope.root(Local::from_word(generation));
+    let generation = scope.root::<Word>(Local::from_word(generation));
     let class_word = scope.get(class).as_word();
     if let Some(cache) = runtime.library_word(CACHE)
         && simple_vector_ref(scope.context(), cache, 0)? == scope.get(generation).as_word()

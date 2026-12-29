@@ -137,8 +137,10 @@ impl Opening<'_> {
 
     /// Whether the file exists once `policy` has dealt with a missing one.
     fn provide(&self, ctx: &mut ThreadContext, policy: MissingPolicy) -> Result<bool, ObjectError> {
-        if fs::metadata(self.path).is_ok() {
-            return Ok(true);
+        match fs::metadata(self.path) {
+            Ok(_) => return Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(self.os_error(ctx, &error)),
         }
         match policy {
             MissingPolicy::Nil => Ok(false),

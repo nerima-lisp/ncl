@@ -15,7 +15,7 @@ def insert(path, anchor, addition):
 insert("packages/sys/src/lib.rs", '//! The single unsafe boundary of the NCL runtime.\n', '''
 pub mod diag {
     use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTS: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
+    static COUNTS: [AtomicU64; 14] = [const { AtomicU64::new(0) }; 14];
     pub fn hit(index: usize) {
         let count = COUNTS[index].fetch_add(1, Ordering::Relaxed) + 1;
         if matches!(index, 0 | 2 | 4) && count % 1_000_000 == 500_000 {
@@ -33,6 +33,11 @@ pub mod diag {
 }
 ''')
 insert("src/main.rs", "fn main() -> std::process::ExitCode {\n", "    let _diag_report = ncl_sys::diag::Report;\n")
+insert(
+    "packages/object/src/classify.rs",
+    "pub fn classify_object(ctx: &ThreadContext, word: Word) -> ObjectRef {\n",
+    "    ncl_sys::diag::hit(12);\n    if word.is_fixnum() { ncl_sys::diag::hit(13); }\n",
+)
 sites = [
     ("packages/sys/src/heap/roots.rs", "    fn register_root(&self, value: *mut Word) -> RootToken {\n", 0, "crate"),
     ("packages/sys/src/heap/roots.rs", "    pub fn unregister_root(&self, token: RootToken) -> Result<(), HeapRootError> {\n", 1, "crate"),

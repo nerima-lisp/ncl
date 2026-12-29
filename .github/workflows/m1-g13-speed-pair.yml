@@ -1,0 +1,67 @@
+name: M1 G13 paired measurements
+on:
+  push:
+    branches: [lane/m1-g13-speed-pair]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac
+          path: baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: e4c446e2e10382872097439de40bfcf4053bf41b
+          path: candidate
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Build versions
+        run: |
+          set -euo pipefail
+          for version in baseline candidate; do
+            cargo build --manifest-path "$version/Cargo.toml" --locked --release
+          done
+      - name: Compare WALK-LIST/SEQ
+        run: |
+          set -euo pipefail
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          mkdir -p "$RUNNER_TEMP/pair"
+          python3 conformance/cl-bench/driver_supervisor.py --engine sbcl --runner "$SBCL_BIN" --driver conformance/cl-bench/sbcl-driver.lisp --cwd "$corpus" --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 WALK-LIST/SEQ > "$RUNNER_TEMP/pair/walk-sbcl.json"
+          for version in baseline candidate; do
+            status=0
+            NCL_CL_BENCH_SBCL_RESULTS="$RUNNER_TEMP/pair/walk-sbcl.json" python3 conformance/cl-bench/driver_supervisor.py --engine ncl --runner "$GITHUB_WORKSPACE/$version/target/release/ncl" --driver conformance/cl-bench/ncl-driver.lisp --cwd "$corpus" --minimum-sample-seconds 0.000001 WALK-LIST/SEQ > "$RUNNER_TEMP/pair/walk-$version.json" || status=$?
+            test "$status" -le 1
+            jq -e '.benchmarks["WALK-LIST/SEQ"] | ((.status == "passed" and .stage == "finish") or (.status == "timeout" and .stage == "execute")) and (.applied_timeout_seconds >= 20)' "$RUNNER_TEMP/pair/walk-$version.json" > /dev/null
+          done
+      - name: Compare FIND-ALL-SYMBOLS.1
+        run: |
+          set -euo pipefail
+          python3 .github/prof/m1_g13_ansi.py "$RUNNER_TEMP/pair/ansi-sbcl-time.json" baseline --policy safety-3 --source-revision d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac --command "$SBCL_BIN --script" --cache-dir "$RUNNER_TEMP/ansi" --timeout 60 --jobs 1 --output-prefix "$RUNNER_TEMP/pair/ansi-sbcl" --report "$RUNNER_TEMP/pair/ansi-sbcl.json"
+          jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and .[0].status == "passed"' "$RUNNER_TEMP/pair/ansi-sbcl.json" > /dev/null
+          for version in baseline candidate; do
+            revision=d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac
+            if [ "$version" = candidate ]; then revision=e4c446e2e10382872097439de40bfcf4053bf41b; fi
+            status=0
+            python3 .github/prof/m1_g13_ansi.py "$RUNNER_TEMP/pair/ansi-$version-time.json" compare --policy safety-3 --source-revision "$revision" --command "$GITHUB_WORKSPACE/$version/target/release/ncl --load" --baseline "$RUNNER_TEMP/pair/ansi-sbcl.txt" --test FIND-ALL-SYMBOLS.1 --attempts 1 --cache-dir "$RUNNER_TEMP/ansi" --timeout 60 --jobs 1 --format json --output "$RUNNER_TEMP/pair/ansi-$version.json" || status=$?
+            test "$status" -le 1
+            jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and (.[0].status | IN("passed", "failed", "error", "timeout"))' "$RUNNER_TEMP/pair/ansi-$version.json" > /dev/null
+            jq -e '.process_and_setup_seconds > 0' "$RUNNER_TEMP/pair/ansi-$version-time.json" > /dev/null
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-g13-speed-pair
+          path: ${{ runner.temp }}/pair/
+          if-no-files-found: error

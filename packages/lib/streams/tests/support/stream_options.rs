@@ -130,7 +130,13 @@ fn fifo_io_reports_seek_errors_without_hanging() {
     if std::env::var_os(CHILD).is_some() {
         let mut lisp = Lisp::new();
         let file = temporary("io-fifo");
-        assert!(std::process::Command::new("mkfifo").arg(&file).status().unwrap().success());
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&file)
+                .status()
+                .unwrap()
+                .success()
+        );
         let path = lisp.string(file.to_str().unwrap());
         let stream = lisp
             .open(path, &[("DIRECTION", "IO"), ("IF-EXISTS", "OVERWRITE")])
@@ -149,7 +155,10 @@ fn fifo_io_reports_seek_errors_without_hanging() {
         return;
     }
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "stream_options::fifo_io_reports_seek_errors_without_hanging"])
+        .args([
+            "--exact",
+            "stream_options::fifo_io_reports_seek_errors_without_hanging",
+        ])
         .env(CHILD, "1")
         .spawn()
         .unwrap();
@@ -878,12 +887,8 @@ fn line_position_rejects_a_string_output_with_missing_storage() {
     let stream = lisp.raw_stream(&[Word::fixnum(-2), Word::fixnum(0)]);
     let stream = Stream::from_word(lisp.get(stream));
     assert!(
-        ncl_lib_streams::character::known_output_line_start(
-            &mut lisp.ctx,
-            &lisp.runtime,
-            stream,
-        )
-        .is_err()
+        ncl_lib_streams::character::known_output_line_start(&mut lisp.ctx, &lisp.runtime, stream,)
+            .is_err()
     );
 }
 
@@ -901,7 +906,10 @@ fn file_string_length_rejects_a_malformed_character_without_writing() {
     lisp.ctx
         .write_object_slot(word, ncl_object::string_offset::DATA, character('a'))
         .unwrap();
-    assert_eq!(lisp.apply("FILE-STRING-LENGTH", &[stream, text]), Word::fixnum(3));
+    assert_eq!(
+        lisp.apply("FILE-STRING-LENGTH", &[stream, text]),
+        Word::fixnum(3)
+    );
     assert_eq!(lisp.written(stream), "");
 }
 
@@ -917,12 +925,7 @@ fn malformed_standard_input_buffer_is_rejected_without_reading_the_terminal() {
     ];
     for [position, pending, offset] in cases {
         for name in ["READ-CHAR", "READ-BYTE", "CLEAR-INPUT"] {
-            let stream = lisp.raw_stream(&[
-                Word::fixnum(-6),
-                position,
-                pending,
-                offset,
-            ]);
+            let stream = lisp.raw_stream(&[Word::fixnum(-6), position, pending, offset]);
             lisp.rejects(name, &[stream]);
         }
     }

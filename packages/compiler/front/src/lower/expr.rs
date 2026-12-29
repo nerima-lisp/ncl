@@ -210,7 +210,8 @@ impl Context<'_> {
         // An argument's values must not survive an operator lowered inline.
         self.publish_single_value(f)?;
         if let Operator::Name(name) = operator
-            && name.name.eq_ignore_ascii_case("FUNCALL")
+            && name.is_common_lisp("FUNCALL")
+            && f.env().lookup_function(name).is_none()
             && arguments.first().is_some_and(is_closure_designator)
         {
             let Some((&callee, call_arguments)) = values.split_first() else {

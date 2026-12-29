@@ -36,7 +36,6 @@ pub fn write_bytes(ctx: &mut ThreadContext, state: Word, bytes: &[u8]) -> Result
     ))
     .map_err(|_| ObjectError::Layout)?;
     file.write_all(bytes).map_err(|_| ObjectError::Layout)?;
-    file.flush().map_err(|_| ObjectError::Layout)?;
     set_position(ctx, state, POSITION, position.saturating_add(bytes.len()))
 }
 
@@ -162,6 +161,5 @@ pub fn flush_file_stream(ctx: &ThreadContext, state: Word) -> Result<(), ObjectE
     }
     let handle = super::handles::get(ctx, state)?;
     let _guard = handle.io.lock().map_err(|_| ObjectError::Layout)?;
-    let mut file = &*handle.file;
-    file.flush().map_err(|_| ObjectError::Layout)
+    Ok(())
 }

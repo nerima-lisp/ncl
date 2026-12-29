@@ -85,6 +85,46 @@ const ALLOCATABLE_CLASSES: &str = "%CLOS-ALLOCATABLE-CLASSES";
 /// A full list starts again, which bounds its search.
 const ALLOCATABLE_LIMIT: usize = 64;
 
+/// Checks whether MAKE-INSTANCE accepts a class, reusing a finalized standard class.
+///
+/// # Errors
+/// Returns an object error for malformed descriptors or failed allocations.
+pub fn class_is_instantiable_cached<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    class: Handle<'ctx, Word>,
+) -> Result<bool, ObjectError> {
+    const CACHE: &str = "%CLOS-INSTANTIABLE-CLASS";
+    let cell = class_generation_cell(scope, runtime)?;
+    let generation = car(scope.context(), scope.get(cell).as_word())?;
+    let generation = scope.root(Local::from_word(generation));
+    let class_word = scope.get(class).as_word();
+    if let Some(cache) = runtime.library_word(CACHE)
+        && simple_vector_ref(scope.context(), cache, 0)? == scope.get(generation).as_word()
+        && simple_vector_ref(scope.context(), cache, 1)? == class_word
+        && simple_vector_ref(scope.context(), cache, 2)?
+            == simple_vector_ref(scope.context(), class_word, CLASS_IDENTITY)?
+        && simple_vector_ref(scope.context(), class_word, CLASS_KIND)? == Word::NIL
+    {
+        return Ok(true);
+    }
+    let result = mop::class_is_instantiable(scope.context(), class_word)?;
+    if result
+        && simple_vector_length(scope.context(), class_word)? > CLASS_IDENTITY
+        && simple_vector_ref(scope.context(), class_word, CLASS_KIND)? == Word::NIL
+        && has_class_identity(scope.context_mut(), runtime, class_word)?
+    {
+        let class_word = scope.get(class).as_word();
+        let identity = simple_vector_ref(scope.context(), class_word, CLASS_IDENTITY)?;
+        let generation = scope.get(generation).as_word();
+        let words = root_words(scope, &[generation, class_word, identity]);
+        if let Ok(cache) = scope.make_simple_vector(runtime, &words) {
+            runtime.register_library_word(CACHE, scope.get(cache).as_word());
+        }
+    }
+    Ok(result)
+}
+
 /// The classes that ALLOCATE-INSTANCE accepted in this class `generation`.
 fn allocatable_classes(
     ctx: &ThreadContext,

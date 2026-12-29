@@ -70,6 +70,7 @@ fn a_superclass_may_be_defined_after_its_subclasses() -> Result<(), ObjectError>
     for name in ["MAKE-INSTANCE", "ALLOCATE-INSTANCE"] {
         assert!(call(&mut ctx, &runtime, name, &[leaf]).is_err(), "{name}");
     }
+    assert!(call(&mut ctx, &runtime, "MAKE-INSTANCE", &[leaf]).is_err());
     let class_of = call(&mut ctx, &runtime, "CLASS-OF", &[leaf])?;
     assert_eq!(class_of, class(&mut ctx, &runtime, "STANDARD-CLASS")?);
     let waiting = class(&mut ctx, &runtime, "ROOT")?;
@@ -115,14 +116,79 @@ fn a_class_with_instances_does_not_wait_for_a_superclass() -> Result<(), ObjectE
     let (runtime, mut ctx) = setup()?;
     define(&mut ctx, &runtime, "USED", &[], &[])?;
     let used = class(&mut ctx, &runtime, "USED")?;
-    let instance = call(&mut ctx, &runtime, "MAKE-INSTANCE", &[used])?;
+    let used = ncl_object::HeapRootedWord::new(&ctx, used)?;
+    let instance = call(&mut ctx, &runtime, "MAKE-INSTANCE", &[used.get()])?;
+    let instance = ncl_object::HeapRootedWord::new(&ctx, instance)?;
+    assert!(call(&mut ctx, &runtime, "MAKE-INSTANCE", &[used.get()]).is_ok());
     define(&mut ctx, &runtime, "USED", &["LATER"], &[])?;
-    assert_ne!(class(&mut ctx, &runtime, "USED")?, used);
-    assert_eq!(class_of(&mut ctx, &runtime, instance), Ok(used));
-    assert_eq!(mop::class_is_finalized(&ctx, used), Ok(true));
+    assert_ne!(class(&mut ctx, &runtime, "USED")?, used.get());
+    assert_eq!(class_of(&mut ctx, &runtime, instance.get()), Ok(used.get()));
+    assert_eq!(mop::class_is_finalized(&ctx, used.get()), Ok(true));
     let waiting = class(&mut ctx, &runtime, "USED")?;
-    let change = [instance, waiting];
+    let waiting = ncl_object::HeapRootedWord::new(&ctx, waiting)?;
+    assert!(call(&mut ctx, &runtime, "MAKE-INSTANCE", &[waiting.get()]).is_err());
+    let change = [instance.get(), waiting.get()];
     assert!(call(&mut ctx, &runtime, "CHANGE-CLASS", &change).is_err());
+    define(&mut ctx, &runtime, "LATER", &[], &[])?;
+    assert!(call(&mut ctx, &runtime, "MAKE-INSTANCE", &[waiting.get()]).is_ok());
+    Ok(())
+}
+
+#[test]
+fn instantiable_cache_tracks_class_redefinition() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    define(&mut ctx, &runtime, "FIRST", &[], &[])?;
+    define(&mut ctx, &runtime, "SECOND", &[], &[])?;
+    define(&mut ctx, &runtime, "CHILD", &["FIRST"], &[])?;
+    let child = class(&mut ctx, &runtime, "CHILD")?;
+    let child = ncl_object::HeapRootedWord::new(&ctx, child)?;
+    call(&mut ctx, &runtime, "MAKE-INSTANCE", &[child.get()])?;
+    let cache = runtime.library_word("%CLOS-INSTANTIABLE-CLASS").ok_or(ObjectError::Layout)?;
+    let before = ncl_object::HeapRootedWord::new(&ctx, simple_vector_ref(&ctx, cache, 0)?)?;
+    assert_eq!(simple_vector_ref(&ctx, cache, 1)?, child.get());
+
+    define(&mut ctx, &runtime, "CHILD", &["SECOND"], &[])?;
+    assert_eq!(class(&mut ctx, &runtime, "CHILD")?, child.get());
+    call(&mut ctx, &runtime, "MAKE-INSTANCE", &[child.get()])?;
+    let cache = runtime.library_word("%CLOS-INSTANTIABLE-CLASS").ok_or(ObjectError::Layout)?;
+    assert_ne!(simple_vector_ref(&ctx, cache, 0)?, before.get());
+    assert_eq!(simple_vector_ref(&ctx, cache, 1)?, child.get());
+    let second = class(&mut ctx, &runtime, "SECOND")?;
+    assert_eq!(class_is_subclass(&ctx, child.get(), second), Ok(true));
+    Ok(())
+}
+
+#[test]
+fn instantiable_cache_survives_allocation_failure_and_hits_without_allocating() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    define(&mut ctx, &runtime, "CACHED", &[], &[])?;
+    let class_word = class(&mut ctx, &runtime, "CACHED")?;
+    let previous_cache = runtime.library_word("%CLOS-INSTANTIABLE-CLASS");
+    ctx.thread_access().set_fail_allocation_after_for_test(0)?;
+    let result = {
+        let mut scope = Scope::new(&mut ctx);
+        let class = scope.root(Local::from_word(class_word));
+        class_is_instantiable_cached(&mut scope, &runtime, class)
+    };
+    ctx.thread_access().set_fail_allocation_after_for_test(usize::MAX)?;
+    assert_eq!(result, Ok(true));
+    assert_eq!(runtime.library_word("%CLOS-INSTANTIABLE-CLASS"), previous_cache);
+    {
+        let mut scope = Scope::new(&mut ctx);
+        let class = scope.root(Local::from_word(class_word));
+        assert!(class_is_instantiable_cached(&mut scope, &runtime, class)?);
+    }
+    let class_word = class(&mut ctx, &runtime, "CACHED")?;
+    ctx.thread_access().set_fail_allocation_after_for_test(0)?;
+    let result = {
+        let mut scope = Scope::new(&mut ctx);
+        let class = scope.root(Local::from_word(class_word));
+        class_is_instantiable_cached(&mut scope, &runtime, class)
+    };
+    let probe = ncl_object::make_simple_vector(&mut ctx, &runtime, &[]);
+    ctx.thread_access().set_fail_allocation_after_for_test(usize::MAX)?;
+    assert_eq!(result, Ok(true));
+    assert_eq!(probe, Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)));
     Ok(())
 }
 
@@ -177,6 +243,21 @@ fn a_late_definition_survives_gc_stress() -> Result<(), ObjectError> {
     let sub = class(&mut ctx, &runtime, "SUB")?;
     assert_eq!(class_effective_slots(&ctx, sub)?.len(), 2);
     assert!(call(&mut ctx, &runtime, "MAKE-INSTANCE", &[sub]).is_ok());
+    ctx.set_gc_stress(true);
+    let sub = class(&mut ctx, &runtime, "SUB")?;
+    assert!(call(&mut ctx, &runtime, "MAKE-INSTANCE", &[sub]).is_ok());
+    ctx.set_gc_stress(false);
+    let sub = class(&mut ctx, &runtime, "SUB")?;
+    ctx.thread_access().set_fail_allocation_after_for_test(0)?;
+    let cached = {
+        let mut scope = Scope::new(&mut ctx);
+        let sub = scope.root(Local::from_word(sub));
+        class_is_instantiable_cached(&mut scope, &runtime, sub)
+    };
+    let probe = ncl_object::make_simple_vector(&mut ctx, &runtime, &[]);
+    ctx.thread_access().set_fail_allocation_after_for_test(usize::MAX)?;
+    assert_eq!(cached, Ok(true));
+    assert_eq!(probe, Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)));
     Ok(())
 }
 

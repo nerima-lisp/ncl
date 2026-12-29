@@ -1,5 +1,7 @@
 #[path = "tests_aarch64_fixtures.rs"]
 mod tests_aarch64_fixtures;
+#[path = "tests_fixnum_mul.rs"]
+mod tests_fixnum_mul;
 
 use super::*;
 use ncl_ir::{Constant, FunctionBuilder, OpKind, Terminator, Ty};

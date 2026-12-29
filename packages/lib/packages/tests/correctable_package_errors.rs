@@ -182,6 +182,38 @@ fn failed_export_preserves_inaccessible_symbol() -> Result<(), ObjectError> {
 }
 
 #[test]
+fn failed_export_preserves_a_present_symbol() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    runtime.ensure_package(&mut ctx, "PRESENT-TARGET")?;
+    for index in 0..6 {
+        let text = format!("S{index}");
+        package(&ctx, &runtime, "PRESENT-TARGET")?.intern(&mut ctx, &runtime, &text)?;
+        let name = string(&mut ctx, &runtime, &text)?;
+        package(&ctx, &runtime, "PRESENT-TARGET")?.export(&mut ctx, &runtime, name)?;
+    }
+    let (symbol, _) = package(&ctx, &runtime, "PRESENT-TARGET")?.intern(&mut ctx, &runtime, "X")?;
+    let symbol = HeapRootedWord::new(&ctx, symbol)?;
+    let target = package(&ctx, &runtime, "PRESENT-TARGET")?.as_word();
+    assert_eq!(
+        call(
+            &mut ctx,
+            &runtime,
+            "EXPORT",
+            &[symbol.get(), target],
+            Answer::Exhaust(0)
+        ),
+        Err(ObjectError::Storage(
+            ncl_object::StorageCondition::CapacityExceeded
+        ))
+    );
+    assert_eq!(
+        found(&mut ctx, &runtime, "PRESENT-TARGET", "X")?,
+        Some((symbol.get(), FindStatus::Internal))
+    );
+    Ok(())
+}
+
+#[test]
 fn exporting_an_uninterned_symbol_sets_its_home_only_after_insertion() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = start()?;
     runtime.ensure_package(&mut ctx, "HOME-TARGET")?;
@@ -848,6 +880,37 @@ fn continuing_an_export_keeps_the_symbol_that_a_user_sees() -> Result<(), Object
     )?;
     let status = found(&mut ctx, &runtime, "CORRECT-TARGET", "BAZ")?.map(|(_, status)| status);
     assert_eq!(status, Some(FindStatus::External));
+    Ok(())
+}
+
+#[test]
+fn failed_conflict_resolution_leaves_the_export_internal() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    let target = found(&mut ctx, &runtime, "CORRECT-TARGET", "BAZ")?.ok_or(ObjectError::Layout)?;
+    let target = HeapRootedWord::new(&ctx, target.0)?;
+    let user = found(&mut ctx, &runtime, "CORRECT-USER", "BAZ")?.ok_or(ObjectError::Layout)?;
+    let user = HeapRootedWord::new(&ctx, user.0)?;
+    let shadows = package(&ctx, &runtime, "CORRECT-USER")?.shadowing_symbols(&ctx)?;
+    let shadows = HeapRootedWord::new(&ctx, shadows)?;
+    assert_eq!(
+        operate(&mut ctx, &runtime, "EXPORT-USER", Answer::ExhaustOnContinue),
+        Err(ObjectError::Storage(
+            ncl_object::StorageCondition::CapacityExceeded
+        ))
+    );
+    assert_eq!(
+        found(&mut ctx, &runtime, "CORRECT-TARGET", "BAZ")?,
+        Some((target.get(), FindStatus::Internal))
+    );
+    assert_eq!(
+        found(&mut ctx, &runtime, "CORRECT-USER", "BAZ")?,
+        Some((user.get(), FindStatus::Internal))
+    );
+    assert_eq!(
+        package(&ctx, &runtime, "CORRECT-USER")?.shadowing_symbols(&ctx)?,
+        shadows.get()
+    );
     Ok(())
 }
 

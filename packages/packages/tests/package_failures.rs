@@ -219,6 +219,81 @@ fn failed_external_insertion_preserves_inherited_symbol() -> Result<(), ObjectEr
 }
 
 #[test]
+fn direct_export_rejects_conflicts_and_invalid_inputs() -> Result<(), ObjectError> {
+    let mut fixture = Fixture::new()?;
+    let target = fixture.package("DIRECT-TARGET")?;
+    let target = HeapRootedWord::new(&fixture.ctx, target.as_word())?;
+    let user = fixture.package("DIRECT-USER")?;
+    let user = HeapRootedWord::new(&fixture.ctx, user.as_word())?;
+    let package = |word: &HeapRootedWord| Package::from_word(word.get());
+    let (present, _) = package(&target).intern(&mut fixture.ctx, &fixture.runtime, "X")?;
+    let present = HeapRootedWord::new(&fixture.ctx, present)?;
+    let name = fixture.string("X")?;
+    let other = ncl_object::make_symbol(&mut fixture.ctx, &fixture.runtime, name)?;
+    let other = HeapRootedWord::new(&fixture.ctx, other)?;
+    for symbol in [present.get(), other.get()] {
+        assert_eq!(
+            package(&target).export_absent_symbol(&mut fixture.ctx, &fixture.runtime, symbol),
+            Err(ObjectError::PackageConflict)
+        );
+    }
+    let name = ncl_object::symbol_name(&fixture.ctx, present.get())?;
+    assert_eq!(
+        package(&target).find_symbol(&mut fixture.ctx, name)?,
+        Some((present.get(), FindStatus::Internal))
+    );
+    assert_eq!(
+        ncl_object::symbol_package(&fixture.ctx, other.get())?,
+        Word::NIL
+    );
+    assert!(
+        package(&target)
+            .export_absent_symbol(&mut fixture.ctx, &fixture.runtime, BROKEN)
+            .is_err()
+    );
+    assert!(
+        Package::from_word(BROKEN)
+            .export_absent_symbol(&mut fixture.ctx, &fixture.runtime, present.get())
+            .is_err()
+    );
+    package(&user).use_package(&mut fixture.ctx, &fixture.runtime, target.get())?;
+    package(&user).intern(&mut fixture.ctx, &fixture.runtime, "Y")?;
+    let name = fixture.string("Y")?;
+    let name = HeapRootedWord::new(&fixture.ctx, name)?;
+    let symbol = ncl_object::make_symbol(&mut fixture.ctx, &fixture.runtime, name.get())?;
+    let symbol = HeapRootedWord::new(&fixture.ctx, symbol)?;
+    assert_eq!(
+        package(&target).export_absent_symbol(&mut fixture.ctx, &fixture.runtime, symbol.get()),
+        Err(ObjectError::PackageConflict)
+    );
+    assert_eq!(
+        package(&target).find_symbol(&mut fixture.ctx, name.get())?,
+        None
+    );
+    assert_eq!(
+        ncl_object::symbol_package(&fixture.ctx, symbol.get())?,
+        Word::NIL
+    );
+    package(&target).intern(&mut fixture.ctx, &fixture.runtime, "Y")?;
+    let before = package(&target).find_symbol(&mut fixture.ctx, name.get())?;
+    assert_eq!(
+        package(&target).export(&mut fixture.ctx, &fixture.runtime, name.get()),
+        Err(ObjectError::PackageConflict)
+    );
+    assert_eq!(
+        package(&target).find_symbol(&mut fixture.ctx, name.get())?,
+        before
+    );
+    fixture.corrupt(package(&target), INTERNAL)?;
+    assert!(
+        package(&target)
+            .export_absent_symbol(&mut fixture.ctx, &fixture.runtime, symbol.get())
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn symbol_moves_report_a_corrupt_source_table_count() -> Result<(), ObjectError> {
     const HASH_TABLE_COUNT: usize = 2;
     for export in [true, false] {

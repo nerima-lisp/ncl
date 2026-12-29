@@ -139,6 +139,12 @@ fn failed_export_of_inherited_symbol_preserves_inherited_status() -> Result<(), 
     assert!(fixture.export(package(&owner))?);
     package(&user).use_package(&mut fixture.ctx, &fixture.runtime, owner.get())?;
     for index in 0..6 {
+        let text = format!("E{index}");
+        package(&user).intern(&mut fixture.ctx, &fixture.runtime, &text)?;
+        let name = fixture.string(&text)?;
+        assert!(package(&user).export(&mut fixture.ctx, &fixture.runtime, name)?);
+    }
+    for index in 0..6 {
         package(&user).intern(&mut fixture.ctx, &fixture.runtime, &format!("S{index}"))?;
     }
     let name = fixture.string("X")?;
@@ -188,7 +194,10 @@ fn failed_external_insertion_preserves_inherited_symbol() -> Result<(), ObjectEr
     let name = fixture.string("X")?;
     let name = HeapRootedWord::new(&fixture.ctx, name)?;
     let before = package(&user).find_symbol(&mut fixture.ctx, name.get())?;
-    assert_eq!(before.map(|(_, status)| status), Some(FindStatus::Inherited));
+    assert_eq!(
+        before.map(|(_, status)| status),
+        Some(FindStatus::Inherited)
+    );
     fixture
         .ctx
         .thread_access()
@@ -202,7 +211,10 @@ fn failed_external_insertion_preserves_inherited_symbol() -> Result<(), ObjectEr
         result,
         Err(ObjectError::Storage(StorageCondition::CapacityExceeded))
     );
-    assert_eq!(package(&user).find_symbol(&mut fixture.ctx, name.get())?, before);
+    assert_eq!(
+        package(&user).find_symbol(&mut fixture.ctx, name.get())?,
+        before
+    );
     Ok(())
 }
 

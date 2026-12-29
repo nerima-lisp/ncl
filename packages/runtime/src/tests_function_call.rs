@@ -183,6 +183,21 @@ fn native_builtin_trampoline_publishes_values_within_the_abi_limit() {
 }
 
 #[test]
+fn audit3_compiled_form_code_survives_collection_during_function_allocation() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    runtime
+        .context
+        .thread_access()
+        .set_conservative_scan_for_test(false);
+    runtime.context.set_gc_stress(true);
+    runtime.context.set_strict_forwarding(true);
+    let value = runtime
+        .eval("(funcall (lambda (x) (+ x 1)) 41)")
+        .unwrap_or_else(|error| panic!("compiled form: {error:?}"));
+    assert_eq!(runtime.format_result(value), "42");
+}
+
+#[test]
 fn closure_entries_survive_gc_stress_and_strict_forwarding() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
     runtime.context.set_gc_stress(true);

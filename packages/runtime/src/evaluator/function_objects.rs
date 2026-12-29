@@ -31,17 +31,18 @@ impl Evaluation<'_> {
             Word::NIL,
             Word::NIL,
         )?;
+        let code_object = HeapRootedWord::new(self.context, code_object.as_word())?;
         let function_object = ncl_object::make_simple_fun(
             self.context,
             &self.access.object,
             entry,
             Word::NIL,
             Word::NIL,
-            code_object,
+            ncl_object::CodeObject::from_word(code_object.get()),
         )?;
         Ok((
             HeapRootedWord::new(self.context, function_object.as_word())?,
-            HeapRootedWord::new(self.context, code_object.as_word())?,
+            code_object,
         ))
     }
 

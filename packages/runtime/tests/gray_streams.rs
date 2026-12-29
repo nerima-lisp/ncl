@@ -2,6 +2,46 @@
 use ncl_runtime::Runtime;
 
 #[test]
+fn gray_input_distinguishes_no_input_character_and_eof() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let source = r#"(progn
+      (defclass no-hang-probe (ncl-gray:fundamental-character-input-stream) ())
+      (defvar *no-hang-result* :eof)
+      (defmethod ncl-gray:stream-read-char-no-hang ((stream no-hang-probe))
+        *no-hang-result*)
+      (defmethod ncl-gray:stream-read-line ((stream no-hang-probe))
+        (values "" t))
+      (let ((stream (make-instance 'no-hang-probe)))
+        (if (and (eq (read-char-no-hang stream nil :done) :done)
+                 (handler-case (progn (read-char-no-hang stream) nil) (end-of-file () t))
+                 (progn (setq *no-hang-result* nil)
+                        (null (read-char-no-hang stream nil :done)))
+                 (progn (setq *no-hang-result* #\é)
+                        (eql (read-char-no-hang stream nil :done) #\é))
+                 (equal (multiple-value-list (read-line stream nil :done)) (list :done t))
+                 (handler-case (progn (read-line stream) nil) (end-of-file () t)))
+            1 0)))"#;
+    let value = runtime.eval(source).unwrap_or_else(|error| panic!("{source}: {error}"));
+    assert_eq!(value.as_fixnum(), Some(1));
+}
+
+#[test]
+fn gray_position_and_close_propagate_method_errors() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let source = r#"(progn
+      (defclass failing-position (ncl-gray:fundamental-character-input-stream) ())
+      (defmethod ncl-gray:stream-file-position ((stream failing-position) &optional position)
+        (error "position error"))
+      (defmethod ncl-gray::%close ((stream failing-position)) (error "close error"))
+      (let ((stream (make-instance 'failing-position)))
+        (if (and (handler-case (progn (file-position stream) nil) (error () t))
+                 (handler-case (progn (close stream) nil) (error () t)))
+            1 0)))"#;
+    let value = runtime.eval(source).unwrap_or_else(|error| panic!("{source}: {error}"));
+    assert_eq!(value.as_fixnum(), Some(1));
+}
+
+#[test]
 fn dotted_sequence_error_preserves_gray_output_state() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     let source = r"(progn

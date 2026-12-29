@@ -92,6 +92,7 @@ include!("lib_defmethod_specializers.rs");
 include!("lib_setf_generic_names.rs");
 include!("lib_defstruct.rs");
 include!("lib_structures.rs");
+include!("lib_class_metaclass.rs");
 include!("lib_core.rs");
 include!("lib_slot_access.rs");
 include!("lib_core_typep.rs");

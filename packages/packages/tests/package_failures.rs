@@ -1,6 +1,8 @@
 //! Every package operation reports a failed read instead of continuing.
 
-use ncl_object::package::{EXTERNAL, INTERNAL, LOCAL_NICKNAMES, LOCK, NICKNAMES, SHADOWING, USED_BY};
+use ncl_object::package::{
+    EXTERNAL, INTERNAL, LOCAL_NICKNAMES, LOCK, NICKNAMES, SHADOWING, USED_BY,
+};
 use ncl_object::{
     FindStatus, HeapRootedWord, ObjectError, Package, Runtime, StorageCondition, StringObject,
     ThreadContext, Word, allocate, get, make_cons, make_string, put, widetag,
@@ -212,15 +214,32 @@ fn truncated_packages_reject_symbol_moves_and_nicknames() -> Result<(), ObjectEr
     let short = allocate(&mut fixture.ctx, &fixture.runtime, widetag::PACKAGE, 1)?;
     put(&mut fixture.ctx, short, LOCK, Word::fixnum(0))?;
     let short = Package::from_word(short);
-    assert!(short.export(&mut fixture.ctx, &fixture.runtime, name.get()).is_err());
-    assert!(short.unexport(&mut fixture.ctx, &fixture.runtime, name.get()).is_err());
-    assert!(short.add_nickname(&mut fixture.ctx, &fixture.runtime, name.get()).is_err());
+    assert!(
+        short
+            .export(&mut fixture.ctx, &fixture.runtime, name.get())
+            .is_err()
+    );
+    assert!(
+        short
+            .unexport(&mut fixture.ctx, &fixture.runtime, name.get())
+            .is_err()
+    );
+    assert!(
+        short
+            .add_nickname(&mut fixture.ctx, &fixture.runtime, name.get())
+            .is_err()
+    );
 
     let owner = fixture.package("OWNER")?;
     fixture.intern(owner)?;
     let internal = get(&fixture.ctx, owner.as_word(), widetag::PACKAGE, INTERNAL)?;
     let internal = HeapRootedWord::new(&fixture.ctx, internal)?;
-    let short = allocate(&mut fixture.ctx, &fixture.runtime, widetag::PACKAGE, INTERNAL + 1)?;
+    let short = allocate(
+        &mut fixture.ctx,
+        &fixture.runtime,
+        widetag::PACKAGE,
+        INTERNAL + 1,
+    )?;
     for slot in 0..=INTERNAL {
         put(&mut fixture.ctx, short, slot, Word::NIL)?;
     }

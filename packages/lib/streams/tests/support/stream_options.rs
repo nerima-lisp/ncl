@@ -257,6 +257,18 @@ fn stale_file_handle_cannot_reach_another_open_stream() {
         simple_vector_set(&mut lisp.ctx, state, 5, epoch).unwrap();
         simple_vector_set(&mut lisp.ctx, state, 6, id).unwrap();
     }
+    let stale_alias = lisp.raw_stream(&[
+        Word::fixnum(-5),
+        Word::fixnum(0),
+        Word::NIL,
+        Word::NIL,
+        Word::fixnum(0),
+        stale_epoch,
+        second_id,
+    ]);
+    lisp.rejects("CLOSE", &[stale_alias]);
+    assert_eq!(lisp.apply("OPEN-STREAM-P", &[stale_alias]), Word::NIL);
+    assert_eq!(lisp.apply("FILE-LENGTH", &[second_stream]), Word::fixnum(3));
     assert_eq!(lisp.apply("READ-CHAR", &[first_stream]), character('a'));
     assert_eq!(lisp.apply("READ-CHAR", &[second_stream]), character('x'));
     assert_eq!(lisp.apply("CLOSE", &[first_stream]), Word::TRUE);

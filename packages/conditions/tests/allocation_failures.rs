@@ -351,7 +351,7 @@ fn a_missing_package_is_made_again_or_reported() -> Result<(), ConditionError> {
 
 #[test]
 fn a_malformed_designator_is_an_error() -> Result<(), ConditionError> {
-    let calls: [Call<'_>; 28] = [
+    let calls: [Call<'_>; 30] = [
         (CL, "MAKE-CONDITION", &[Fixnum(1)]),
         (CL, "MAKE-CONDITION", &[Symbol("CAR")]),
         (CL, "SIGNAL", &[Fixnum(1)]),
@@ -375,6 +375,8 @@ fn a_malformed_designator_is_an_error() -> Result<(), ConditionError> {
         (CL, "RESTART-NAME", &[Fixnum(1)]),
         (CL, "TYPE-ERROR-DATUM", &[Fixnum(1)]),
         (CL, "CELL-ERROR-NAME", &[Fixnum(1)]),
+        (EXT, "COERCE-CONDITION", &[Fixnum(1), Text("x")]),
+        (EXT, "COERCE-CONDITION", &[Symbol("CAR"), Text("x")]),
         (EXT, "ASSOCIATE-RESTARTS", &[Condition, Fixnum(1)]),
         (EXT, "ASSOCIATE-RESTARTS", &[Condition, Condition]),
         (EXT, "ASSOCIATE-RESTARTS", &[Condition, List(&[Condition])]),

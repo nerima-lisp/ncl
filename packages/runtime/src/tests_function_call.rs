@@ -122,6 +122,31 @@ fn native_builtin_trampoline_publishes_values_within_the_abi_limit() {
     let callback = register_empty_values_builtin(&mut runtime);
     let mut callback_args = [Word::NIL];
     let mut values = MultipleValues::new();
+    for args in [
+        &[][..],
+        &[Word::fixnum(1)][..],
+        &[Word::NIL, Word::fixnum(1)][..],
+        &[Word::fixnum(1), Word::NIL][..],
+    ] {
+        assert_eq!(
+            add(
+                &mut runtime.context,
+                &runtime.object,
+                &BuiltinArgs::new(args),
+                &mut values
+            ),
+            Err(ncl_object::ObjectError::TypeError)
+        );
+    }
+    assert_eq!(
+        optional_empty_values(
+            &mut runtime.context,
+            &runtime.object,
+            &BuiltinArgs::new(&[]),
+            &mut values,
+        ),
+        Err(ncl_object::ObjectError::TypeError)
+    );
     assert_eq!(
         call_builtin_through_native_trampoline(
             &mut runtime,

@@ -1,0 +1,76 @@
+name: M1 shared heap comparison
+on:
+  push:
+    branches: [lane/m1-speed-mrg]
+permissions:
+  contents: read
+jobs:
+  targeted-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - run: cargo test --locked -p ncl-runtime rest_list_mixed_arguments_survive_gc_and_forwarding
+      - run: cargo test --locked -p ncl-runtime generic_builtin_trampoline_survives_gc_stress_and_strict_forwarding_in_a_loop
+  compare:
+    needs: targeted-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: e6373949682a84dadbb6f163986e057a7575ff35
+          path: baseline
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Build release binaries
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path baseline/Cargo.toml --locked --release
+          cargo build --locked --release
+      - name: Measure scoreboard in alternating order
+        run: |
+          set -euo pipefail
+          corpus="$(PYTHONPATH=baseline/scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          output="$RUNNER_TEMP/shared-compare"
+          mkdir -p "$output"
+          sbcl_status=0
+          python3 baseline/conformance/cl-bench/driver_supervisor.py \
+            --engine sbcl --runner "$SBCL_BIN" --driver baseline/conformance/cl-bench/sbcl-driver.lisp \
+            --cwd "$corpus" --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 > "$output/sbcl.json" || sbcl_status=$?
+          test "$sbcl_status" -le 1
+          export NCL_CL_BENCH_SBCL_RESULTS="$output/sbcl.json"
+          for round in 1 2 3 4 5; do
+            if (( round % 2 )); then order='baseline candidate'; else order='candidate baseline'; fi
+            for version in $order; do
+              if [ "$version" = baseline ]; then binary="$GITHUB_WORKSPACE/baseline/target/release/ncl"; else binary="$GITHUB_WORKSPACE/target/release/ncl"; fi
+              status=0
+              (cd "$corpus" && timeout 17400 "$GITHUB_WORKSPACE/baseline/conformance/cl-bench/ncl-driver.sh" "$binary" default) > "$output/$version-$round.json" || status=$?
+              test "$status" -le 1
+              python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert all(k in d["benchmarks"] for k in ("MRG32K3A", "EQL-SPECIALIZED-FIB"))' "$output/$version-$round.json"
+              for bench in MRG32K3A EQL-SPECIALIZED-FIB; do
+                python3 baseline/conformance/cl-bench/driver_supervisor.py \
+                  --engine ncl --runner "$binary" --driver baseline/conformance/cl-bench/ncl-driver.lisp \
+                  --cwd "$corpus" --minimum-sample-seconds 0.000001 --child-timeout-seconds 900 \
+                  --include-sample-metadata "$bench" > "$output/$version-$round-$bench.json"
+              done
+            done
+          done
+          python3 .github/shared-heap/summarize.py "$output" > "$output/summary.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-shared-heap-comparison
+          path: ${{ runner.temp }}/shared-compare/
+          if-no-files-found: error

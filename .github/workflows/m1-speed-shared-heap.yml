@@ -1,7 +1,7 @@
 name: M1 shared heap diagnostics
 on:
   push:
-    branches: [lane/m1-speed-mrg]
+    branches: [lane/m1-speed-mrg-counters]
 permissions:
   contents: read
 jobs:

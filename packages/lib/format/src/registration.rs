@@ -191,14 +191,20 @@ fn format_to_stream(
             ctx,
             ncl_lib_streams::Stream::from_word(stream.get()),
         )?;
-        let (output, consumed) =
-            render(ctx, runtime, source, arguments, destination, |control, arguments, ctx, runtime| {
+        let (output, consumed) = render(
+            ctx,
+            runtime,
+            source,
+            arguments,
+            destination,
+            |control, arguments, ctx, runtime| {
                 let mut sink = StringSink::new();
                 let consumed = execute_with_line_start(
                     control, arguments, ctx, runtime, &mut sink, line_start,
                 )?;
                 Ok((sink.into_string(), consumed))
-            })?;
+            },
+        )?;
         write_output(ctx, runtime, stream.get(), &output)?;
         return Ok(consumed);
     }

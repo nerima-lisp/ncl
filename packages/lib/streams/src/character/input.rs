@@ -2,8 +2,8 @@ use super::{
     BuiltinArgs, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
     StreamKind, ThreadContext, Unit, Word, call_gray, call_gray_values, classify_object,
     ensure_open, gray_input, is_gray, make_string, next_unit, peek_unit, position, resolve,
-    set_position, simple_vector_length, simple_vector_ref, simple_vector_set, state_kind, stream_from_args,
-    stream_or_default, stream_state, string_length, string_ref, unread,
+    set_position, simple_vector_length, simple_vector_ref, simple_vector_set, state_kind,
+    stream_from_args, stream_or_default, stream_state, string_length, string_ref, unread,
 };
 use crate::type_error::type_error;
 use ncl_object::typed::ConditionErrorData;
@@ -202,7 +202,10 @@ pub fn leaf_peek_available(
     stream: Stream,
 ) -> Result<Peeked, ObjectError> {
     let state = stream_state(ctx, stream)?;
-    if matches!(state_kind(ctx, state)?, StreamKind::StandardInput | StreamKind::StandardTwoWay) {
+    if matches!(
+        state_kind(ctx, state)?,
+        StreamKind::StandardInput | StreamKind::StandardTwoWay
+    ) {
         let pending = simple_vector_ref(ctx, state, 2)?;
         return if pending == Word::NIL || position(ctx, state, 3)? != 0 {
             Ok(Peeked::Unavailable)

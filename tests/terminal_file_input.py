@@ -2,6 +2,7 @@ import os
 import pty
 import subprocess
 import sys
+import tempfile
 
 
 def main():
@@ -32,6 +33,36 @@ def main():
     finally:
         os.close(slave)
         os.close(master)
+
+    source = (
+        r"(and (char= (read-char) #\Q) "
+        r"(char= (read-char) #\é) (char= (read-char) #\漢) "
+        r"(char= (read-char) #\😀) (null (read-char nil nil nil)))"
+    )
+    result = subprocess.run(
+        [sys.argv[1], "--eval", source],
+        input="Qé漢😀",
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "T", (result.stdout, result.stderr)
+
+    with tempfile.TemporaryDirectory() as directory:
+        launcher = (
+            "import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); "
+            "os.dup2(fd,0); os.close(fd); os.execv(sys.argv[2],sys.argv[2:])"
+        )
+        source = r"(handler-case (progn (read-char) 0) (error () 1))"
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", launcher, directory, sys.argv[1], "--eval", source],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "1", (result.stdout, result.stderr)
 
 
 if __name__ == "__main__":

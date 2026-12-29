@@ -32,6 +32,9 @@ fn call_common_lisp<'scope>(
         .ok_or(ObjectError::UndefinedFunction)?;
     let function = ncl_object::symbol_function(scope.context(), symbol)?;
     if function.is_unbound() {
+        scope.context_mut().set_pending_lisp_error(LispError::CellError(
+            ncl_object::CellError::UndefinedFunction { name: symbol },
+        ));
         return Err(ObjectError::UndefinedFunction);
     }
     let function = scope.root(Local::from_word(function));

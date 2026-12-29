@@ -34,6 +34,7 @@ pub mod register;
 pub mod special;
 pub mod symbols;
 pub mod types;
+pub mod visit;
 
 pub mod owned_symbols;
 

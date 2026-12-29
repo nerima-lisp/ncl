@@ -161,9 +161,10 @@ impl Opening<'_> {
                     path = if target.is_absolute() {
                         target
                     } else {
-                        path.parent()
-                            .unwrap_or_else(|| std::path::Path::new(""))
-                            .join(target)
+                        match path.parent() {
+                            Some(parent) => parent.join(target),
+                            None => target,
+                        }
                     };
                 }
                 Err(error) => return Err(error),

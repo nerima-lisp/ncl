@@ -6,12 +6,12 @@ fn assert_lisp_true(source: &str, input: &str) {
         .args([
             "-I",
             "-c",
-            r#"import subprocess,sys
+            r"import subprocess,sys
 r = subprocess.run([sys.argv[1], '--eval', sys.argv[2]], input=sys.argv[3], text=True, capture_output=True, timeout=10)
 sys.stdout.write(r.stdout)
 sys.stderr.write(r.stderr)
 sys.exit(r.returncode)
-"#,
+",
             env!("CARGO_BIN_EXE_ncl"),
             source,
             input,
@@ -56,7 +56,7 @@ fn standard_input_listen_does_not_wait_for_input() {
         .args([
             "-I",
             "-c",
-            r#"import subprocess,sys
+            r"import subprocess,sys
 p = subprocess.Popen([sys.argv[1], '--eval', '(listen *standard-input*)'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 try:
     p.wait(timeout=10)
@@ -68,7 +68,7 @@ finally:
     if p.poll() is None:
         p.kill()
         p.wait()
-"#,
+",
             env!("CARGO_BIN_EXE_ncl"),
         ])
         .output()

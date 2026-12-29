@@ -218,6 +218,33 @@ fn a_sink_failure_at_every_position_stops_the_printer() {
 }
 
 #[test]
+fn malformed_operator_name_is_reported_without_printing_an_abbreviation() {
+    let (runtime, mut ctx) = context();
+    let operator = symbol(&runtime, &mut ctx, "BROKEN-ABBREVIATION-OPERATOR");
+    let name = ncl_object::symbol_name(&ctx, operator.get()).unwrap();
+    let name = HeapRootedWord::new(&ctx, name).unwrap();
+    let value = HeapRootedWord::new(&ctx, Word::fixnum(1)).unwrap();
+    let form = list(&runtime, &mut ctx, &[&operator, &value]);
+    ctx.write_object_slot(
+        operator.get(),
+        ncl_object::symbol_offset::NAME,
+        Word::fixnum(7),
+    )
+    .unwrap();
+    let mut sink = LimitedSink {
+        remaining: usize::MAX,
+        written: String::new(),
+    };
+    let options = PrintOptions::new();
+    assert!(write(&mut ctx, &runtime, form.get(), &mut sink, &options).is_err());
+    assert!(sink.written.is_empty());
+    ctx.write_object_slot(operator.get(), ncl_object::symbol_offset::NAME, name.get())
+        .unwrap();
+    write(&mut ctx, &runtime, form.get(), &mut sink, &options).unwrap();
+    assert!(sink.written.contains("BROKEN-ABBREVIATION-OPERATOR"));
+}
+
+#[test]
 fn a_sink_failure_stops_the_printing_of_a_structure() {
     let (runtime, mut ctx) = context();
     let one = HeapRootedWord::new(&ctx, Word::fixnum(1)).unwrap();

@@ -1,0 +1,34 @@
+#![expect(clippy::expect_used, reason = "integration tests require the CLI")]
+
+fn assert_lisp_true(source: &str, input: &str) {
+    let output = std::process::Command::new("python3")
+        .args([
+            "-I",
+            "-c",
+            r#"import subprocess,sys
+r = subprocess.run([sys.argv[1], '--eval', sys.argv[2]], input=sys.argv[3], text=True, capture_output=True, timeout=10)
+sys.stdout.write(r.stdout)
+sys.stderr.write(r.stderr)
+sys.exit(r.returncode)
+"#,
+            env!("CARGO_BIN_EXE_ncl"),
+            source,
+            input,
+        ])
+        .output()
+        .expect("run NCL with bounded input");
+    assert!(
+        output.status.success() && output.stdout.trim_ascii() == b"T",
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn standard_input_peek_preserves_multibyte_characters() {
+    assert_lisp_true(
+        r"(and (char= (peek-char) #\é) (char= (peek-char) #\é) (char= (read-char) #\é) (char= (read-char) #\Q))",
+        "éQ",
+    );
+}

@@ -459,4 +459,3 @@ fn register_ncl_ext_builtins(
     )?;
     Ok(())
 }
-

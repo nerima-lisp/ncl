@@ -30,6 +30,7 @@ fn clos_defining_macros_work_in_non_top_level_forms() {
         "(let () (defclass nested-class () ()) t)",
         "(let () (defgeneric nested-generic (x)) t)",
         "(let () (define-method-combination nested-combination) t)",
+        "(let () (define-method-combination nested-long () ((primary ())) `(call-method ,(first primary))) t)",
         "(let () (defmethod nested-method ((x t)) x) t)",
         "(let () (defstruct nested-structure slot) t)",
     ] {

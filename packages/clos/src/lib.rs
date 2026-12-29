@@ -123,6 +123,10 @@ fn make_current_package(
 mod defclass_generic_tests;
 
 #[cfg(test)]
+#[path = "tests/coverage_boundary_tests.rs"]
+mod coverage_boundary_tests;
+
+#[cfg(test)]
 #[path = "tests/initialization_slots_tests.rs"]
 mod initialization_slots_tests;
 

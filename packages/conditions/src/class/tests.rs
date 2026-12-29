@@ -69,3 +69,21 @@ fn wire_superclasses_preserves_single_and_multiple_parents_under_gc_stress()
     );
     Ok(())
 }
+
+#[test]
+fn class_helpers_reject_malformed_names_and_parent_lists() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let a = ncl_object::make_string(&mut ctx, &runtime, &['A', 'B'])?;
+    let a = HeapRootedWord::new(&ctx, a)?;
+    let b = ncl_object::make_string(&mut ctx, &runtime, &['A', 'C'])?;
+    assert!(!super::string_equals(&ctx, a.get(), "AC")?);
+    assert!(!super::string_equals(&ctx, a.get(), "A")?);
+    assert!(!super::string_words_equal(&ctx, a.get(), b)?);
+    assert!(super::string_equals(&ctx, Word::fixnum(7), "A").is_err());
+    let improper = ncl_object::make_cons(&mut ctx, &runtime, Word::TRUE, Word::fixnum(7))?;
+    assert!(super::direct_parents(&ctx, improper).is_err());
+    assert!(super::class_named(&ctx, Word::fixnum(7), "ERROR").is_err());
+    Ok(())
+}

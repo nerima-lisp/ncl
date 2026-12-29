@@ -11,7 +11,9 @@ def main():
         os.write(master, b"Q\n")
         source = (
             f'(with-open-file (s "{path}" :direction :input) '
-            r"(char= (read-char s nil #\!) #\Q))"
+            r"(and (char= (peek-char nil s) #\Q) "
+            r"(char= (read-char s nil #\!) #\Q) "
+            r"(progn (unread-char #\Q s) (char= (read-char s nil #\!) #\Q))))"
         )
         result = subprocess.run(
             [sys.argv[1], "--eval", source], capture_output=True, text=True, timeout=10

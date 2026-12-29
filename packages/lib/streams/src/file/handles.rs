@@ -1,13 +1,13 @@
 use super::{ObjectError, ThreadContext, Word, simple_vector_ref};
-use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub struct OpenFile {
     pub file: Arc<File>,
-    pub io: Mutex<()>,
+    pub io: Mutex<VecDeque<u8>>,
 }
 
 struct Handles {
@@ -41,7 +41,7 @@ pub fn insert(file: File) -> Result<(i64, i64), ObjectError> {
         id,
         Arc::new(OpenFile {
             file: Arc::new(file),
-            io: Mutex::new(()),
+            io: Mutex::new(VecDeque::new()),
         }),
     );
     Ok((table.epoch, id))

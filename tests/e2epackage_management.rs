@@ -15,6 +15,18 @@ fn audit3_make_package_uses_the_first_duplicate_keyword_value() {
     assert_eq!(actual, "T", "{source}");
 }
 
+#[test]
+fn audit3_make_package_ignores_later_duplicate_values_even_after_nil() {
+    let source = r#"(let ((package (make-package "AUDIT3-NIL"
+                                    :use nil :use 12
+                                    :nicknames nil :nicknames 34)))
+                      (and (null (package-use-list package))
+                           (null (package-nicknames package))))"#;
+    let (success, actual) = eval(source);
+    assert!(success, "{source} failed: {actual}");
+    assert_eq!(actual, "T", "{source}");
+}
+
 fn eval(source: &str) -> (bool, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_ncl"))
         .args(["--eval", source])

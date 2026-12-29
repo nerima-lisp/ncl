@@ -198,6 +198,19 @@ impl Runtime {
         Ok(StructureSymbol::from_word(ctx, symbol)?.qualified_name())
     }
 
+    /// Return both registry keys for a structure name from the same symbol read.
+    ///
+    /// # Errors
+    /// Returns `Layout` if the symbol is not a valid structure name.
+    pub fn structure_class_names(
+        &self,
+        ctx: &ThreadContext,
+        symbol: Word,
+    ) -> Result<(String, String), ObjectError> {
+        let name = StructureSymbol::from_word(ctx, symbol)?;
+        Ok((name.qualified_name(), name.name))
+    }
+
     /// Resolve a registered structure symbol to its numeric layout metadata.
     #[must_use]
     pub fn structure_layout_for_symbol(

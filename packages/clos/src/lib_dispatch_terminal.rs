@@ -88,8 +88,10 @@ pub fn lookup_class_designator(
         };
     }
     if matches!(classify_object(ctx, value), ObjectRef::Symbol(_)) {
-        let name = symbol_name_string(ctx, value)?;
-        let qualified_name = runtime.structure_class_name(ctx, value).ok();
+        let (qualified_name, name) = match runtime.structure_class_names(ctx, value) {
+            Ok((qualified, name)) => (Some(qualified), name),
+            Err(_) => (None, symbol_name_string(ctx, value)?),
+        };
         // A removed name leaves a placeholder that must not hide the next key.
         let keys = [qualified_name, Some(name)]; // check-added-lines: allow(index) Array literal, not indexing.
         for key in keys.into_iter().flatten() {

@@ -1,7 +1,8 @@
 //! List printing.
 
 use ncl_object::{
-    ObjectError, ObjectRef, ThreadContext, Word, car, cdr, classify_object, symbol_name,
+    ObjectError, ObjectRef, Runtime, ThreadContext, Word, car, cdr, classify_object, symbol_name,
+    symbol_package,
 };
 
 use crate::array::string_characters;
@@ -17,7 +18,7 @@ impl Printer<'_> {
         let tail = cdr(self.ctx, list)?;
         let shows_tail = self.options.length().is_none_or(|length| length.get() > 0);
         if !(shows_tail && self.tail_is_shared(tail))
-            && let Some(abbreviation) = abbreviation(self.ctx, list)?
+            && let Some(abbreviation) = abbreviation(self.ctx, self.runtime, list)?
         {
             self.write_str(abbreviation)?;
             let quoted = car(self.ctx, tail)?;
@@ -62,9 +63,16 @@ impl Printer<'_> {
 }
 
 /// Detect the `'` and `#'` reader abbreviations.
-pub fn abbreviation(ctx: &ThreadContext, list: Word) -> Result<Option<&'static str>, ObjectError> {
+pub fn abbreviation(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    list: Word,
+) -> Result<Option<&'static str>, ObjectError> {
     let head = car(ctx, list)?;
     if head == Word::NIL || !matches!(classify_object(ctx, head), ObjectRef::Symbol(_)) {
+        return Ok(None);
+    }
+    if runtime.find_package(ctx, "COMMON-LISP") != Some(symbol_package(ctx, head)?) {
         return Ok(None);
     }
     let tail = cdr(ctx, list)?;

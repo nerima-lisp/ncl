@@ -167,7 +167,7 @@ impl Scan<'_> {
         let Some(length) = self.length() else {
             return vec![(head, 0), (tail, 0)];
         };
-        if position == 0 && matches!(abbreviation(self.ctx, list), Ok(Some(_))) {
+        if position == 0 && matches!(abbreviation(self.ctx, self.runtime, list), Ok(Some(_))) {
             if length > 0 {
                 return vec![(head, 0), (tail, 0)];
             }

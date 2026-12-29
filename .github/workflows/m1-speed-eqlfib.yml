@@ -1,0 +1,45 @@
+name: M1 EQL Fibonacci profile
+on:
+  push:
+    branches: [lane/m1-speed-eqlfib]
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: '2'
+      CARGO_PROFILE_RELEASE_STRIP: none
+      RUSTFLAGS: '-C force-frame-pointers=yes'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build
+        run: cargo build --locked --release
+      - name: Profile benchmark
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          mkdir -p "$RUNNER_TEMP/eql-profile"
+          chmod +x .github/eql-profile-runner.sh
+          EQL_NCL="$GITHUB_WORKSPACE/target/release/ncl" EQL_OUTPUT="$RUNNER_TEMP/eql-profile/perf.data" \
+            python3 conformance/cl-bench/driver_supervisor.py \
+            --engine ncl --runner "$GITHUB_WORKSPACE/.github/eql-profile-runner.sh" \
+            --driver conformance/cl-bench/ncl-driver.lisp --cwd "$corpus" \
+            --minimum-sample-seconds 0.000001 --child-timeout-seconds 900 \
+            --include-sample-metadata EQL-SPECIALIZED-FIB > "$RUNNER_TEMP/eql-profile/result.json"
+          perf report --stdio --no-children --sort dso,symbol --percent-limit 0 -i "$RUNNER_TEMP/eql-profile/perf.data" > "$RUNNER_TEMP/eql-profile/self.txt"
+          perf report --stdio --children --sort dso,symbol --percent-limit 0 -i "$RUNNER_TEMP/eql-profile/perf.data" > "$RUNNER_TEMP/eql-profile/inclusive.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-speed-eqlfib-profile
+          path: ${{ runner.temp }}/eql-profile/
+          if-no-files-found: error

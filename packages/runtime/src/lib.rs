@@ -2,8 +2,6 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 mod builtin_trampoline;
-#[cfg(test)]
-mod gray_listen_rooting_tests;
 mod compile;
 #[cfg(test)]
 mod constant_tests;
@@ -20,6 +18,8 @@ mod evaluator;
 mod evalwhen;
 mod file_environment;
 mod function_call;
+#[cfg(test)]
+mod gray_listen_rooting_tests;
 mod invoke;
 pub(crate) mod load;
 mod load_time_value;

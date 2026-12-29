@@ -1,8 +1,8 @@
 use super::Runtime;
 
 #[test]
-fn gray_listen_reloads_the_stream_after_full_collection() {
-    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+fn gray_listen_reloads_the_stream_after_full_collection() -> Result<(), String> {
+    let mut runtime = Runtime::new().map_err(|error| format!("runtime: {error}"))?;
     runtime
         .eval(
             r"(progn
@@ -12,7 +12,7 @@ fn gray_listen_reloads_the_stream_after_full_collection() {
       (defmethod ncl-gray:stream-peek-char ((stream movable-listen-input)) #\x)
       1)",
         )
-        .unwrap_or_else(|error| panic!("setup: {error}"));
+        .map_err(|error| format!("setup: {error}"))?;
     runtime
         .context
         .thread_access()
@@ -20,6 +20,7 @@ fn gray_listen_reloads_the_stream_after_full_collection() {
     runtime.set_strict_forwarding(true);
     let result = runtime
         .eval("(if (listen (make-concatenated-stream (make-instance 'movable-listen-input))) 1 0)")
-        .unwrap_or_else(|error| panic!("listen: {error}"));
+        .map_err(|error| format!("listen: {error}"))?;
     assert_eq!(result.as_fixnum(), Some(1));
+    Ok(())
 }

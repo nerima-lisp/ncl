@@ -4,9 +4,9 @@
 
 use ncl_object::{
     FunctionObject, ObjectError, Package, Runtime, ThreadContext, Word, make_cons,
-    make_simple_vector, make_string,
+    make_simple_vector, make_string, simple_vector_set,
 };
-use ncl_streams::make_stream;
+use ncl_streams::{Stream, make_stream, stream_state};
 use std::path::{Path, PathBuf};
 
 const FILE_OUTPUT: i64 = -4;
@@ -123,14 +123,21 @@ fn file_stream(
     element: Word,
 ) -> Word {
     let path = string(runtime, ctx, file.to_str().unwrap());
-    let state = [
-        Word::fixnum(kind),
-        Word::fixnum(position),
-        path,
-        Word::NIL,
-        element,
-    ];
-    stream_over(runtime, ctx, &state)
+    let direction_key = keyword(runtime, ctx, "DIRECTION");
+    let direction = keyword(runtime, ctx, if kind == FILE_IO { "IO" } else { "OUTPUT" });
+    let exists_key = keyword(runtime, ctx, "IF-EXISTS");
+    let overwrite = keyword(runtime, ctx, "OVERWRITE");
+    let stream = call(
+        runtime,
+        ctx,
+        "OPEN",
+        &[path, direction_key, direction, exists_key, overwrite],
+    )
+    .unwrap();
+    let state = stream_state(ctx, Stream::from_word(stream)).unwrap();
+    simple_vector_set(ctx, state, 1, Word::fixnum(position)).unwrap();
+    simple_vector_set(ctx, state, 4, element).unwrap();
+    stream
 }
 
 fn file_position(runtime: &Runtime, ctx: &mut ThreadContext, stream: Word) -> Option<i64> {
@@ -230,13 +237,24 @@ fn write_sequence_stores_the_elements_before_a_refused_one() {
 fn a_write_to_a_missing_file_fails_unless_it_is_empty() {
     let (runtime, mut ctx) = session();
     let file = temporary("write-missing");
-    let stream = file_stream(&runtime, &mut ctx, FILE_OUTPUT, &file, 0, OCTETS);
+    let path = string(&runtime, &mut ctx, file.to_str().unwrap());
+    let stream = stream_over(
+        &runtime,
+        &mut ctx,
+        &[
+            Word::fixnum(FILE_OUTPUT),
+            Word::fixnum(0),
+            path,
+            Word::NIL,
+            OCTETS,
+        ],
+    );
     let text = string(&runtime, &mut ctx, "ab");
     let empty = string(&runtime, &mut ctx, "");
     for name in ["WRITE-STRING", "WRITE-SEQUENCE"] {
         assert_eq!(
             call(&runtime, &mut ctx, name, &[text, stream]),
-            Err(ObjectError::Layout),
+            Err(ObjectError::TypeError),
             "{name}"
         );
         assert_eq!(
@@ -247,7 +265,7 @@ fn a_write_to_a_missing_file_fails_unless_it_is_empty() {
     }
     let [good, bad] = [Word::fixnum(1), Word::fixnum(256)];
     for (values, error) in [
-        (&[good, bad][..], ObjectError::Layout),
+        (&[good, bad][..], ObjectError::TypeError),
         (&[bad, good], ObjectError::TypeError),
     ] {
         let values = make_simple_vector(&mut ctx, &runtime, values).unwrap();

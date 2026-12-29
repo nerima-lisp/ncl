@@ -15,6 +15,8 @@ jobs:
           toolchain: 1.98.0
       - run: cargo test --locked -p ncl-runtime rest_list_mixed_arguments_survive_gc_and_forwarding
       - run: cargo test --locked -p ncl-runtime generic_builtin_trampoline_survives_gc_stress_and_strict_forwarding_in_a_loop
+      - run: cargo test --locked -p ncl-runtime --test eql_specializer eql_specialized_fibonacci_preserves_numeric_results
+      - run: cargo test --locked -p ncl-lib-numbers --test random_constants the_default_state_keeps_its_sequence_across_collections
   compare:
     needs: targeted-test
     runs-on: ubuntu-24.04

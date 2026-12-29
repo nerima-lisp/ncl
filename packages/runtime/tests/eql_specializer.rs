@@ -24,6 +24,21 @@ fn quoted_form_specializes_on_the_quoted_object() {
 }
 
 #[test]
+fn eql_specialized_fibonacci_preserves_numeric_results() {
+    check(
+        &mut runtime(),
+        "(progn (defgeneric eql-fib-regression (x)) \
+                (defmethod eql-fib-regression ((x (eql 0))) 1) \
+                (defmethod eql-fib-regression ((x (eql 1))) 1) \
+                (defmethod eql-fib-regression (x) \
+                  (+ (eql-fib-regression (- x 1)) (eql-fib-regression (- x 2)))) \
+                (list (eql-fib-regression 0) (eql-fib-regression 1) \
+                      (eql-fib-regression 10)))",
+        "(1 1 89)",
+    );
+}
+
+#[test]
 fn specializer_form_is_evaluated_once_per_definition() {
     let mut runtime = runtime();
     check(

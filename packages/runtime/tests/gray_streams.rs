@@ -2,6 +2,34 @@
 use ncl_runtime::Runtime;
 
 #[test]
+fn gray_input_and_output_method_errors_propagate_through_composites() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let source = r#"(progn
+      (defclass failing-input (ncl-gray:fundamental-character-input-stream) ())
+      (defclass failing-output (ncl-gray:fundamental-character-output-stream) ())
+      (defmethod ncl-gray:stream-read-char ((stream failing-input)) (error "read"))
+      (defmethod ncl-gray:stream-peek-char ((stream failing-input)) (error "peek"))
+      (defmethod ncl-gray:stream-listen ((stream failing-input)) (error "listen"))
+      (defmethod ncl-gray:stream-clear-input ((stream failing-input)) (error "clear input"))
+      (defmethod ncl-gray:stream-write-char ((stream failing-output) character) (error "write"))
+      (defmethod ncl-gray:stream-clear-output ((stream failing-output)) (error "clear output"))
+      (let* ((input (make-instance 'failing-input))
+             (output (make-instance 'failing-output))
+             (two-way (make-two-way-stream input output)))
+        (if (and (handler-case (progn (read-char two-way) nil) (error () t))
+                 (handler-case (progn (peek-char nil two-way) nil) (error () t))
+                 (handler-case (progn (listen input) nil) (error () t))
+                 (handler-case (progn (clear-input input) nil) (error () t))
+                 (handler-case (progn (write-char #\x two-way) nil) (error () t))
+                 (handler-case (progn (clear-output output) nil) (error () t)))
+            1 0)))"#;
+    let value = runtime
+        .eval(source)
+        .unwrap_or_else(|error| panic!("{source}: {error}"));
+    assert_eq!(value.as_fixnum(), Some(1));
+}
+
+#[test]
 fn gray_input_distinguishes_no_input_character_and_eof() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     let source = r#"(progn

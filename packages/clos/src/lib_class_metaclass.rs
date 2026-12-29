@@ -66,25 +66,29 @@ fn class_object_metaclass(
     let object_word = scope.get(object).as_word();
     if let (Some(generation), Some(cache)) = (generation, runtime.library_word(CACHE))
         && simple_vector_length(scope.context(), object_word)? > CLASS_IDENTITY
-        && simple_vector_ref(scope.context(), cache, 0)? == scope.get(generation).as_word()
-        && simple_vector_ref(scope.context(), cache, 1)? == object_word
-        && simple_vector_ref(scope.context(), cache, 2)?
-            == simple_vector_ref(scope.context(), object_word, CLASS_IDENTITY)?
     {
-        let kind = simple_vector_ref(scope.context(), object_word, CLASS_KIND)?;
-        let index = if kind == Word::fixnum(0) {
-            Some(3)
-        } else if kind == Word::fixnum(1) {
-            Some(4)
-        } else if kind == Word::NIL || kind == mop::FORWARD_REFERENCED_KIND {
-            Some(5)
-        } else {
-            None
-        };
-        if let Some(index) = index {
-            let class = simple_vector_ref(scope.context(), cache, index)?;
-            if class != Word::NIL {
-                return Ok(Some(class));
+        let fields = simple_vector_words(scope.context(), cache)?;
+        let current = *fields.first().ok_or(ObjectError::TypeError)?
+            == scope.get(generation).as_word()
+            && *fields.get(1).ok_or(ObjectError::TypeError)? == object_word
+            && *fields.get(2).ok_or(ObjectError::TypeError)?
+                == simple_vector_ref(scope.context(), object_word, CLASS_IDENTITY)?;
+        if current {
+            let kind = simple_vector_ref(scope.context(), object_word, CLASS_KIND)?;
+            let index = if kind == Word::fixnum(0) {
+                Some(3)
+            } else if kind == Word::fixnum(1) {
+                Some(4)
+            } else if kind == Word::NIL || kind == mop::FORWARD_REFERENCED_KIND {
+                Some(5)
+            } else {
+                None
+            };
+            if let Some(index) = index {
+                let class = *fields.get(index).ok_or(ObjectError::TypeError)?;
+                if class != Word::NIL {
+                    return Ok(Some(class));
+                }
             }
         }
     }

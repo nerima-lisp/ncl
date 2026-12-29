@@ -99,14 +99,16 @@ pub fn class_is_instantiable_cached<'ctx>(
     let generation = car(scope.context(), scope.get(cell).as_word())?;
     let generation = scope.root::<Word>(Local::from_word(generation));
     let class_word = scope.get(class).as_word();
-    if let Some(cache) = runtime.library_word(CACHE)
-        && simple_vector_ref(scope.context(), cache, 0)? == scope.get(generation).as_word()
-        && simple_vector_ref(scope.context(), cache, 1)? == class_word
-        && simple_vector_ref(scope.context(), cache, 2)?
-            == simple_vector_ref(scope.context(), class_word, CLASS_IDENTITY)?
-        && simple_vector_ref(scope.context(), class_word, CLASS_KIND)? == Word::NIL
-    {
-        return Ok(true);
+    if let Some(cache) = runtime.library_word(CACHE) {
+        let fields = simple_vector_words(scope.context(), cache)?;
+        if *fields.first().ok_or(ObjectError::TypeError)? == scope.get(generation).as_word()
+            && *fields.get(1).ok_or(ObjectError::TypeError)? == class_word
+            && *fields.get(2).ok_or(ObjectError::TypeError)?
+                == simple_vector_ref(scope.context(), class_word, CLASS_IDENTITY)?
+            && simple_vector_ref(scope.context(), class_word, CLASS_KIND)? == Word::NIL
+        {
+            return Ok(true);
+        }
     }
     let result = mop::class_is_instantiable(scope.context(), class_word)?;
     if result

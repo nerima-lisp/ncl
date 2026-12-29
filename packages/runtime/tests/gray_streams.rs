@@ -30,6 +30,24 @@ fn gray_input_and_output_method_errors_propagate_through_composites() {
 }
 
 #[test]
+fn unavailable_gray_character_is_rejected_by_blocking_operations() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let source = r"(progn
+      (defclass unavailable-input (ncl-gray:fundamental-character-input-stream) ())
+      (defmethod ncl-gray:stream-read-char ((stream unavailable-input)) nil)
+      (defmethod ncl-gray:stream-peek-char ((stream unavailable-input)) nil)
+      (let* ((input (make-instance 'unavailable-input))
+             (combined (make-concatenated-stream input)))
+        (if (and (handler-case (progn (read-char combined) nil) (error () t))
+                 (handler-case (progn (peek-char nil combined) nil) (error () t)))
+            1 0)))";
+    let value = runtime
+        .eval(source)
+        .unwrap_or_else(|error| panic!("{source}: {error}"));
+    assert_eq!(value.as_fixnum(), Some(1));
+}
+
+#[test]
 fn gray_input_distinguishes_no_input_character_and_eof() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     let source = r#"(progn

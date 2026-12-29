@@ -388,12 +388,25 @@ pub fn execute(
     runtime: &Runtime,
     sink: &mut dyn CharSink,
 ) -> Result<usize, FormatError> {
+    execute_with_line_start(control, arguments, ctx, runtime, sink, Some(true))
+}
+
+pub(crate) fn execute_with_line_start(
+    control: &FormatControl,
+    arguments: &[Word],
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    sink: &mut dyn CharSink,
+    line_start: Option<bool>,
+) -> Result<usize, FormatError> {
+    let mut output = FormatOutput::new(sink, SizeLimit::of(runtime));
+    output.line_start = line_start.unwrap_or(false);
     run(
         control,
         arguments,
         ctx,
         runtime,
-        &mut FormatOutput::new(sink, SizeLimit::of(runtime)),
+        &mut output,
     )
 }
 

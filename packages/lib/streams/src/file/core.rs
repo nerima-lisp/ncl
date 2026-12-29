@@ -5,8 +5,6 @@ use ncl_object::{
 };
 use ncl_streams::make_stream;
 
-/// The slots of the state of a file stream after its kind and its position in octets.
-pub const FILE_PATH: usize = 2;
 /// The designator the stream was opened on, which `NCL-EXT::%STREAM-PATHNAME` reports.
 pub const FILE_PATHNAME: usize = 3;
 /// The [`super::ElementFormat::code`] of the elements.

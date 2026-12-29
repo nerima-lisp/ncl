@@ -32,3 +32,11 @@ fn standard_input_peek_preserves_multibyte_characters() {
         "éQ",
     );
 }
+
+#[test]
+fn standard_input_unread_replays_the_last_character() {
+    assert_lisp_true(
+        r"(let ((c (read-char))) (and (char= c #\é) (progn (unread-char c) (char= (read-char) c)) (char= (read-char) #\Q)))",
+        "éQ",
+    );
+}

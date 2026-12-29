@@ -90,10 +90,26 @@ pub fn close(ctx: &ThreadContext, state: Word) -> Result<(), ObjectError> {
 mod tests {
     use super::{insert, lookup, remove};
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn poisoned_table_rejects_new_file_streams() {
         const CHILD: &str = "NCL_POISONED_HANDLE_TABLE_CHILD";
-        if std::env::var_os(CHILD).is_some() {
+        let expected_parent = std::env::var(CHILD).ok();
+        let is_child = expected_parent.is_some_and(|expected| {
+            let status = std::fs::read_to_string("/proc/self/status")
+                .unwrap_or_else(|error| panic!("process status: {error}"));
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix("PPid:"))
+                .is_some_and(|parent| parent.trim() == expected)
+                && expected
+                    .parse::<u32>()
+                    .ok()
+                    .and_then(|pid| std::fs::read_link(format!("/proc/{pid}/exe")).ok())
+                    .zip(std::env::current_exe().ok())
+                    .is_some_and(|(parent, current)| parent == current)
+        });
+        if is_child {
             let runtime =
                 ncl_object::Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
             let mut ctx = ncl_object::ThreadContext::new();
@@ -137,7 +153,7 @@ mod tests {
             "--exact",
             "file::handles::tests::poisoned_table_rejects_new_file_streams",
         ])
-        .env(CHILD, "1")
+        .env(CHILD, std::process::id().to_string())
         .arg("--nocapture")
         .stdout(std::process::Stdio::piped())
         .spawn()

@@ -127,16 +127,23 @@ fn reading_a_write_only_handle_reports_error_and_keeps_it_usable() {
 #[test]
 fn fifo_io_reports_seek_errors_without_hanging() {
     const CHILD: &str = "NCL_FIFO_IO_TEST_CHILD";
-    if std::env::var_os(CHILD).is_some() {
+    const PARENT: &str = "NCL_FIFO_IO_TEST_PARENT";
+    let is_child = std::env::var(PARENT).ok().is_some_and(|expected| {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix("PPid:"))
+            .is_some_and(|parent| parent.trim() == expected)
+            && expected
+                .parse::<u32>()
+                .ok()
+                .and_then(|pid| std::fs::read_link(format!("/proc/{pid}/exe")).ok())
+                .zip(std::env::current_exe().ok())
+                .is_some_and(|(parent, current)| parent == current)
+    });
+    if is_child {
         let mut lisp = Lisp::new();
-        let file = temporary("io-fifo");
-        assert!(
-            std::process::Command::new("mkfifo")
-                .arg(&file)
-                .status()
-                .unwrap()
-                .success()
-        );
+        let file = std::path::PathBuf::from(std::env::var_os(CHILD).unwrap());
         let path = lisp.string(file.to_str().unwrap());
         let stream = lisp
             .open(path, &[("DIRECTION", "IO"), ("IF-EXISTS", "OVERWRITE")])
@@ -151,36 +158,58 @@ fn fifo_io_reports_seek_errors_without_hanging() {
         lisp.rejects("WRITE-BYTE", &[byte, stream]);
         assert_eq!(lisp.apply("FILE-POSITION", &[stream]), Word::fixnum(0));
         assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
-        std::fs::remove_file(file).unwrap();
         println!("fifo seek failures verified");
         return;
     }
+    struct Fixture(std::path::PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0.join("fifo"));
+            let _ = std::fs::remove_dir(&self.0);
+        }
+    }
+    fn wait_bounded(child: &mut std::process::Child) -> std::process::ExitStatus {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                return status;
+            }
+            if std::time::Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("FIFO test child timed out");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let directory = temporary(&format!("io-fifo-{unique}"));
+    std::fs::create_dir(&directory).unwrap();
+    let fixture = Fixture(directory);
+    let file = fixture.0.join("fifo");
+    let mut create = std::process::Command::new("mkfifo")
+        .arg(&file)
+        .spawn()
+        .unwrap();
+    assert!(wait_bounded(&mut create).success());
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
             "stream_options::fifo_io_reports_seek_errors_without_hanging",
         ])
-        .env(CHILD, "1")
+        .env(CHILD, &file)
+        .env(PARENT, std::process::id().to_string())
         .arg("--nocapture")
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            assert!(status.success());
-            let mut stdout = String::new();
-            std::io::Read::read_to_string(&mut child.stdout.take().unwrap(), &mut stdout).unwrap();
-            assert!(stdout.contains("fifo seek failures verified"));
-            break;
-        }
-        if std::time::Instant::now() >= deadline {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            panic!("FIFO I/O test timed out");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    assert!(wait_bounded(&mut child).success());
+    let mut stdout = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take().unwrap(), &mut stdout).unwrap();
+    assert!(stdout.contains("fifo seek failures verified"));
 }
 
 #[test]

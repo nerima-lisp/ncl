@@ -3,6 +3,7 @@
 //! Which objects `*print-circle*` labels.
 
 use ncl_arrays::{ArrayOptions, make_array};
+use ncl_object::hash_table::{HashTable, HashTest, Weakness};
 use ncl_object::{
     ArrayElementType, HeapRootedWord, Package, Runtime, ThreadContext, Word, cdr, make_cons,
     make_simple_vector, make_string, make_structure, rplaca, rplacd, structure_set,
@@ -259,4 +260,15 @@ fn a_structure_that_refers_to_itself_has_a_label() {
         render(&runtime, &mut ctx, &object, &options),
         Err(PrintError::Circularity)
     ));
+}
+
+#[test]
+fn a_hash_table_prints_opaquely() {
+    let (runtime, mut ctx) = context();
+    runtime.register_layouts().unwrap();
+    let table = HashTable::new(&mut ctx, &runtime, HashTest::Eq, Weakness::None).unwrap();
+    let object = HeapRootedWord::new(&ctx, table.as_word()).unwrap();
+    let text = render(&runtime, &mut ctx, &object, &PrintOptions::new()).unwrap();
+    assert!(text.starts_with("#<HASH-TABLE "), "{text}");
+    assert!(text.ends_with('>'), "{text}");
 }

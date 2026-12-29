@@ -72,7 +72,10 @@ pub(super) fn lower_prim(
     match prim {
         Prim::FixnumAdd => emit(assembler, &Inst::BinRR(BinOp::Add, Reg::R10, Reg::R11))?,
         Prim::FixnumSub => emit(assembler, &Inst::BinRR(BinOp::Sub, Reg::R10, Reg::R11))?,
-        Prim::FixnumMul => emit(assembler, &Inst::ImulRR(Reg::R10, Reg::R11))?,
+        Prim::FixnumMul => {
+            emit(assembler, &Inst::ShiftImm(Shift::Sar, Reg::R11, 1))?;
+            emit(assembler, &Inst::ImulRR(Reg::R10, Reg::R11))?;
+        }
         Prim::FixnumEq | Prim::Eq | Prim::Eql => {
             emit(assembler, &Inst::CmpRR(Reg::R10, Reg::R11))?;
             emit(assembler, &Inst::Setcc(Cond::E, Reg::R10))?;

@@ -7,7 +7,7 @@ use ncl_object::{
 use ncl_printer::{IndependentOutput, StringSink, records_layout, write_layout};
 
 use crate::control::{apply_captured, apply_to_stream};
-use crate::executor::execute_recorded;
+use crate::executor::{execute_recorded, execute_with_line_start};
 use crate::{FormatControl, FormatError, FormatErrorKind, execute, parse};
 
 mod errors;
@@ -187,8 +187,18 @@ fn format_to_stream(
     let destination = Some(stream.get());
     let _independent = IndependentOutput::enter(destination);
     if !records_layout(&stream) {
+        let line_start = ncl_lib_streams::character::known_output_line_start(
+            ctx,
+            ncl_lib_streams::Stream::from_word(stream.get()),
+        )?;
         let (output, consumed) =
-            render(ctx, runtime, source, arguments, destination, execute_text)?;
+            render(ctx, runtime, source, arguments, destination, |control, arguments, ctx, runtime| {
+                let mut sink = StringSink::new();
+                let consumed = execute_with_line_start(
+                    control, arguments, ctx, runtime, &mut sink, line_start,
+                )?;
+                Ok((sink.into_string(), consumed))
+            })?;
         write_output(ctx, runtime, stream.get(), &output)?;
         return Ok(consumed);
     }

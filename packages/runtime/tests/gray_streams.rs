@@ -474,3 +474,23 @@ fn composite_streams_are_instances_of_their_own_classes() {
         assert_eq!(runtime.format_result(value), "(T T T NIL T)", "{source}");
     }
 }
+
+#[test]
+fn concatenated_gray_listen_keeps_stream_alive_during_gc() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let source = r"(progn
+      (defclass gc-listen-input (ncl-gray:fundamental-character-input-stream) ())
+      (defmethod ncl-gray:stream-listen ((stream gc-listen-input))
+        (gc :full t) t)
+      (defmethod ncl-gray:stream-peek-char ((stream gc-listen-input)) #\x)
+      1)";
+    runtime
+        .eval(source)
+        .unwrap_or_else(|error| panic!("setup: {error}"));
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    let result = runtime
+        .eval("(if (listen (make-concatenated-stream (make-instance 'gc-listen-input))) 1 0)")
+        .unwrap_or_else(|error| panic!("listen: {error}"));
+    assert_eq!(result.as_fixnum(), Some(1));
+}

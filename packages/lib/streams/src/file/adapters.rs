@@ -135,6 +135,46 @@ impl Opening<'_> {
         self.error(ctx, kind)
     }
 
+    fn create_new(
+        &self,
+        read: bool,
+        permissions: Option<fs::Permissions>,
+    ) -> std::io::Result<fs::File> {
+        let mut path = std::path::PathBuf::from(self.path);
+        for _ in 0..40 {
+            let mut options = fs::OpenOptions::new();
+            options.read(read).write(true).create_new(true);
+            #[cfg(unix)]
+            if let Some(permissions) = &permissions {
+                use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+                options.mode(permissions.mode());
+            }
+            match options.open(&path) {
+                Ok(file) => {
+                    if let Some(permissions) = permissions {
+                        file.set_permissions(permissions)?;
+                    }
+                    return Ok(file);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let target = fs::read_link(&path)?;
+                    path = if target.is_absolute() {
+                        target
+                    } else {
+                        path.parent()
+                            .unwrap_or(std::path::Path::new(""))
+                            .join(target)
+                    };
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "too many symbolic links",
+        ))
+    }
+
     /// Whether the file exists once `policy` has dealt with a missing one.
     fn provide(&self, ctx: &mut ThreadContext, policy: MissingPolicy) -> Result<bool, ObjectError> {
         match fs::metadata(self.path) {
@@ -145,10 +185,8 @@ impl Opening<'_> {
         match policy {
             MissingPolicy::Nil => Ok(false),
             MissingPolicy::Error => Err(self.error(ctx, FileError::NotFound)),
-            MissingPolicy::Create => fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(self.path)
+            MissingPolicy::Create => self
+                .create_new(false, None)
                 .map(|_| true)
                 .map_err(|error| self.os_error(ctx, &error)),
         }
@@ -240,20 +278,20 @@ impl Opening<'_> {
         kind: StreamKind,
         if_missing: MissingPolicy,
     ) -> Result<Word, ObjectError> {
-        match fs::metadata(self.path) {
-            Ok(_) => self.rename_existing(ctx)?,
+        let permissions = match fs::metadata(self.path) {
+            Ok(metadata) => {
+                self.rename_existing(ctx)?;
+                Some(metadata.permissions())
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => match if_missing {
                 MissingPolicy::Nil => return Ok(Word::NIL),
                 MissingPolicy::Error => return Err(self.error(ctx, FileError::NotFound)),
-                MissingPolicy::Create => {}
+                MissingPolicy::Create => None,
             },
             Err(error) => return Err(self.os_error(ctx, &error)),
-        }
-        let file = fs::OpenOptions::new()
-            .read(kind == StreamKind::FileIo)
-            .write(true)
-            .create_new(true)
-            .open(self.path)
+        };
+        let file = self
+            .create_new(kind == StreamKind::FileIo, permissions)
             .map_err(|error| self.os_error(ctx, &error))?;
         let spec = FileStreamSpec {
             interactive: file.is_terminal(),

@@ -102,6 +102,20 @@ pub fn take_octets(
     Ok(Some(octets))
 }
 
+pub fn interactive_input_buffered(
+    ctx: &ThreadContext,
+    state: Word,
+) -> Result<Option<bool>, ObjectError> {
+    if state_kind(ctx, state)? != StreamKind::FileInput
+        || simple_vector_ref(ctx, state, FILE_ID)? == Word::NIL
+    {
+        return Ok(None);
+    }
+    let handle = super::handles::get(ctx, state)?;
+    let queue = handle.io.lock().map_err(|_| ObjectError::Layout)?;
+    Ok(Some(!queue.is_empty()))
+}
+
 pub fn unread_interactive(
     ctx: &ThreadContext,
     state: Word,

@@ -184,7 +184,8 @@ mod tests {
     fn failed_stream_allocation_releases_its_file() {
         let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
         let mut ctx = ThreadContext::new();
-        let path = std::env::temp_dir().join(format!("ncl-stream-allocation-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("ncl-stream-allocation-{}", std::process::id()));
         std::fs::write(&path, b"content").unwrap_or_else(|error| panic!("fixture: {error}"));
         let file = std::fs::File::open(&path).unwrap_or_else(|error| panic!("open: {error}"));
         let spec = FileStreamSpec {

@@ -176,6 +176,38 @@ fn make_hash_table_accepts_size_and_rehash_options() -> Result<(), ObjectError> 
 }
 
 #[test]
+fn duplicate_options_use_the_first_value() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_hash_tables::register(&runtime, &mut ctx)?;
+    let test = keyword(&runtime, &mut ctx, "TEST")?;
+    let weakness = keyword(&runtime, &mut ctx, "WEAKNESS")?;
+    let package = runtime.ensure_package(&mut ctx, "COMMON-LISP")?;
+    let eq = Package::from_word(package)
+        .intern(&mut ctx, &runtime, "EQ")?
+        .0;
+    let table = call(
+        &runtime,
+        &mut ctx,
+        "MAKE-HASH-TABLE",
+        &[
+            test,
+            eq,
+            test,
+            Word::fixnum(42),
+            weakness,
+            Word::NIL,
+            weakness,
+            Word::fixnum(42),
+        ],
+    )?;
+    assert_eq!(call(&runtime, &mut ctx, "HASH-TABLE-TEST", &[table])?, eq);
+    assert_eq!(HashTable::from_word(table).weakness(&ctx)?, Weakness::None);
+    Ok(())
+}
+
+#[test]
 fn make_hash_table_accepts_function_test_designator() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

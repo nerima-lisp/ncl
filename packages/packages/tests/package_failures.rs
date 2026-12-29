@@ -2,7 +2,8 @@
 
 use ncl_object::package::{EXTERNAL, INTERNAL, LOCAL_NICKNAMES, NICKNAMES, SHADOWING, USED_BY};
 use ncl_object::{
-    ObjectError, Package, Runtime, StringObject, ThreadContext, Word, make_cons, make_string, put,
+    FindStatus, HeapRootedWord, ObjectError, Package, Runtime, StorageCondition, StringObject,
+    ThreadContext, Word, make_cons, make_string, put,
 };
 use ncl_packages::{PackageListOperations, PackageOperations};
 
@@ -57,6 +58,71 @@ impl Fixture {
         user.use_package(&mut self.ctx, &self.runtime, owner.as_word())?;
         Ok((owner, user))
     }
+}
+
+fn failed_symbol_move_preserves_status(export: bool) -> Result<(), ObjectError> {
+    let mut fixture = Fixture::new()?;
+    let package = fixture.package("MOVE")?;
+    let package = HeapRootedWord::new(&fixture.ctx, package.as_word())?;
+    let package_for = |package: &HeapRootedWord| Package::from_word(package.get());
+    if !export {
+        package_for(&package).intern(&mut fixture.ctx, &fixture.runtime, "X")?;
+        fixture.export(package_for(&package))?;
+    }
+    for index in 0..6 {
+        let name = format!("S{index}");
+        package_for(&package).intern(&mut fixture.ctx, &fixture.runtime, &name)?;
+        if export {
+            let name = fixture.string(&name)?;
+            package_for(&package).export(&mut fixture.ctx, &fixture.runtime, name)?;
+        }
+    }
+    if export {
+        package_for(&package).intern(&mut fixture.ctx, &fixture.runtime, "X")?;
+    }
+    let name = fixture.string("X")?;
+    let name = HeapRootedWord::new(&fixture.ctx, name)?;
+    let expected = package_for(&package).find_symbol(&fixture.ctx, name.get())?;
+    fixture
+        .ctx
+        .thread_access()
+        .set_fail_allocation_after_for_test(0)?;
+    let result = if export {
+        package_for(&package).export(&mut fixture.ctx, &fixture.runtime, name.get())
+    } else {
+        package_for(&package).unexport(&mut fixture.ctx, &fixture.runtime, name.get())
+    };
+    fixture
+        .ctx
+        .thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)?;
+    assert_eq!(
+        result,
+        Err(ObjectError::Storage(StorageCondition::CapacityExceeded))
+    );
+    assert_eq!(
+        expected.map(|(_, status)| status),
+        Some(if export {
+            FindStatus::Internal
+        } else {
+            FindStatus::External
+        })
+    );
+    assert_eq!(
+        package_for(&package).find_symbol(&fixture.ctx, name.get())?,
+        expected
+    );
+    Ok(())
+}
+
+#[test]
+fn failed_export_preserves_internal_symbol() -> Result<(), ObjectError> {
+    failed_symbol_move_preserves_status(true)
+}
+
+#[test]
+fn failed_unexport_preserves_external_symbol() -> Result<(), ObjectError> {
+    failed_symbol_move_preserves_status(false)
 }
 
 #[test]

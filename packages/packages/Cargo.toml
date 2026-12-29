@@ -9,5 +9,8 @@ license.workspace = true
 ncl-hash-tables = { path = "../hash-tables" }
 ncl-object = { path = "../object" }
 
+[dev-dependencies]
+ncl-sys = { path = "../sys", features = ["test-support"] }
+
 [lints]
 workspace = true

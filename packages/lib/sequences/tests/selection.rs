@@ -22,6 +22,49 @@ const SELECTION_TEST_IDENTIFIER: BuiltinIdentifier = BuiltinIdentifier::new(
 );
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+fn remove_with_bignum_count(count: i128, expected: &[i64]) -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
+    let keyword_package = runtime.ensure_package(&mut ctx, "KEYWORD")?;
+    let count_key = Package::from_word(keyword_package)
+        .intern(&mut ctx, &runtime, "COUNT")?
+        .0;
+    let vector = ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 2, 1].map(Word::fixnum))?;
+    ncl_object::with_roots(&mut ctx, &[count_key, vector], |ctx, roots| {
+        let count: Word = ncl_object::make_bignum_from_i128(ctx, &runtime, count)?.into();
+        let result = call(
+            &runtime,
+            ctx,
+            "REMOVE",
+            &[Word::fixnum(1), roots[1].get(), roots[0].get(), count],
+        )?;
+        assert_eq!(
+            ncl_object::simple_vector_length(ctx, result)?,
+            expected.len()
+        );
+        for (index, value) in expected.iter().enumerate() {
+            assert_eq!(
+                ncl_object::simple_vector_ref(ctx, result, index)?,
+                Word::fixnum(*value)
+            );
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[test]
+fn remove_with_positive_bignum_count() -> TestResult {
+    remove_with_bignum_count(1_i128 << 70, &[2])
+}
+
+#[test]
+fn remove_with_negative_bignum_count() -> TestResult {
+    remove_with_bignum_count(-(1_i128 << 70), &[1, 2, 1])
+}
+
 #[test]
 fn remove_duplicates_preserves_vector_and_string_results() -> TestResult {
     let runtime = Runtime::new()?;

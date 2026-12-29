@@ -454,6 +454,30 @@ fn restart_objects_designate_themselves() -> Result<(), ConditionError> {
 }
 
 #[test]
+fn restart_object_is_hidden_from_other_conditions() -> Result<(), ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    let own = argument(&runtime, &mut ctx, Condition)?;
+    let restarts = argument(&runtime, &mut ctx, Restarts)?;
+    let associate = builtin(&runtime, &mut ctx, EXT, "ASSOCIATE-RESTARTS")?;
+    runtime.call_builtin(&mut ctx, associate, &[own.get(), restarts.get()])?;
+    let restart = ctx.condition_handler_head();
+    let find = builtin(&runtime, &mut ctx, CL, "FIND-RESTART")?;
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, find, &[restart, own.get()]),
+        Ok(restart)
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            (CL, "FIND-RESTART", &[Restart, Condition])
+        )?,
+        Ok(Word::NIL)
+    );
+    Ok(())
+}
+
+#[test]
 fn an_association_hides_a_restart_from_other_conditions() -> Result<(), ConditionError> {
     let (runtime, mut ctx) = with_restart()?;
     let restart = ctx.condition_handler_head();

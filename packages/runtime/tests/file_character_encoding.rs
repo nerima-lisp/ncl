@@ -9,8 +9,12 @@ fn character_written_to_a_file_can_be_read_back() {
     let path = directory.join("characters");
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     let source = format!(
-        "(progn (with-open-file (out \"{0}\" :direction :output) (write-char #\\é out)) \
-         (with-open-file (in \"{0}\") (if (eql (read-char in) #\\é) 1 0)))",
+        "(progn (with-open-file (out \"{0}\" :direction :output) \
+           (write-char #\\é out) (write-char #\\😀 out)) \
+         (with-open-file (in \"{0}\") \
+           (if (and (eql (peek-char nil in) #\\é) (eql (read-char in) #\\é) \
+                    (progn (unread-char #\\é in) (eql (read-char in) #\\é)) \
+                    (eql (read-char in) #\\😀)) 1 0)))",
         path.display()
     );
     let result = runtime

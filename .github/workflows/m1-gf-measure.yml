@@ -39,7 +39,7 @@ jobs:
           set -euo pipefail
           corpus="$(PYTHONPATH=candidate/scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
           mkdir -p "$RUNNER_TEMP/gf-measure"
-          for benchmark in CLOS/instantiate; do
+          for benchmark in CLOS/simple-instantiate; do
             key="${benchmark#CLOS/}"
             for pair in previous candidate; do
               for round in 1 2 3 4 5; do
@@ -68,7 +68,7 @@ jobs:
           wall_times = {}
           outside_samples = {}
           errors = []
-          for benchmark in ("instantiate",):
+          for benchmark in ("simple-instantiate",):
             values[benchmark] = {}
             wall_times[benchmark] = {}
             outside_samples[benchmark] = {}
@@ -121,8 +121,50 @@ jobs:
           result = {"values": values, "wall_times": wall_times, "outside_samples": outside_samples, "median_ratios": ratios, "limit": 2.0, "errors": errors}
           (directory / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
           print(json.dumps(result, indent=2))
-          if errors or ratios["instantiate"]["candidate"] > 2.0:
+          if errors or ratios["simple-instantiate"]["candidate"] > 2.0:
               raise SystemExit(1)
+          PY
+      - name: Measure reference benchmark wall times
+        if: ${{ always() }}
+        run: |
+          set -uo pipefail
+          corpus="$(PYTHONPATH=candidate/scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          mkdir -p "$RUNNER_TEMP/gf-measure/reference"
+          for benchmark in EQL-SPECIALIZED-FIB STAK MRG32K3A; do
+            for round in 1 2 3; do
+              for version in baseline candidate; do
+                output="$RUNNER_TEMP/gf-measure/reference/$benchmark-$version-$round"
+                status=0
+                python3 candidate/conformance/cl-bench/driver_supervisor.py \
+                  --engine ncl --runner "$GITHUB_WORKSPACE/$version/target/release/ncl" \
+                  --driver candidate/conformance/cl-bench/ncl-driver.lisp --cwd "$corpus" \
+                  --runs 1 --minimum-sample-seconds 0.1 --child-timeout-seconds 300 \
+                  "$benchmark" > "$output.json" || status=$?
+                printf '%s\n' "$status" > "$output.exit"
+              done
+            done
+          done
+          python3 - "$RUNNER_TEMP/gf-measure/reference" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          results = {}
+          for benchmark in ("EQL-SPECIALIZED-FIB", "STAK", "MRG32K3A"):
+              results[benchmark] = {}
+              for version in ("baseline", "candidate"):
+                  results[benchmark][version] = []
+                  for iteration in range(1, 4):
+                      stem = root / f"{benchmark}-{version}-{iteration}"
+                      try:
+                          exit_status = int(stem.with_suffix(".exit").read_text().strip())
+                          report = json.loads(stem.with_suffix(".json").read_text())
+                          row = report["benchmarks"][benchmark]
+                          results[benchmark][version].append({"exit": exit_status, "status": row["status"], "wall_time_seconds": row["wall_time_seconds"]})
+                      except (OSError, ValueError, KeyError, TypeError) as error:
+                          results[benchmark][version].append({"error": str(error)})
+          (root / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
+          print(json.dumps(results, indent=2))
           PY
       - uses: actions/upload-artifact@v4
         if: always()

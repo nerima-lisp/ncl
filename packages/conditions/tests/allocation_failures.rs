@@ -6,9 +6,10 @@ use ncl_conditions::{
     make_condition, pop_cleanup, push_cleanup, push_handler, push_restart, signal, signal_matched,
 };
 use ncl_object::{
-    ConditionHandlerInvoker, FunctionObject, HeapRootedWord, Instance, ObjectError, Package,
-    Runtime, StorageCondition, ThreadContext, Word, instance_class, make_cons, make_instance,
-    make_simple_vector, make_string, set_symbol_value, simple_vector_set, slot_set, symbol_value,
+    BuiltinArgs, ConditionHandlerInvoker, FunctionObject, HeapRootedWord, Instance, MultipleValues,
+    ObjectError, Package, Runtime, StorageCondition, ThreadContext, Word, instance_class,
+    make_cons, make_instance, make_simple_vector, make_string, set_symbol_value, simple_vector_set,
+    slot_set, symbol_value,
 };
 
 const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
@@ -438,6 +439,34 @@ fn absent_restarts_are_nil_or_a_control_error() -> Result<(), ConditionError> {
 }
 
 #[test]
+fn find_restart_callback_rejects_missing_arguments_and_unregistered_context()
+-> Result<(), ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    let function = builtin(&runtime, &mut ctx, CL, "FIND-RESTART")?;
+    let implementation = runtime
+        .builtin_implementation(&ctx, function)
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let empty = BuiltinArgs::new(&[]);
+    assert_eq!(
+        (implementation.function)(&mut ctx, &runtime, &empty, &mut MultipleValues::new()),
+        Err(ObjectError::TypeError)
+    );
+    let words = [Word::fixnum(1)];
+    let args = BuiltinArgs::new(&words);
+    let mut unregistered = ThreadContext::new();
+    assert_eq!(
+        (implementation.function)(
+            &mut unregistered,
+            &runtime,
+            &args,
+            &mut MultipleValues::new(),
+        ),
+        Err(ObjectError::Layout)
+    );
+    Ok(())
+}
+
+#[test]
 fn restart_objects_designate_themselves() -> Result<(), ConditionError> {
     let (runtime, mut ctx) = with_restart()?;
     let restart = ctx.condition_handler_head();
@@ -452,6 +481,30 @@ fn restart_objects_designate_themselves() -> Result<(), ConditionError> {
             "{name}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn restart_object_is_hidden_from_other_conditions() -> Result<(), ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    let own = argument(&runtime, &mut ctx, Condition)?;
+    let restarts = argument(&runtime, &mut ctx, Restarts)?;
+    let associate = builtin(&runtime, &mut ctx, EXT, "ASSOCIATE-RESTARTS")?;
+    runtime.call_builtin(&mut ctx, associate, &[own.get(), restarts.get()])?;
+    let restart = ctx.condition_handler_head();
+    let find = builtin(&runtime, &mut ctx, CL, "FIND-RESTART")?;
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, find, &[restart, own.get()]),
+        Ok(restart)
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            (CL, "FIND-RESTART", &[Restart, Condition])
+        )?,
+        Ok(Word::NIL)
+    );
     Ok(())
 }
 
@@ -490,8 +543,9 @@ fn a_malformed_association_is_an_error() -> Result<(), ConditionError> {
     let (runtime, mut ctx) = with_restart()?;
     let restart = ctx.condition_handler_head();
     set_restart_slot(&mut ctx, restart, CONDITIONS, Word::fixnum(1))?;
-    let calls: [Call<'_>; 3] = [
+    let calls: [Call<'_>; 4] = [
         (CL, "FIND-RESTART", &[Symbol("R"), Condition]),
+        (CL, "FIND-RESTART", &[Restart, Condition]),
         (CL, "COMPUTE-RESTARTS", &[Condition]),
         (EXT, "DISSOCIATE-RESTARTS", &[Restarts]),
     ];

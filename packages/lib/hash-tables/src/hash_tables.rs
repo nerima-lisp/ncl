@@ -134,12 +134,10 @@ fn make_hash_table_builtin(
         // Reverse order leaves the leftmost duplicate in effect (CLHS 3.4.1.4).
         for (name, &[_, value]) in names.iter().zip(pairs).rev() {
             match name.as_str() {
-                "TEST" => test = decode_test(ctx, value)?,
-                "WEAKNESS" => weak = decode_weakness(ctx, value)?,
+                "TEST" | "WEAKNESS" | "ALLOW-OTHER-KEYS" => {}
                 "SIZE" => size = value,
                 "REHASH-SIZE" => rehash_size = Some(value),
                 "REHASH-THRESHOLD" => rehash_threshold = Some(value),
-                "ALLOW-OTHER-KEYS" => {}
                 // check-added-lines: allow(wildcard) unknown keyword names are rejected explicitly.
                 _ if !allow_other_keys => {
                     return Err(program_error(ctx, ProgramError::UnknownKeyword));
@@ -147,6 +145,16 @@ fn make_hash_table_builtin(
                 // check-added-lines: allow(wildcard) :ALLOW-OTHER-KEYS permits the other names.
                 _ => {}
             }
+        }
+        if let Some((_, &[_, value])) = names.iter().zip(pairs).find(|(name, _)| *name == "TEST") {
+            test = decode_test(ctx, value)?;
+        }
+        if let Some((_, &[_, value])) = names
+            .iter()
+            .zip(pairs)
+            .find(|(name, _)| *name == "WEAKNESS")
+        {
+            weak = decode_weakness(ctx, value)?;
         }
         Ok(new_with_options(
             ctx,

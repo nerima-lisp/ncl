@@ -77,20 +77,26 @@ fn is_newest(ctx: &ThreadContext, version: Word) -> Result<bool, ObjectError> {
 /// # Errors
 /// Returns an error for an invalid heap layout.
 pub fn pathnames_equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
+    Ok(pathname_slot_pairs(ctx, left, right)?.is_some()
+        && equal(ctx, HashTest::Equal, left, right)?)
+}
+
+/// The slot pairs that two pathnames of the same class still have to compare,
+/// or `None` when the objects cannot be equal pathnames.
+pub(super) fn pathname_slot_pairs(
+    ctx: &ThreadContext,
+    left: Word,
+    right: Word,
+) -> Result<Option<Vec<(Word, Word)>>, ObjectError> {
     let (Some((left_class, left_slots)), Some((right_class, right_slots))) =
         (class_and_slots(ctx, left)?, class_and_slots(ctx, right)?)
     else {
-        return Ok(false);
+        return Ok(None);
     };
     if left_class != right_class || left_slots.len() != right_slots.len() {
-        return Ok(false);
+        return Ok(None);
     }
-    for (left, right) in left_slots.into_iter().zip(right_slots) {
-        if !equal(ctx, HashTest::Equal, left, right)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    Ok(Some(left_slots.into_iter().zip(right_slots).collect()))
 }
 
 #[cfg(test)]

@@ -3,7 +3,8 @@ use super::{
     StreamKind, ThreadContext, Unit, Word, call_gray, call_gray_values, classify_object,
     ensure_open, gray_input, is_gray, make_string, next_unit, peek_unit, position, resolve,
     set_position, simple_vector_length, simple_vector_ref, simple_vector_set, state_kind,
-    stream_from_args, stream_or_default, stream_state, string_length, string_ref, unread,
+    stdin_octet, stream_from_args, stream_or_default, stream_state, string_length, string_ref,
+    unread,
 };
 use crate::type_error::type_error;
 use ncl_object::typed::ConditionErrorData;
@@ -51,38 +52,6 @@ fn read_utf8(
     }
     let text = std::str::from_utf8(&bytes[..width]).map_err(|_| ObjectError::Layout)?;
     Ok(text.chars().next())
-}
-
-fn stdin_octet(ctx: &mut ThreadContext, state: Word) -> Result<Option<u8>, ObjectError> {
-    let pending = simple_vector_ref(ctx, state, 2)?;
-    if pending != Word::NIL {
-        let character = pending
-            .as_character()
-            .and_then(char::from_u32)
-            .ok_or(ObjectError::Layout)?;
-        let offset = position(ctx, state, 3)?;
-        let mut bytes = [0_u8; 4];
-        let encoded = character.encode_utf8(&mut bytes).as_bytes();
-        let byte = *encoded.get(offset).ok_or(ObjectError::Layout)?;
-        if offset + 1 == encoded.len() {
-            simple_vector_set(ctx, state, 2, Word::NIL)?;
-            set_position(ctx, state, 3, 0)?;
-        } else {
-            set_position(ctx, state, 3, offset + 1)?;
-        }
-        let pos = position(ctx, state, POSITION)?;
-        set_position(ctx, state, POSITION, pos.saturating_add(1))?;
-        return Ok(Some(byte));
-    }
-    let mut byte = [0_u8; 1];
-    let count =
-        std::io::Read::read(&mut std::io::stdin(), &mut byte).map_err(|_| ObjectError::Layout)?;
-    if count == 0 {
-        return Ok(None);
-    }
-    let pos = position(ctx, state, POSITION)?;
-    set_position(ctx, state, POSITION, pos.saturating_add(1))?;
-    Ok(Some(byte[0]))
 }
 
 fn leaf_character(ctx: &mut ThreadContext, stream: Stream) -> Result<Option<char>, ObjectError> {

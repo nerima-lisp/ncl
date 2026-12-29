@@ -16,6 +16,7 @@ mod input;
 mod output;
 mod sequence;
 mod state;
+mod standard_input;
 mod string_buffer;
 
 pub(crate) use adapters::*;
@@ -28,6 +29,7 @@ pub(crate) use input::*;
 pub(crate) use output::*;
 pub(crate) use sequence::*;
 pub(crate) use state::*;
+pub(crate) use standard_input::*;
 
 /// The predefined Common Lisp class represented by a stream implementation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

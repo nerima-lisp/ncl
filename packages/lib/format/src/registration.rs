@@ -1,13 +1,13 @@
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, FunctionObject, HeapRootedWord, LambdaList, MultipleValues, ObjectError,
-    ObjectRef, Parameter, ParameterType, Runtime, ThreadContext, Word, car, cdr, classify_object,
-    make_string, string_length, string_ref, symbol_name, symbol_value, with_root,
+    ObjectRef, Parameter, ParameterType, Runtime, SizeLimit, ThreadContext, Word, car, cdr,
+    classify_object, make_string, string_length, string_ref, symbol_name, symbol_value, with_root,
 };
 use ncl_printer::{IndependentOutput, StringSink, records_layout, write_layout};
 
 use crate::control::{apply_captured, apply_to_stream};
-use crate::executor::{execute_recorded, execute_with_line_start};
+use crate::executor::{FormatOutput, execute_recorded, run};
 use crate::{FormatControl, FormatError, FormatErrorKind, execute, parse};
 
 mod errors;
@@ -200,9 +200,9 @@ fn format_to_stream(
             destination,
             |control, arguments, ctx, runtime| {
                 let mut sink = StringSink::new();
-                let consumed = execute_with_line_start(
-                    control, arguments, ctx, runtime, &mut sink, line_start,
-                )?;
+                let mut output = FormatOutput::new(&mut sink, SizeLimit::of(runtime));
+                output.line_start = line_start.unwrap_or(false);
+                let consumed = run(control, arguments, ctx, runtime, &mut output)?;
                 Ok((sink.into_string(), consumed))
             },
         )?;

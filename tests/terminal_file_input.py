@@ -64,6 +64,23 @@ def main():
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == "1", (result.stdout, result.stderr)
 
+        if sys.platform.startswith("linux"):
+            fifo = os.path.join(directory, "input-output-fifo")
+            os.mkfifo(fifo)
+            source = (
+                f'(with-open-file (s "{fifo}" :direction :io :if-exists :overwrite) '
+                r"(and (handler-case (progn (read-char s) nil) (error () t)) "
+                r"(handler-case (progn (read-byte s) nil) (error () t)) "
+                r"(handler-case (progn (write-char #\a s) nil) (error () t)) "
+                r"(handler-case (progn (write-byte 97 s) nil) (error () t)) "
+                r"(= (file-position s) 0)))"
+            )
+            result = subprocess.run(
+                [sys.argv[1], "--eval", source], capture_output=True, text=True, timeout=10
+            )
+            assert result.returncode == 0, result.stderr
+            assert result.stdout.strip() == "T", (result.stdout, result.stderr)
+
 
 if __name__ == "__main__":
     main()

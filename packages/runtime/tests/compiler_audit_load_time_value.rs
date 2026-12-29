@@ -22,6 +22,90 @@ fn compiled_load_time_value_survives_gc() {
     assert_eq!(runtime.format_result(value), "(T T T)");
 }
 
+const fn traversal_cases() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("call argument", "(identity @)"),
+        ("lambda call body", "((lambda () @))"),
+        ("function lambda body", "(funcall (function (lambda () @)))"),
+        ("if test", "(if @ 7 0)"),
+        ("if then", "(if t @ 0)"),
+        ("if else", "(if nil 0 @)"),
+        ("progn", "(progn @)"),
+        ("block", "(block b @)"),
+        ("return-from", "(block b (return-from b @))"),
+        ("tagbody", "(block b (tagbody (return-from b @)))"),
+        ("catch tag", "(catch @ (throw 7 7))"),
+        ("catch body", "(catch 'tag @)"),
+        ("throw tag", "(catch 7 (throw @ 7))"),
+        ("throw value", "(catch 'tag (throw 'tag @))"),
+        ("unwind protected", "(unwind-protect @ nil)"),
+        ("unwind cleanup", "(unwind-protect 7 @)"),
+        ("let init", "(let ((x @)) x)"),
+        ("let body", "(let ((x 1)) @)"),
+        ("let* init", "(let* ((x @)) x)"),
+        ("setq", "(let ((x 0)) (setq x @))"),
+        ("progv symbols", "(progv (progn @ nil) nil 7)"),
+        ("progv values", "(progv nil (list @) 7)"),
+        ("progv body", "(progv nil nil @)"),
+        (
+            "multiple-value-call function",
+            "(multiple-value-call (progn @ #'identity) 7)",
+        ),
+        (
+            "multiple-value-call argument",
+            "(multiple-value-call #'identity @)",
+        ),
+        ("multiple-value-prog1 first", "(multiple-value-prog1 @ nil)"),
+        ("multiple-value-prog1 rest", "(multiple-value-prog1 7 @)"),
+        ("the", "(the integer @)"),
+        ("flet definition", "(flet ((f () @)) (f))"),
+        ("flet body", "(flet ((f () 1)) @)"),
+        ("labels definition", "(labels ((f () @)) (f))"),
+        ("labels body", "(labels ((f () 1)) @)"),
+        ("locally", "(locally @)"),
+        ("macrolet body", "(macrolet () @)"),
+        ("symbol-macrolet body", "(symbol-macrolet () @)"),
+        ("eval-when", "(eval-when (:execute) @)"),
+        (
+            "optional default",
+            "(funcall (function (lambda (&optional (x @)) x)))",
+        ),
+        (
+            "key default",
+            "(funcall (function (lambda (&key (x @)) x)))",
+        ),
+        ("aux init", "(funcall (function (lambda (&aux (x @)) x)))"),
+    ]
+}
+
+#[test]
+fn load_time_values_are_prepared_in_special_form_subforms() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval("(defparameter *ltv-table-count* 0)")
+        .unwrap_or_else(|error| panic!("counter: {error}"));
+    for &(name, template) in traversal_cases() {
+        let body = template.replace('@', "(load-time-value (progn (incf *ltv-table-count*) 7))");
+        let source = format!(
+            "(progn (setq *ltv-table-count* 0) (let* ((f (compile nil '(lambda () {body}))) (before *ltv-table-count*) (a (funcall f)) (b (funcall f))) (list before a b *ltv-table-count*)))"
+        );
+        let result = runtime
+            .eval(&source)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(runtime.format_result(result), "(1 7 7 1)", "{name}");
+    }
+}
+
+#[test]
+fn failing_load_time_values_abort_preparation_in_each_subform() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for &(name, template) in traversal_cases() {
+        let body = template.replace('@', "(load-time-value (error \"expected failure\"))");
+        let source = format!("(compile nil '(lambda () {body}))");
+        assert!(runtime.eval(&source).is_err(), "{name}");
+    }
+}
+
 #[test]
 fn load_time_value_uses_a_null_lexical_environment() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));

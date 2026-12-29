@@ -2,7 +2,7 @@ name: M1 CLOS benchmark diagnosis
 
 on:
   push:
-    branches: [lane/m1-clos-speed-profile]
+    branches: [lane/m1-clos-bench-diag]
 
 permissions:
   contents: read
@@ -67,6 +67,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
+          ref: 6bd2257cf97c66aaab693e09e74c851686c82763
+          path: baseline
+      - uses: actions/checkout@v4
+        with:
           ref: a2cbaea8d53c2d63174e6b32b4af81950f89740e
           path: candidate
       - uses: actions/setup-python@v5
@@ -75,12 +79,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.98.0
-      - name: Build GF revision with profiling symbols
+      - name: Build main and GF with profiling symbols
         env:
           CARGO_PROFILE_RELEASE_DEBUG: '1'
           CARGO_PROFILE_RELEASE_STRIP: none
           RUSTFLAGS: -C force-frame-pointers=yes
         run: |
+          cargo build --manifest-path baseline/Cargo.toml --locked --release
           cargo build --manifest-path candidate/Cargo.toml --locked --release
       - name: Obtain pinned corpus
         run: |
@@ -93,8 +98,10 @@ jobs:
           chmod +x .github/clos_perf_runner.py
           sudo sysctl -w kernel.perf_event_paranoid=-1
           unset NCL_CL_BENCH_SBCL_RESULTS NCL_CL_BENCH_CHECKPOINT
-          for variant in candidate; do
-            for label in methodcalls instantiate after complex fib; do
+          for round in 1 2 3; do
+            if [ "$round" -eq 2 ]; then variants=(candidate baseline); else variants=(baseline candidate); fi
+            for label in methodcalls instantiate; do
+              for variant in "${variants[@]}"; do
               case "$label" in
                 methodcalls) name=CLOS/methodcalls ;;
                 instantiate) name=CLOS/instantiate ;;
@@ -102,7 +109,7 @@ jobs:
                 complex) name=CLOS/complex-methods ;;
                 fib) name=EQL-SPECIALIZED-FIB ;;
               esac
-              prefix="$RUNNER_TEMP/clos-perf/$variant-$label"
+              prefix="$RUNNER_TEMP/clos-perf/$round-$variant-$label"
               export CLOS_PERF_NCL="$GITHUB_WORKSPACE/$variant/target/release/ncl"
               export CLOS_PERF_DATA="$prefix.data"
               export CLOS_STAGE_TRACE="$prefix.stages.jsonl"
@@ -117,6 +124,7 @@ jobs:
                 if [ "$phase" = prep ]; then start="$prep_start"; end="$body_start"; else start="$body_start"; end="$body_end"; fi
                 perf report --stdio --no-children --percent-limit 1 -g graph,1 --time "$start,$end" -i "$prefix.data" > "$prefix.$phase.self.txt"
                 perf report --stdio --children --percent-limit 1 -g graph,1 --time "$start,$end" -i "$prefix.data" > "$prefix.$phase.inclusive.txt"
+              done
               done
             done
           done

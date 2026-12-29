@@ -31,6 +31,40 @@ pub enum Peeked {
     Unavailable,
 }
 
+fn read_utf8(
+    mut next: impl FnMut() -> Result<Option<u8>, ObjectError>,
+) -> Result<Option<char>, ObjectError> {
+    let Some(first) = next()? else {
+        return Ok(None);
+    };
+    let width = match first {
+        0x00..=0x7f => 1,
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => return Err(ObjectError::Layout),
+    };
+    let mut bytes = [0_u8; 4];
+    bytes[0] = first;
+    for byte in bytes.iter_mut().take(width).skip(1) {
+        *byte = next()?.ok_or(ObjectError::Layout)?;
+    }
+    let text = std::str::from_utf8(&bytes[..width]).map_err(|_| ObjectError::Layout)?;
+    Ok(text.chars().next())
+}
+
+fn stdin_octet(ctx: &mut ThreadContext, state: Word) -> Result<Option<u8>, ObjectError> {
+    let mut byte = [0_u8; 1];
+    let count = std::io::Read::read(&mut std::io::stdin(), &mut byte)
+        .map_err(|_| ObjectError::Layout)?;
+    if count == 0 {
+        return Ok(None);
+    }
+    let pos = position(ctx, state, POSITION)?;
+    set_position(ctx, state, POSITION, pos.saturating_add(1))?;
+    Ok(Some(byte[0]))
+}
+
 fn leaf_character(ctx: &mut ThreadContext, stream: Stream) -> Result<Option<char>, ObjectError> {
     let state = stream_state(ctx, stream)?;
     ensure_open(ctx, state)?;
@@ -52,19 +86,13 @@ fn leaf_character(ctx: &mut ThreadContext, stream: Stream) -> Result<Option<char
             Ok(Some(character))
         }
         StreamKind::StandardInput | StreamKind::StandardTwoWay => {
-            let mut byte = [0_u8; 1];
-            let count = std::io::Read::read(&mut std::io::stdin(), &mut byte)
-                .map_err(|_| ObjectError::Layout)?;
-            if count == 0 {
-                return Ok(None);
-            }
-            let pos = position(ctx, state, POSITION)?;
-            set_position(ctx, state, POSITION, pos.saturating_add(1))?;
-            Ok(byte.first().copied().map(char::from))
+            read_utf8(|| stdin_octet(ctx, state))
         }
         StreamKind::FileInput | StreamKind::FileIo => {
-            let octets = crate::file::take_octets(ctx, state, 1)?;
-            Ok(octets.and_then(|octets| octets.first().copied().map(char::from)))
+            read_utf8(|| {
+                Ok(crate::file::take_octets(ctx, state, 1)?
+                    .and_then(|octets| octets.first().copied()))
+            })
         }
         StreamKind::Data => {
             let pos = position(ctx, state, POSITION)?;
@@ -105,6 +133,13 @@ pub fn leaf_next(
         if kind == StreamKind::StringInput {
             return Err(ObjectError::TypeError);
         }
+        if matches!(kind, StreamKind::StandardInput | StreamKind::StandardTwoWay) {
+            ensure_open(ctx, state)?;
+            let value = stdin_octet(ctx, state)?;
+            return Ok(value.map_or(Peeked::Eof, |byte| {
+                Peeked::Unit(Word::fixnum(i64::from(byte)))
+            }));
+        }
         if matches!(kind, StreamKind::FileInput | StreamKind::FileIo) {
             let value = crate::file::take_element(ctx, runtime, state)?;
             return Ok(value.map_or(Peeked::Eof, Peeked::Unit));
@@ -138,10 +173,24 @@ pub fn leaf_peek(
     Ok(result)
 }
 
-pub fn leaf_unread(ctx: &mut ThreadContext, stream: Stream) -> Result<(), ObjectError> {
+pub fn leaf_unread(
+    ctx: &mut ThreadContext,
+    stream: Stream,
+    character: Word,
+) -> Result<(), ObjectError> {
     let state = stream_state(ctx, stream)?;
     match state_kind(ctx, state)? {
-        StreamKind::StringInput | StreamKind::Data | StreamKind::FileInput | StreamKind::FileIo => {
+        StreamKind::FileInput | StreamKind::FileIo => {
+            let width = character
+                .as_character()
+                .and_then(char::from_u32)
+                .ok_or(ObjectError::TypeError)?
+                .len_utf8();
+            let pos = position(ctx, state, POSITION)?;
+            let previous = pos.checked_sub(width).ok_or(ObjectError::TypeError)?;
+            set_position(ctx, state, POSITION, previous)
+        }
+        StreamKind::StringInput | StreamKind::Data => {
             let pos = position(ctx, state, POSITION)?;
             let previous = pos.checked_sub(1).ok_or(ObjectError::TypeError)?;
             set_position(ctx, state, POSITION, previous)

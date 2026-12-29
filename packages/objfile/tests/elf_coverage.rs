@@ -26,6 +26,20 @@ fn object() -> ElfObject {
 }
 
 #[test]
+fn elf_symbol_references_output_section_index() {
+    let mut input = object();
+    input.sections[0].kind = ElfSectionKind::Metadata;
+    let bytes = input.write().expect("valid ELF");
+    let shoff = u64::from_le_bytes(bytes[40..48].try_into().expect("section offset")) as usize;
+    let symtab = u64::from_le_bytes(
+        bytes[shoff + 6 * 64 + 24..shoff + 6 * 64 + 32]
+            .try_into()
+            .expect("symbol offset"),
+    ) as usize;
+    assert_eq!(&bytes[symtab + 24 + 5..symtab + 24 + 8], &[0, 3, 0]);
+}
+
+#[test]
 fn elf_input_validation_rejects_bad_relocations() {
     let mut invalid_section = object();
     invalid_section.relocations.push(Relocation {

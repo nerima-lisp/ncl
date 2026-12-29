@@ -2,9 +2,45 @@ use super::{DeadCodeElimination, Module, Sccp};
 use crate::FunctionPass;
 use crate::tests_support::Fixture;
 use ncl_ir::{
-    Compare, Constant, Convert, FunctionBuilder, FunctionId, HandlerKind, HandlerRegion,
+    BlockId, Compare, Constant, Convert, FunctionBuilder, FunctionId, HandlerKind, HandlerRegion,
     HandlerRegionId, OpKind, Param, Prim, ScalarTypeHint, Terminator, Ty, ValueId,
 };
+
+fn add_normal_branches(
+    builder: &mut FunctionBuilder,
+    normal_branch: BlockId,
+    branches: [BlockId; 2],
+    join: BlockId,
+    normal: ValueId,
+) {
+    for block in branches {
+        builder.position_at(block).fixture();
+        builder
+            .push_op(
+                OpKind::LeaveHandler {
+                    region: HandlerRegionId(0),
+                },
+                &[],
+            )
+            .fixture();
+        builder
+            .terminate(Terminator::Jump {
+                target: join,
+                args: vec![normal],
+            })
+            .fixture();
+    }
+    builder.position_at(normal_branch).fixture();
+    builder
+        .terminate(Terminator::Branch {
+            condition: ValueId(0),
+            then_target: branches[0],
+            then_args: vec![],
+            else_target: branches[1],
+            else_args: vec![],
+        })
+        .fixture();
+}
 
 #[test]
 fn catch_result_is_not_folded_to_normal_return() {
@@ -73,33 +109,7 @@ fn catch_result_is_not_folded_to_normal_return() {
             args: vec![caught],
         })
         .fixture();
-    for block in [first, second] {
-        builder.position_at(block).fixture();
-        builder
-            .push_op(
-                OpKind::LeaveHandler {
-                    region: HandlerRegionId(0),
-                },
-                &[],
-            )
-            .fixture();
-        builder
-            .terminate(Terminator::Jump {
-                target: join,
-                args: vec![normal],
-            })
-            .fixture();
-    }
-    builder.position_at(normal_branch).fixture();
-    builder
-        .terminate(Terminator::Branch {
-            condition: ValueId(0),
-            then_target: first,
-            then_args: vec![],
-            else_target: second,
-            else_args: vec![],
-        })
-        .fixture();
+    add_normal_branches(&mut builder, normal_branch, [first, second], join, normal);
     builder.position_at(entry).fixture();
     builder
         .terminate(Terminator::Branch {

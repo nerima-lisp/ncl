@@ -34,6 +34,49 @@ fn standard_input_peek_preserves_multibyte_characters() {
 }
 
 #[test]
+fn standard_input_listen_sees_peeked_characters() {
+    assert_lisp_true(
+        r"(and (char= (peek-char) #\é) (listen *standard-input*) (char= (read-char) #\é))",
+        "é",
+    );
+}
+
+#[test]
+fn standard_input_clear_discards_a_peeked_character() {
+    assert_lisp_true(
+        r"(and (char= (peek-char) #\Q) (progn (clear-input) (char= (read-char) #\X)))",
+        "QX",
+    );
+}
+
+#[test]
+fn standard_input_listen_does_not_wait_for_input() {
+    let output = std::process::Command::new("python3")
+        .args([
+            "-I",
+            "-c",
+            r#"import subprocess,sys
+p = subprocess.Popen([sys.argv[1], '--eval', '(listen *standard-input*)'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+try:
+    p.wait(timeout=10)
+    out = p.stdout.read()
+    sys.stdout.buffer.write(out)
+    sys.stderr.buffer.write(p.stderr.read())
+    sys.exit(p.returncode)
+finally:
+    if p.poll() is None:
+        p.kill()
+        p.wait()
+"#,
+            env!("CARGO_BIN_EXE_ncl"),
+        ])
+        .output()
+        .expect("run nonblocking LISTEN");
+    assert!(output.status.success());
+    assert_eq!(output.stdout.trim_ascii(), b"NIL");
+}
+
+#[test]
 fn standard_input_unread_replays_the_last_character() {
     assert_lisp_true(
         r"(let ((c (read-char))) (and (char= c #\é) (progn (unread-char c) (char= (read-char) c)) (char= (read-char) #\Q)))",

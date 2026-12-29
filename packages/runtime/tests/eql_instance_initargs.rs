@@ -119,3 +119,24 @@ fn reinitialize_instance_separates_the_keys_of_one_instance() {
         );
     }
 }
+
+#[test]
+fn reinitialize_instance_calls_the_applicable_shared_initialize_after_method() {
+    check(
+        &[SHARED_INITIALIZE_NAMED],
+        &[
+            (
+                "(progn (setf *seen* nil) (reinitialize-instance *other* :a 1) *seen*)",
+                "NIL",
+            ),
+            (
+                "(progn (setf *seen* nil) (list (eq (reinitialize-instance *named* :extra 2) *named*) *seen*))",
+                "(T 2)",
+            ),
+            (
+                "(progn (setf *seen* nil) (reinitialize-instance *other* :a 3) *seen*)",
+                "NIL",
+            ),
+        ],
+    );
+}

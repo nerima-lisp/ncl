@@ -97,28 +97,7 @@ impl ElfObject {
             shstr.extend_from_slice(name.as_bytes());
             shstr.push(0);
         }
-        let mut symbols: Vec<ElfSymbol> =
-            self.symbols.iter().filter(|s| !s.global).cloned().collect();
-        let first_global = symbols
-            .len()
-            .checked_add(1)
-            .ok_or(ObjectError::InvalidField {
-                field: "symbol count",
-                value: u64::MAX,
-            })?;
-        symbols.extend(self.symbols.iter().filter(|s| s.global).cloned());
-        for relocation in &self.relocations {
-            if let SymbolRef::External(name) = &relocation.symbol
-                && !symbols.iter().any(|s| s.global && s.name == *name)
-            {
-                symbols.push(ElfSymbol {
-                    name: name.clone(),
-                    section: None,
-                    value: 0,
-                    global: true,
-                });
-            }
-        }
+        let (symbols, first_global) = prepare_symbols(self);
         let mut strtab = vec![0];
         let mut symbol_names = Vec::new();
         for symbol in &symbols {
@@ -180,6 +159,30 @@ impl ElfObject {
             machine,
         })
     }
+}
+
+fn prepare_symbols(object: &ElfObject) -> (Vec<ElfSymbol>, usize) {
+    let mut symbols: Vec<ElfSymbol> = object
+        .symbols
+        .iter()
+        .filter(|s| !s.global)
+        .cloned()
+        .collect();
+    let first_global = symbols.len() + 1;
+    symbols.extend(object.symbols.iter().filter(|s| s.global).cloned());
+    for relocation in &object.relocations {
+        if let SymbolRef::External(name) = &relocation.symbol
+            && !symbols.iter().any(|s| s.global && s.name == *name)
+        {
+            symbols.push(ElfSymbol {
+                name: name.clone(),
+                section: None,
+                value: 0,
+                global: true,
+            });
+        }
+    }
+    (symbols, first_global)
 }
 
 struct ElfFinish<'a> {

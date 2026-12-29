@@ -39,6 +39,18 @@ jobs:
           jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and (.[0].status | IN("passed", "failed", "error", "timeout"))' "$RUNNER_TEMP/profile/ansi.json" > /dev/null
           perf report --stdio --no-children --sort comm,dso,symbol -i "$RUNNER_TEMP/profile/ansi.data" > "$RUNNER_TEMP/profile/ansi-report.txt"
           perf report --stdio --children --sort comm,dso,symbol -i "$RUNNER_TEMP/profile/ansi.data" > "$RUNNER_TEMP/profile/ansi-callers.txt"
+      - name: Measure both policies without profiling
+        run: |
+          set -euo pipefail
+          for policy in safety-3 speed-3-safety-1; do
+            prefix="$RUNNER_TEMP/profile/$policy"
+            python3 .github/prof/m1_find_all_symbols.py baseline --policy "$policy" --source-revision "$GITHUB_SHA" --command "$SBCL_BIN --script" --cache-dir "$RUNNER_TEMP/ansi" --timeout 60 --jobs 1 --output-prefix "$prefix-sbcl" --report "$prefix-sbcl.json"
+            jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and .[0].status == "passed"' "$prefix-sbcl.json" > /dev/null
+            status=0
+            /usr/bin/time -f '%e' -o "$prefix-seconds.txt" python3 .github/prof/m1_find_all_symbols.py compare --policy "$policy" --source-revision "$GITHUB_SHA" --command "$GITHUB_WORKSPACE/target/release/ncl --load" --baseline "$prefix-sbcl.txt" --test FIND-ALL-SYMBOLS.1 --attempts 1 --cache-dir "$RUNNER_TEMP/ansi" --timeout 60 --jobs 1 --format json --output "$prefix.json" || status=$?
+            test "$status" -le 1
+            jq -e '.tests | length == 1 and .[0].name == "FIND-ALL-SYMBOLS.1" and (.[0].status | IN("passed", "failed", "error", "timeout"))' "$prefix.json" > /dev/null
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

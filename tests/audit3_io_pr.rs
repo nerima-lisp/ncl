@@ -1,4 +1,5 @@
 #![expect(clippy::expect_used, reason = "integration tests require the CLI")]
+//! Regressions for standard input, readable printing, and FORMAT output position.
 
 fn assert_lisp_true(source: &str, input: &str) {
     let output = std::process::Command::new("python3")

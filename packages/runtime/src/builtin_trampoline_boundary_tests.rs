@@ -127,7 +127,10 @@ fn rest_list_mixed_arguments_survive_gc_and_forwarding() -> Result<(), Box<dyn s
     assert_eq!(ncl_object::car(&runtime.context, list)?, low);
     let tail = ncl_object::cdr(&runtime.context, list)?;
     assert_eq!(ncl_object::car(&runtime.context, tail)?, text.get());
-    assert_eq!(ncl_object::string_ref(&runtime.context, text.get(), 1)?, 'y');
+    assert_eq!(
+        ncl_object::string_ref(&runtime.context, text.get(), 1)?,
+        'y'
+    );
     let tail = ncl_object::cdr(&runtime.context, tail)?;
     assert_eq!(ncl_object::car(&runtime.context, tail)?, high);
     assert_eq!(ncl_object::cdr(&runtime.context, tail)?, Word::NIL);

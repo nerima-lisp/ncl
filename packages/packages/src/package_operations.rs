@@ -89,11 +89,9 @@ impl PackageOperations for Package {
                         return Ok(false);
                     };
                     Self::from_word(*package).import(ctx, runtime, *name, symbol)?;
-                    let symbol =
-                        HashTable::from_word(get(ctx, *package, widetag::PACKAGE, INTERNAL)?)
-                            .get(ctx, *name)?
-                            .ok_or(ObjectError::Layout)?;
-                    symbol
+                    HashTable::from_word(get(ctx, *package, widetag::PACKAGE, INTERNAL)?)
+                        .get(ctx, *name)?
+                        .ok_or(ObjectError::Layout)?
                 };
                 ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {
                     HashTable::from_word(get(ctx, *package, widetag::PACKAGE, EXTERNAL)?)

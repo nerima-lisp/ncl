@@ -53,6 +53,21 @@ fn temporary(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn position_and_interactive_queries_reject_closed_or_invalid_streams() {
+    let mut lisp = Lisp::new();
+    let input = lisp.input("abc");
+    lisp.apply("CLOSE", &[input]);
+    lisp.rejects("FILE-POSITION", &[input]);
+
+    let name = lisp.symbol("COMMON-LISP-USER", "INVALID-SYNONYM-SOURCE");
+    let name_word = lisp.get(name);
+    ncl_object::set_symbol_value(&mut lisp.ctx, name_word, Word::fixnum(42)).unwrap();
+    let synonym = lisp.make("MAKE-SYNONYM-STREAM", &[name]);
+    lisp.rejects("FILE-POSITION", &[synonym]);
+    lisp.rejects("INTERACTIVE-STREAM-P", &[synonym]);
+}
+
+#[test]
 fn open_honors_existence_policies() {
     let mut lisp = Lisp::new();
     let file = temporary("open-policies");

@@ -246,6 +246,54 @@ fn class_memo_computes_for_an_invalid_class_without_storing_it() {
 }
 
 #[test]
+fn class_memo_rejects_a_malformed_generation_before_computing() {
+    let (runtime, mut ctx) = setup();
+    let class = class_without_slots(&runtime, &mut ctx);
+    runtime.register_library_word("%CLOS-CLASS-GENERATION", NUMBER);
+    let mut scope = ncl_object::Scope::new(&mut ctx);
+    let class = scope.root(ncl_object::Local::from_word(class));
+    let mut calls = 0;
+    let result = ncl_clos::class_memo(
+        &mut scope,
+        &runtime,
+        "%TEST-GENERATION",
+        &[],
+        class,
+        |scope| {
+            calls += 1;
+            Ok(scope.root(ncl_object::Local::from_word(Word::TRUE)))
+        },
+    );
+    assert!(matches!(result, Err(ObjectError::TypeError)));
+    assert_eq!(calls, 0);
+}
+
+#[test]
+fn class_memo_rejects_a_malformed_memo_property_before_computing() {
+    let (runtime, mut ctx) = setup();
+    let class = class_without_slots(&runtime, &mut ctx);
+    let mut scope = ncl_object::Scope::new(&mut ctx);
+    let class = scope.root(ncl_object::Local::from_word(class));
+    let key = scope.intern(&runtime, "NCL", "%TEST-BROKEN-MEMO").unwrap();
+    let key = scope.get(key).as_word();
+    ncl_object::set_symbol_plist(scope.context_mut(), key, NUMBER).unwrap();
+    let mut calls = 0;
+    let result = ncl_clos::class_memo(
+        &mut scope,
+        &runtime,
+        "%TEST-BROKEN-MEMO",
+        &[],
+        class,
+        |scope| {
+            calls += 1;
+            Ok(scope.root(ncl_object::Local::from_word(Word::TRUE)))
+        },
+    );
+    assert!(matches!(result, Err(ObjectError::TypeError)));
+    assert_eq!(calls, 0);
+}
+
+#[test]
 fn initialization_arguments_reject_an_odd_list_and_unknown_key() {
     let (runtime, mut ctx) = setup();
     let mut scope = ncl_object::Scope::new(&mut ctx);

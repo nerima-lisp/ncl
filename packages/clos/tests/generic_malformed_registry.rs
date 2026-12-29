@@ -197,3 +197,176 @@ fn generic_operations_reject_malformed_method_registries() -> Result<(), ObjectE
     }
     Ok(())
 }
+
+fn prepend_property<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: Handle<'ctx>,
+    key: Handle<'ctx>,
+    value: Handle<'ctx>,
+) -> Result<(), ObjectError> {
+    let original = ncl_object::symbol_plist(scope.context(), scope.get(name).as_word())?;
+    let original = scope.root::<Word>(Local::from_word(original));
+    let tail = scope.make_cons(runtime, value, original)?;
+    let plist = scope.make_cons(runtime, key, tail)?;
+    let [name, plist] = [name, plist].map(|handle| scope.get(handle).as_word());
+    ncl_object::set_symbol_plist(scope.context_mut(), name, plist)
+}
+
+#[test]
+fn allocation_rejects_a_bad_combination_order() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_clos::register(&runtime, &mut ctx)?;
+    let class = ncl_clos::make_class(
+        &mut ctx,
+        &runtime,
+        Word::NIL,
+        Word::NIL,
+        Word::NIL,
+        Word::NIL,
+    )?;
+    let mut scope = Scope::new(&mut ctx);
+    let class = scope.root::<Word>(Local::from_word(class));
+    let name = scope.intern(&runtime, "COMMON-LISP", "ALLOCATE-INSTANCE")?;
+    let key = scope.intern(&runtime, "NCL", "%CLOS-METHOD-COMBINATION")?;
+    let plus = scope.intern(&runtime, "COMMON-LISP", "+")?;
+    let bogus = scope.intern(&runtime, "KEYWORD", "BOGUS")?;
+    let nil = scope.root::<Word>(Local::from_word(Word::NIL));
+    let combination = list(&mut scope, &runtime, &[plus, bogus, nil])?;
+    prepend_property(&mut scope, &runtime, name, key, combination)?;
+    let class = scope.get(class).as_word();
+    assert_eq!(
+        call(
+            &runtime,
+            scope.context_mut(),
+            "COMMON-LISP",
+            "ALLOCATE-INSTANCE",
+            &[class]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    Ok(())
+}
+
+#[test]
+fn allocation_rejects_malformed_registry_and_entry() -> Result<(), ObjectError> {
+    for wrap in [false, true] {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        ncl_clos::register(&runtime, &mut ctx)?;
+        let class = ncl_clos::make_class(
+            &mut ctx,
+            &runtime,
+            Word::NIL,
+            Word::NIL,
+            Word::NIL,
+            Word::NIL,
+        )?;
+        let mut scope = Scope::new(&mut ctx);
+        let class = scope.root::<Word>(Local::from_word(class));
+        let name = scope.intern(&runtime, "COMMON-LISP", "ALLOCATE-INSTANCE")?;
+        let key = scope.intern(&runtime, "NCL", "%CLOS-METHODS")?;
+        let number = scope.root::<Word>(Local::from_word(Word::fixnum(5)));
+        let registry = if wrap {
+            list(&mut scope, &runtime, &[number])?
+        } else {
+            number
+        };
+        prepend_property(&mut scope, &runtime, name, key, registry)?;
+        let class = scope.get(class).as_word();
+        assert_eq!(
+            call(
+                &runtime,
+                scope.context_mut(),
+                "COMMON-LISP",
+                "ALLOCATE-INSTANCE",
+                &[class]
+            ),
+            Err(ObjectError::TypeError)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn ensure_generic_rejects_malformed_method_lambda_lists() -> Result<(), ObjectError> {
+    for malformed_entry in [false, true] {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        ncl_clos::register(&runtime, &mut ctx)?;
+        let mut scope = Scope::new(&mut ctx);
+        let name = scope.intern(&runtime, "COMMON-LISP", "ALLOCATE-INSTANCE")?;
+        let key = scope.intern(&runtime, "NCL", "%CLOS-METHODS")?;
+        let lambda_key = scope.intern(&runtime, "KEYWORD", "LAMBDA-LIST")?;
+        let parameter = scope.intern(&runtime, "NCL", "X")?;
+        let lambda = list(&mut scope, &runtime, &[parameter])?;
+        let nil = scope.root::<Word>(Local::from_word(Word::NIL));
+        let number = scope.root::<Word>(Local::from_word(Word::fixnum(5)));
+        let entry = if malformed_entry {
+            number
+        } else {
+            list(
+                &mut scope,
+                &runtime,
+                &[nil, nil, nil, nil, nil, nil, number],
+            )?
+        };
+        let registry = list(&mut scope, &runtime, &[entry])?;
+        prepend_property(&mut scope, &runtime, name, key, registry)?;
+        let args = [name, lambda_key, lambda].map(|handle| scope.get(handle).as_word());
+        assert_eq!(
+            call(
+                &runtime,
+                scope.context_mut(),
+                "COMMON-LISP",
+                "ENSURE-GENERIC-FUNCTION",
+                &args
+            ),
+            Err(ObjectError::TypeError)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn initialization_rejects_method_entries_without_a_lambda_list() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_clos::register(&runtime, &mut ctx)?;
+    let class = ncl_clos::make_class(
+        &mut ctx,
+        &runtime,
+        Word::NIL,
+        Word::NIL,
+        Word::NIL,
+        Word::NIL,
+    )?;
+    let mut scope = Scope::new(&mut ctx);
+    let class = scope.root::<Word>(Local::from_word(class));
+    let name = scope.intern(&runtime, "COMMON-LISP", "ALLOCATE-INSTANCE")?;
+    let key = scope.intern(&runtime, "NCL", "%CLOS-METHODS")?;
+    let nil = scope.root::<Word>(Local::from_word(Word::NIL));
+    let entry = list(&mut scope, &runtime, &[nil, nil, nil, nil, nil])?;
+    let registry = list(&mut scope, &runtime, &[entry])?;
+    prepend_property(&mut scope, &runtime, name, key, registry)?;
+    let arguments = scope.root_many(&[Local::from_word(scope.get(class).as_word())]);
+    assert!(matches!(
+        ncl_clos::accepted_initialization_arguments(
+            &mut scope,
+            &runtime,
+            vec![],
+            &[("ALLOCATE-INSTANCE", arguments)]
+        ),
+        Err(ObjectError::Layout)
+    ));
+    assert!(matches!(
+        ncl_clos::accepted_new_instance_arguments(&mut scope, &runtime, class, vec![]),
+        Err(ObjectError::Layout)
+    ));
+    Ok(())
+}

@@ -15,4 +15,3 @@ fn standard_combination_definition_keeps_its_namesake_macro() {
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(runtime.format_result(value), "(:MACRO-OK :INTEGER)");
 }
-

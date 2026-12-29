@@ -348,6 +348,28 @@ fn initialize_slots<'scope>(
     initargs: &HandleVec<'scope, Word>,
     values: &mut MultipleValues,
 ) -> Result<(), ObjectError> {
+    if scope.get(slot_names).as_word() == Word::NIL {
+        let class_word = scope.get(class).as_word();
+        let slots = class_slots(scope.context(), class_word)?;
+        let initargs = scope
+            .get_many(initargs)
+            .into_iter()
+            .map(Local::as_word)
+            .collect::<Vec<_>>();
+        let target = Instance::from_word(scope.get(instance).as_word());
+        for (index, slot) in slots.into_iter().enumerate() {
+            let keys = slot_keys(scope.context(), class_word, slot)?;
+            if let Some([_, value]) = initargs
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .find(|[key, _]| keys.contains(key))
+            {
+                write_slot(scope.context_mut(), target, index, *value)?;
+            }
+        }
+        return Ok(());
+    }
     let mut initializations = slot_initializations(scope, runtime, class)?;
     let known = scope.get(initializations).as_word();
     let slot_count = simple_vector_length(scope.context(), known)? / SLOT_INITIALIZATION_FIELDS;

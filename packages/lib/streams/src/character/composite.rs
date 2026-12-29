@@ -1,8 +1,8 @@
 use super::{
     ObjectError, ObjectRef, Peeked, Runtime, Stream, StreamKind, ThreadContext, Word, call_gray,
-    car, cdr, classify_object, ensure_open, gray_input, is_gray, leaf_next, leaf_peek, leaf_peek_available, leaf_unread,
-    require_finite, simple_vector_ref, simple_vector_set, stream_state, write_byte_to_leaf,
-    write_character_to_leaf,
+    car, cdr, classify_object, ensure_open, gray_input, is_gray, leaf_next, leaf_peek,
+    leaf_peek_available, leaf_unread, require_finite, simple_vector_ref, simple_vector_set,
+    stream_state, write_byte_to_leaf, write_character_to_leaf,
 };
 use crate::file::write_bytes;
 use ncl_object::{string_ref, symbol_value, with_root};
@@ -404,9 +404,9 @@ fn peek_impl(
             let input = component(ctx, stream, 1)?;
             peek_impl(ctx, runtime, input, blocking)
         }
-        StreamKind::Concatenated => {
-            first_available(ctx, stream, &mut |ctx, head| peek_impl(ctx, runtime, head, blocking))
-        }
+        StreamKind::Concatenated => first_available(ctx, stream, &mut |ctx, head| {
+            peek_impl(ctx, runtime, head, blocking)
+        }),
         StreamKind::Broadcast | StreamKind::Synonym => Err(ObjectError::TypeError),
         StreamKind::Data
         | StreamKind::FileInput

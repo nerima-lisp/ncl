@@ -16,7 +16,7 @@ pub fn register_initialization_builtins(
 ) -> Result<(), ObjectError> {
     for descriptor in builtin_descriptors() {
         if descriptor.name.as_str() != "UPDATE-INSTANCE"
-            && ncl_clos::initialization_generic_registered(&mut ctx, runtime, descriptor.name.as_str())?
+            && ncl_clos::initialization_generic_registered(ctx, runtime, descriptor.name.as_str())?
         {
             continue;
         }

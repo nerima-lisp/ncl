@@ -104,6 +104,7 @@ pub(super) fn make_package(
     let mut package_data = [Word::NIL, Word::NIL];
     with_rooted_words(ctx, &mut package_data, |ctx, package_data| {
         let mut use_packages = Vec::<HeapRootedWord>::new();
+        let mut seen_use = false;
         let mut index = 1;
         while index < args.len() {
             let key = args.get(index).ok_or(ObjectError::TypeError)?;
@@ -117,8 +118,11 @@ pub(super) fn make_package(
             }
             let key = string_designator_text(ctx, key)?;
             if key == "USE" {
-                let designators = list_items(ctx, value)?;
-                use_packages.extend(designated_packages(ctx, runtime, designators)?);
+                if !seen_use {
+                    let designators = list_items(ctx, value)?;
+                    use_packages.extend(designated_packages(ctx, runtime, designators)?);
+                    seen_use = true;
+                }
             } else if key == "DOCUMENTATION" {
                 if value != Word::NIL && !ncl_arrays::is_string(ctx, value) {
                     return Err(type_error(ctx, value, ObjectType::String));
@@ -130,17 +134,19 @@ pub(super) fn make_package(
             index += 2;
         }
         let mut index = 1;
+        let mut seen_nicknames = false;
         while index < args.len() {
             let key = args.get(index).ok_or(ObjectError::TypeError)?;
             let value = args.get(index + 1).ok_or(ObjectError::TypeError)?;
             let key = string_designator_text(ctx, key)?;
-            if key == "NICKNAMES" {
+            if key == "NICKNAMES" && !seen_nicknames {
                 append_package_nicknames(
                     ctx,
                     runtime,
                     std::slice::from_mut(&mut package_data[0]), // check-added-lines: allow(index) package_data is the fixed two-slot array above.
                     value,
                 )?;
+                seen_nicknames = true;
             }
             index += 2;
         }

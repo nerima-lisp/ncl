@@ -248,11 +248,13 @@ impl Runtime {
         let name = name.into();
         let mut class = class;
         with_root(ctx, &mut class, |context, class| {
-            let mut name = make_string(context, self, &name.chars().collect::<Vec<_>>())?;
-            with_root(context, &mut name, |context, name| {
-                let mut table = Self::table(&self.classes)?;
-                with_root(context, &mut table, |context, table| {
-                    HashTable::from_word(*table).insert(context, self, *name, *class)
+            self.with_class_generation_change(context, |context| {
+                let mut name = make_string(context, self, &name.chars().collect::<Vec<_>>())?;
+                with_root(context, &mut name, |context, name| {
+                    let mut table = Self::table(&self.classes)?;
+                    with_root(context, &mut table, |context, table| {
+                        HashTable::from_word(*table).insert(context, self, *name, *class)
+                    })
                 })
             })
         })

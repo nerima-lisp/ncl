@@ -12,9 +12,9 @@ mod name;
 use crate::error::ConditionError;
 pub use name::class_name_string;
 use ncl_object::{
-    Instance, Local, ObjectError, Runtime, Scope, ThreadContext, Word, car, cdr, instance_class,
-    make_cons, make_instance, make_simple_vector, make_string, simple_vector_length,
-    simple_vector_ref, simple_vector_set, string_length, string_ref,
+    HeapRootedWord, Instance, Local, ObjectError, Runtime, Scope, ThreadContext, Word, car, cdr,
+    instance_class, make_cons, make_instance, make_simple_vector, make_string,
+    simple_vector_length, simple_vector_ref, simple_vector_set, string_length, string_ref,
 };
 /// Index of the class name in a class descriptor.
 pub const NAME_SLOT: usize = 0;
@@ -385,9 +385,11 @@ pub fn wire_superclasses(
             }
         }
     }
-    let child_word = scope.get(child).as_word();
-    let value_word = scope.get(value).as_word();
-    simple_vector_set(scope.context_mut(), child_word, SUPERCLASS_SLOT, value_word)
+    let child = HeapRootedWord::new(scope.context(), scope.get(child).as_word())?;
+    let value = HeapRootedWord::new(scope.context(), scope.get(value).as_word())?;
+    runtime.with_class_generation_change(scope.context_mut(), |ctx| {
+        simple_vector_set(ctx, child.get(), SUPERCLASS_SLOT, value.get())
+    })
 }
 
 /// Link the registered condition hierarchy to the runtime's `T` class.

@@ -220,14 +220,65 @@ fn class_object_metaclass(
     runtime: &Runtime,
     object: Word,
 ) -> Result<Option<Word>, ObjectError> {
-    let Some(name) = class_object_metaclass_name(ctx, runtime, object)? else {
+    const CACHE: &str = "%CLOS-OBJECT-METACLASS";
+    if !matches!(classify_object(ctx, object), ObjectRef::SimpleVector(_)) {
+        return Ok(None);
+    }
+    let mut scope = Scope::new(ctx);
+    let object = scope.root::<Word>(Local::from_word(object));
+    let generation = runtime.library_word(CLASS_GENERATION_KEY_NAME)
+        .and_then(|cell| car(scope.context(), cell).ok());
+    let generation = generation.map(|word| scope.root::<Word>(Local::from_word(word)));
+    let object_word = scope.get(object).as_word();
+    if let (Some(generation), Some(cache)) = (generation, runtime.library_word(CACHE))
+        && simple_vector_length(scope.context(), object_word)? > CLASS_IDENTITY
+        && simple_vector_ref(scope.context(), cache, 0)? == scope.get(generation).as_word()
+        && simple_vector_ref(scope.context(), cache, 1)? == object_word
+        && simple_vector_ref(scope.context(), cache, 2)?
+            == simple_vector_ref(scope.context(), object_word, CLASS_IDENTITY)?
+    {
+        let kind = simple_vector_ref(scope.context(), object_word, CLASS_KIND)?;
+        let index = match kind {
+            kind if kind == Word::fixnum(0) => Some(3),
+            kind if kind == Word::fixnum(1) => Some(4),
+            Word::NIL | mop::FORWARD_REFERENCED_KIND => Some(5),
+            _ => None,
+        };
+        if let Some(index) = index {
+            let class = simple_vector_ref(scope.context(), cache, index)?;
+            if class != Word::NIL {
+                return Ok(Some(class));
+            }
+        }
+    }
+    let Some(name) = class_object_metaclass_name(scope.context_mut(), runtime, object_word)? else {
         return Ok(None);
     };
-    runtime
-        .class(ctx, name)
+    let class = runtime
+        .class(scope.context_mut(), name)
         .filter(|class| *class != Word::UNBOUND && *class != Word::fixnum(1)) // check-added-lines: allow(unbound) class registry placeholders
-        .map(Some)
-        .ok_or(ObjectError::Layout)
+        .ok_or(ObjectError::Layout)?;
+    let class = scope.root::<Word>(Local::from_word(class));
+    let object_word = scope.get(object).as_word();
+    if let Some(generation) = generation
+        && simple_vector_length(scope.context(), object_word)? > CLASS_IDENTITY
+        && has_class_identity(scope.context_mut(), runtime, object_word)?
+    {
+        let object_word = scope.get(object).as_word();
+        let identity = simple_vector_ref(scope.context(), object_word, CLASS_IDENTITY)?;
+        let mut words = vec![scope.get(generation).as_word(), object_word, identity];
+        for name in ["BUILT-IN-CLASS", "STRUCTURE-CLASS", "STANDARD-CLASS"] {
+            let metaclass = runtime.class(scope.context_mut(), name)
+                .filter(|class| *class != Word::UNBOUND && *class != Word::fixnum(1)) // check-added-lines: allow(unbound) class registry placeholders
+                .unwrap_or(Word::NIL);
+            words.push(metaclass);
+        }
+        let words = root_words(&mut scope, &words);
+        if let Ok(cache) = scope.make_simple_vector(runtime, &words) {
+            runtime.register_library_word(CACHE, scope.get(cache).as_word());
+        }
+    }
+    Ok(Some(scope.get(class).as_word()))
 }
 
 /// Whether `object` is a class object, even one that no longer has its name.

@@ -60,3 +60,44 @@ fn registering_a_name_again_replaces_its_word() {
     let word = runtime.library_word("NAME").unwrap();
     assert_eq!(text(&ctx, word), "second");
 }
+
+#[test]
+fn class_updates_invalidate_after_success_and_failure() {
+    let (runtime, mut ctx) = setup();
+    let generation = ncl_object::make_cons(&mut ctx, &runtime, Word::NIL, Word::NIL).unwrap();
+    let generation = ncl_object::HeapRootedWord::new(&ctx, generation).unwrap();
+    let cell = ncl_object::make_cons(&mut ctx, &runtime, generation.get(), Word::NIL).unwrap();
+    runtime.register_library_word("%CLOS-CLASS-GENERATION", cell);
+    let cell = ncl_object::HeapRootedWord::new(&ctx, cell).unwrap();
+    let before = ncl_object::car(&ctx, cell.get()).unwrap();
+    let before = ncl_object::HeapRootedWord::new(&ctx, before).unwrap();
+    runtime
+        .define_class(&mut ctx, "TEST-CLASS", Word::TRUE)
+        .unwrap();
+    let after = ncl_object::car(&ctx, cell.get()).unwrap();
+    assert_ne!(before.get(), after);
+    let after = ncl_object::HeapRootedWord::new(&ctx, after).unwrap();
+    let failed = runtime.with_class_generation_change(&mut ctx, |_| -> Result<(), _> {
+        Err(ncl_object::ObjectError::TypeError)
+    });
+    assert_eq!(failed, Err(ncl_object::ObjectError::TypeError));
+    assert_ne!(after.get(), ncl_object::car(&ctx, cell.get()).unwrap());
+}
+
+#[test]
+fn failed_generation_allocation_does_not_change_the_class_table() {
+    let (runtime, mut ctx) = setup();
+    let generation = ncl_object::make_cons(&mut ctx, &runtime, Word::NIL, Word::NIL).unwrap();
+    let generation = ncl_object::HeapRootedWord::new(&ctx, generation).unwrap();
+    let cell = ncl_object::make_cons(&mut ctx, &runtime, generation.get(), Word::NIL).unwrap();
+    runtime.register_library_word("%CLOS-CLASS-GENERATION", cell);
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(0)
+        .unwrap();
+    let result = runtime.define_class(&mut ctx, "TEST-CLASS", Word::TRUE);
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)
+        .unwrap();
+    assert!(result.is_err());
+    assert_eq!(runtime.class(&mut ctx, "TEST-CLASS"), None);
+}

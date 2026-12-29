@@ -4,6 +4,46 @@ use ncl_runtime::Runtime;
 use ncl_sys::Word;
 
 #[test]
+fn warm_dispatch_observes_condition_class_redefinitions() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(define-condition ncl-condition-a (error) ())",
+        "(define-condition ncl-condition-b (error) ())",
+        "(define-condition ncl-condition-child (ncl-condition-a) ())",
+        "(defgeneric ncl-condition-probe (object))",
+        "(defmethod ncl-condition-probe ((object ncl-condition-a)) :a)",
+        "(defmethod ncl-condition-probe ((object ncl-condition-b)) :b)",
+        "(defparameter *ncl-old-condition* (make-condition 'ncl-condition-child))",
+        "(ncl-condition-probe *ncl-old-condition*)",
+        "(ncl-condition-probe *ncl-old-condition*)",
+        "(define-condition ncl-condition-child (ncl-condition-b) ())",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let form = "(let ((new (make-condition 'ncl-condition-child))) \
+        (and (eq (ncl-condition-probe *ncl-old-condition*) :a) \
+             (eq (ncl-condition-probe new) :b)))";
+    assert_eq!(
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}")),
+        Word::TRUE
+    );
+    runtime
+        .eval("(define-condition ncl-condition-child (ncl-condition-b) ())")
+        .unwrap_or_else(|error| panic!("redefinition: {error}"));
+    let form = "(eq (ncl-condition-probe (make-condition 'ncl-condition-child)) :b)";
+    assert_eq!(
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}")),
+        Word::TRUE
+    );
+}
+
+#[test]
 fn make_instance_works_with_standard_packages_locked() {
     for package in ["COMMON-LISP", "NCL-MOP", "KEYWORD"] {
         for warm in [false, true] {

@@ -242,7 +242,7 @@ fn resolve_class(
     Err(type_error(ctx, value, ObjectType::SimpleVector))
 }
 
-fn make_instance_builtin(
+pub fn make_instance_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
@@ -252,19 +252,8 @@ fn make_instance_builtin(
     let supplied = rooted_initargs(&mut scope, args, 1)?;
     let class: Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
     let requested_class = scope.get(class).as_word();
-    let named_class = matches!(
-        classify_object(scope.context(), requested_class),
-        ObjectRef::Symbol(_)
-    );
     let class_word = resolve_class(scope.context_mut(), runtime, requested_class)?;
     let class: Handle<'_, Word> = scope.root(Local::from_word(class_word));
-    if named_class {
-        let arguments = rooted_arguments(&mut scope, &[class], &supplied);
-        return call_common_lisp(&mut scope, runtime, "MAKE-INSTANCE", &arguments, values);
-    }
-    if !ncl_clos::class_is_instantiable_cached(&mut scope, runtime, class)? {
-        return Err(ObjectError::TypeError);
-    }
     let supplied_words = supplied
         .iter()
         .map(|handle| scope.get(*handle).as_word())
@@ -313,7 +302,7 @@ fn make_instance_builtin(
     Ok(scope.get(instance_handle).as_word())
 }
 
-fn initialize_instance_builtin(
+pub fn initialize_instance_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
@@ -331,7 +320,7 @@ fn initialize_instance_builtin(
     Ok(scope.get(instance_handle).as_word())
 }
 
-fn shared_initialize_builtin(
+pub fn shared_initialize_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,

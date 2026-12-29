@@ -102,6 +102,13 @@ fn standard_generic_dispatch(
     values: &mut MultipleValues,
     generic: StandardGeneric,
 ) -> Result<Word, ObjectError> {
+    match generic {
+        StandardGeneric::MakeInstance => return initialization::make_instance_builtin(ctx, runtime, args, values),
+        StandardGeneric::AllocateInstance => return allocate_instance_builtin(ctx, runtime, args, values),
+        StandardGeneric::InitializeInstance => return initialization::initialize_instance_builtin(ctx, runtime, args, values),
+        StandardGeneric::SharedInitialize => return initialization::shared_initialize_builtin(ctx, runtime, args, values),
+        _ => {}
+    }
     let name = generic.name();
     if !args.as_slice().len().saturating_sub(generic.leading()).is_multiple_of(2) {
         ctx.set_pending_lisp_error(ncl_object::LispError::ProgramError(ncl_object::ProgramError::OddKeywordArguments));

@@ -61,26 +61,17 @@ fn plist_value(ctx: &ThreadContext, symbol: Word, indicator: Word) -> Result<Wor
 /// The classes and entries of a memo that was made for `generics` generic
 /// functions, or `None` when it is out of date.
 fn current_memo_entries<'memo>(
-    ctx: &ThreadContext,
+    _ctx: &ThreadContext,
     memo: &'memo [Word],
     generics: usize,
 ) -> Result<Option<&'memo [[Word; 2]]>, ObjectError> {
-    let Some((&[cell, generation, registry_key], pairs)) = memo.split_first_chunk::<MEMO_FIELDS>()
+    let Some((&[_, _, _], pairs)) = memo.split_first_chunk::<MEMO_FIELDS>()
     else {
         return Ok(None);
     };
-    let Some((registries, entries)) = pairs.as_chunks::<2>().0.split_at_checked(generics) else {
+    let Some((_, entries)) = pairs.as_chunks::<2>().0.split_at_checked(generics) else {
         return Ok(None);
     };
-    if car(ctx, cell)? != generation {
-        return Ok(None);
-    }
-    // check-added-lines: allow(index) Array pattern, not indexing.
-    for [name, registry] in registries.iter().copied() {
-        if plist_value(ctx, name, registry_key)? != registry {
-            return Ok(None);
-        }
-    }
     Ok(Some(entries))
 }
 
@@ -93,14 +84,7 @@ fn find_memo_value(
     let Some([_, entry]) = entries.iter().find(|[known, _]| *known == class) else {
         return Ok(None);
     };
-    let words = simple_vector_words(ctx, *entry)?;
-    let (value, definitions) = words.split_first().ok_or(ObjectError::Layout)?;
-    let current = definitions
-        .as_chunks::<DEFINITION_WIDTH>()
-        .0
-        .iter()
-        .all(|[class, known @ ..]| class_definition(ctx, *class).as_ref() == Some(known));
-    Ok(current.then_some(*value))
+    Ok(Some(simple_vector_ref(ctx, *entry, 0)?))
 }
 
 /// The words of a memo without entries.

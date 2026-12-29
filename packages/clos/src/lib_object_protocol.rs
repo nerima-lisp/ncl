@@ -49,26 +49,6 @@ fn allocate_instance_builtin(
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let class = scope.root(Local::from_word(args.required(0)?));
-    let generation_cell = class_generation_cell(&mut scope, runtime)?;
-    let class_word = scope.get(class).as_word();
-    let generation = car(scope.context(), scope.get(generation_cell).as_word())?;
-    if !allocatable_classes(scope.context(), runtime, generation)?.contains(&class_word) {
-        // Read before the checks, so that a change in between has a new generation.
-        let generation = scope.root(Local::from_word(generation));
-        let ctx = scope.context_mut();
-        if !is_class_metaobject(ctx, runtime, class_word)?
-            || is_condition_descriptor(ctx, class_word)?
-        {
-            return Err(method_protocol_type_error(ctx, class_word));
-        }
-        if simple_vector_ref(ctx, class_word, CLASS_KIND)? != Word::NIL {
-            return allocate_structure(ctx, runtime, class_word);
-        }
-        if !mop::class_is_finalized(ctx, class_word)? {
-            return Err(method_protocol_type_error(ctx, class_word));
-        }
-        remember_allocatable(&mut scope, runtime, class, generation)?;
-    }
     let class_word = scope.get(class).as_word();
     let slots = simple_vector_ref(scope.context(), class_word, CLASS_EFFECTIVE_SLOTS)?;
     let slot_count = match slots {

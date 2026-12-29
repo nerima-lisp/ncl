@@ -1,0 +1,74 @@
+name: M1 GF direct-path probe
+on:
+  push:
+    branches: [lane/m1-gf-plan-probe]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: e6373949682a84dadbb6f163986e057a7575ff35
+          path: baseline
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build both versions
+        run: |
+          set -euo pipefail
+          for version in baseline candidate; do
+            cargo build --manifest-path "$version/Cargo.toml" --locked --release
+          done
+      - name: Measure five alternating pairs
+        run: |
+          set -euo pipefail
+          corpus="$(PYTHONPATH=candidate/scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          mkdir -p "$RUNNER_TEMP/gf-probe"
+          for round in 1 2 3 4 5; do
+            for version in baseline candidate; do
+              python3 candidate/conformance/cl-bench/driver_supervisor.py \
+                --engine ncl --runner "$GITHUB_WORKSPACE/$version/target/release/ncl" \
+                --driver candidate/conformance/cl-bench/ncl-driver.lisp --cwd "$corpus" \
+                --runs 1 --minimum-sample-seconds 0.1 --child-timeout-seconds 300 \
+                --include-sample-metadata CLOS/simple-instantiate \
+                > "$RUNNER_TEMP/gf-probe/$version-$round.json"
+            done
+          done
+          python3 - "$RUNNER_TEMP/gf-probe" <<'PY'
+          import json, math, statistics, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          data = {}
+          for version in ("baseline", "candidate"):
+              data[version] = []
+              for round in range(1, 6):
+                  report = json.loads((root / f"{version}-{round}.json").read_text())
+                  row = report["benchmarks"]["CLOS/simple-instantiate"]
+                  if row["status"] != "passed" or len(row["times"]) != 1:
+                      raise ValueError(f"{version} {round}: invalid result")
+                  sample = row["times"][0]
+                  metadata = row["sample_metadata"][0]
+                  if isinstance(sample, bool) or not isinstance(sample, (int, float)) or not math.isfinite(sample) or sample <= 0:
+                      raise ValueError(f"{version} {round}: invalid sample")
+                  if not math.isclose(sample, metadata["duration_seconds"] / metadata["repetitions"], rel_tol=1e-6, abs_tol=1e-12):
+                      raise ValueError(f"{version} {round}: sample and duration disagree")
+                  data[version].append(sample)
+          result = {"values": data, "median_ratio": statistics.median(data["candidate"]) / statistics.median(data["baseline"])}
+          (root / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
+          print(json.dumps(result, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-gf-plan-probe
+          path: ${{ runner.temp }}/gf-probe/
+          if-no-files-found: error

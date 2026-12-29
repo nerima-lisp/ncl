@@ -51,7 +51,7 @@ instrument = r'''
                       (incf common-lisp-user::*walk-body-count*)
                       (let ((start (get-internal-real-time)))
                         (prog1 (funcall body)
-                          (incf common-lisp-user::*walk-body-ticks* (- (get-internal-real-time) start))))))))))
+                          (incf common-lisp-user::*walk-body-ticks* (- (get-internal-real-time) start)))))))))))
 '''
 sbcl_gc = r'''
 (format *error-output* "WALK_SBCL_GC ~D ~D~%" sb-ext:*gc-real-time* internal-time-units-per-second)

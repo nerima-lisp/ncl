@@ -1,0 +1,121 @@
+name: M1 GF performance cause
+on:
+  push:
+    branches: [lane/m1-gf-perf-cause]
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: '2'
+      CARGO_PROFILE_RELEASE_STRIP: none
+      RUSTFLAGS: '-C force-frame-pointers=yes'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: e6373949682a84dadbb6f163986e057a7575ff35
+          path: baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: cbc8c8c84d4affed34d86874f1b031a3fb4a1649
+          path: candidate
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build uninstrumented releases
+        id: build
+        run: |
+          set -euo pipefail
+          for version in baseline candidate; do
+            cargo build --manifest-path "$version/Cargo.toml" --locked --release
+          done
+      - name: Prepare benchmark source
+        id: corpus
+        run: |
+          set -euo pipefail
+          corpus="$(PYTHONPATH=candidate/scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          printf '%s\n' "$corpus" > "$RUNNER_TEMP/corpus-path"
+          mkdir -p "$RUNNER_TEMP/gf-cause"
+          chmod +x .github/gf-perf/runner.sh
+          python3 - "$corpus" > "$RUNNER_TEMP/gf-cause/benchmark-source.txt" <<'PY'
+          import sys
+          from pathlib import Path
+          for path in Path(sys.argv[1]).glob('*.lisp'):
+              lines = path.read_text(errors='replace').splitlines()
+              for index, line in enumerate(lines):
+                  if 'make-instances/simple' in line.lower() or 'simple-instantiate' in line.lower():
+                      print(f'{path.name}:{index + 1}')
+                      print('\n'.join(lines[max(0, index - 3):index + 12]))
+          PY
+      - name: Profile both versions in one job
+        run: |
+          set -euo pipefail
+          command -v perf
+          perf --version
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          corpus="$(cat "$RUNNER_TEMP/corpus-path")"
+          for version in baseline candidate; do
+            GF_NCL="$GITHUB_WORKSPACE/$version/target/release/ncl" GF_MODE=perf GF_OUTPUT="$RUNNER_TEMP/gf-cause/$version.perf.data" \
+              python3 candidate/conformance/cl-bench/driver_supervisor.py \
+              --engine ncl --runner "$GITHUB_WORKSPACE/.github/gf-perf/runner.sh" \
+              --driver candidate/conformance/cl-bench/ncl-driver.lisp --cwd "$corpus" \
+              --runs 30 --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 \
+              --include-sample-metadata CLOS/simple-instantiate \
+              > "$RUNNER_TEMP/gf-cause/$version-profile.json"
+            perf report --stdio --no-children --sort dso,symbol --percent-limit 0 -i "$RUNNER_TEMP/gf-cause/$version.perf.data" > "$RUNNER_TEMP/gf-cause/$version-self.txt"
+            perf report --stdio --children --sort dso,symbol --percent-limit 0 -i "$RUNNER_TEMP/gf-cause/$version.perf.data" > "$RUNNER_TEMP/gf-cause/$version-inclusive.txt"
+            perf script -i "$RUNNER_TEMP/gf-cause/$version.perf.data" > "$RUNNER_TEMP/gf-cause/$version-stacks.txt"
+          done
+      - name: Measure three complete scoreboard workloads
+        if: ${{ always() && steps.build.outcome == 'success' && steps.corpus.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          corpus="$(cat "$RUNNER_TEMP/corpus-path")"
+          for benchmark in EQL-SPECIALIZED-FIB STAK MRG32K3A; do
+            for version in baseline candidate; do
+              python3 candidate/conformance/cl-bench/driver_supervisor.py \
+                --engine ncl --runner "$GITHUB_WORKSPACE/$version/target/release/ncl" \
+                --driver candidate/conformance/cl-bench/ncl-driver.lisp --cwd "$corpus" \
+                --minimum-sample-seconds 0.000001 --child-timeout-seconds 900 \
+                --include-sample-metadata "$benchmark" \
+                > "$RUNNER_TEMP/gf-cause/$benchmark-$version.json"
+            done
+          done
+      - name: Build temporary counter instrumentation
+        id: counters
+        if: ${{ always() && steps.build.outcome == 'success' && steps.corpus.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          for version in baseline candidate; do
+            python3 .github/gf-perf/instrument.py "$version" "$version"
+            CARGO_TARGET_DIR="$GITHUB_WORKSPACE/$version/target-counter" cargo build --manifest-path "$version/Cargo.toml" --locked --release
+          done
+      - name: Count differences between one and two benchmark runs
+        if: ${{ always() && steps.counters.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          corpus="$(cat "$RUNNER_TEMP/corpus-path")"
+          for version in baseline candidate; do
+            for runs in 1 2; do
+              GF_NCL="$GITHUB_WORKSPACE/$version/target-counter/release/ncl" GF_MODE=counters GF_OUTPUT="$RUNNER_TEMP/gf-cause/counter-$version-$runs.txt" \
+                python3 candidate/conformance/cl-bench/driver_supervisor.py \
+                --engine ncl --runner "$GITHUB_WORKSPACE/.github/gf-perf/runner.sh" \
+                --driver candidate/conformance/cl-bench/ncl-driver.lisp --cwd "$corpus" \
+                --runs "$runs" --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 \
+                --include-sample-metadata CLOS/simple-instantiate \
+                > "$RUNNER_TEMP/gf-cause/counter-$version-$runs.json"
+            done
+          done
+          python3 .github/gf-perf/summarize.py "$RUNNER_TEMP/gf-cause"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-gf-perf-cause
+          path: ${{ runner.temp }}/gf-cause/
+          if-no-files-found: error

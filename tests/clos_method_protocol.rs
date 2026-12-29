@@ -19,6 +19,23 @@ fn assert_eval(source: &str, expected: &str) {
 }
 
 #[test]
+fn audit3_methods_keep_the_class_captured_at_definition() {
+    assert_eval(
+        "(progn
+           (defclass original () ())
+           (defclass replacement () ())
+           (defgeneric class-binding-probe (x))
+           (defmethod class-binding-probe ((x t)) :other)
+           (defmethod class-binding-probe ((x original)) :original)
+           (let ((old (make-instance 'original))
+                 (new (make-instance 'replacement)))
+             (setf (find-class 'original) (find-class 'replacement))
+             (list (class-binding-probe old) (class-binding-probe new))))",
+        "(:ORIGINAL :OTHER)",
+    );
+}
+
+#[test]
 fn allocate_instance_leaves_every_slot_unbound() {
     // CLHS ALLOCATE-INSTANCE: the new instance's slots are not initialized.
     assert_eval(

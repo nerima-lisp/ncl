@@ -71,8 +71,7 @@ fn is_class_name<'ctx>(
     )
 }
 
-/// The class designator of a registry entry `(parameter designator [class])`:
-/// the recorded class once the designator no longer names one.
+/// The class designator of a registry entry `(parameter designator [class])`.
 fn specializer_designator(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -83,11 +82,7 @@ fn specializer_designator(
     let Some(class) = fields.get(2).copied() else {
         return Ok(designator);
     };
-    Ok(if lookup_class_designator(ctx, runtime, designator)?.is_some() {
-        designator
-    } else {
-        class
-    })
+    class_designator(ctx, runtime, class)
 }
 
 /// Whether `designator` is the class T, by name or as an object.

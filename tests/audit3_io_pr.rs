@@ -140,3 +140,36 @@ fn format_fresh_line_handles_disagreeing_broadcast_positions() {
         "",
     );
 }
+
+#[test]
+fn format_fresh_line_keeps_initial_stdout_at_line_start() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ncl"))
+        .args(["--eval", r#"(progn (format t "~&x") nil)"#])
+        .output()
+        .expect("run FORMAT on stdout");
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"xNIL\n");
+}
+
+#[test]
+fn format_fresh_line_keeps_new_file_at_line_start() {
+    let directory = std::env::temp_dir().join(format!("ncl-format-file-{}", std::process::id()));
+    std::fs::create_dir(&directory).expect("create fixture directory");
+    let path = directory.join("output");
+    let source = format!(
+        r#"(with-open-file (s "{}" :direction :output) (format s "~&x"))"#,
+        path.display()
+    );
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ncl"))
+        .args(["--eval", &source])
+        .output()
+        .expect("run FORMAT on file");
+    let contents = std::fs::read(&path);
+    std::fs::remove_dir_all(&directory).expect("remove fixture directory");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(contents.expect("read output"), b"x");
+}

@@ -2,6 +2,8 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 mod builtin_trampoline;
+#[cfg(test)]
+mod gray_listen_rooting_tests;
 mod compile;
 #[cfg(test)]
 mod constant_tests;

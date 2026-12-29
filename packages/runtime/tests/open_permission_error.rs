@@ -12,7 +12,7 @@ fn missing_policy_does_not_hide_permission_errors() {
     let path = directory.join("file");
     std::fs::write(&path, b"content").unwrap_or_else(|error| panic!("fixture: {error}"));
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
-    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0))
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o000))
         .unwrap_or_else(|error| panic!("permissions: {error}"));
     let metadata = std::fs::metadata(&path);
     let source = format!(

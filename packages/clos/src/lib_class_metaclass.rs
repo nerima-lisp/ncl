@@ -111,9 +111,8 @@ fn class_object_metaclass(
             words.push(metaclass);
         }
         let words = root_words(&mut scope, &words);
-        if let Ok(cache) = scope.make_simple_vector(runtime, &words) {
-            runtime.register_library_word(CACHE, scope.get(cache).as_word());
-        }
+        let cache = scope.make_simple_vector(runtime, &words)?;
+        runtime.register_library_word(CACHE, scope.get(cache).as_word());
     }
     Ok(Some(scope.get(class).as_word()))
 }

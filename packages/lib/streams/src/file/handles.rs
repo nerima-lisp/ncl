@@ -91,6 +91,73 @@ mod tests {
     use super::{insert, lookup, remove};
 
     #[test]
+    fn poisoned_table_rejects_new_file_streams() {
+        const CHILD: &str = "NCL_POISONED_HANDLE_TABLE_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let runtime =
+                ncl_object::Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+            let mut ctx = ncl_object::ThreadContext::new();
+            let path =
+                std::env::current_exe().unwrap_or_else(|error| panic!("executable: {error}"));
+            let file = std::fs::File::open(path).unwrap_or_else(|error| panic!("open: {error}"));
+            let worker = std::thread::spawn(|| {
+                let _guard = super::handles()
+                    .lock()
+                    .unwrap_or_else(|error| panic!("lock: {error}"));
+                panic!("poison the isolated handle table");
+            });
+            assert!(worker.join().is_err());
+            let attributes = super::super::FileAttributes {
+                pathname: ncl_object::Word::NIL,
+                direction: ncl_object::Word::NIL,
+                element_type: ncl_object::Word::NIL,
+                external_format: ncl_object::Word::NIL,
+            };
+            let spec = super::super::FileStreamSpec {
+                path: "isolated",
+                kind: super::super::StreamKind::FileInput,
+                closed: false,
+                position: 0,
+                element: 0,
+                contents: &[],
+                interactive: false,
+                file: Some(file),
+            };
+            assert!(matches!(
+                super::super::make_file_stream(&mut ctx, &runtime, attributes, spec),
+                Err(ncl_object::ObjectError::Layout)
+            ));
+            return;
+        }
+        let mut child = std::process::Command::new(
+            std::env::current_exe().unwrap_or_else(|error| panic!("executable: {error}")),
+        )
+        .args([
+            "--exact",
+            "file::handles::tests::poisoned_table_rejects_new_file_streams",
+        ])
+        .env(CHILD, "1")
+        .spawn()
+        .unwrap_or_else(|error| panic!("spawn: {error}"));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let Some(status) = child
+                .try_wait()
+                .unwrap_or_else(|error| panic!("wait: {error}"))
+            {
+                assert!(status.success());
+                break;
+            }
+            if std::time::Instant::now() >= deadline {
+                child.kill().unwrap_or_else(|error| panic!("kill: {error}"));
+                child.wait().unwrap_or_else(|error| panic!("wait: {error}"));
+                panic!("poisoned handle test timed out");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
     fn stale_epoch_and_closed_handle_never_reach_a_live_file() {
         let path = std::env::current_exe().unwrap_or_else(|error| panic!("executable: {error}"));
         let file = std::fs::File::open(path).unwrap_or_else(|error| panic!("open: {error}"));

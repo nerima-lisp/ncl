@@ -98,6 +98,32 @@ fn malformed_handle_identifiers_reject_io_without_touching_the_file() {
 }
 
 #[test]
+fn reading_a_write_only_handle_reports_error_and_keeps_it_usable() {
+    let mut lisp = Lisp::new();
+    let file = temporary("write-only-handle-read-error");
+    std::fs::write(&file, b"original").unwrap();
+    let path = lisp.string(file.to_str().unwrap());
+    let stream = lisp
+        .open(path, &[("DIRECTION", "OUTPUT"), ("IF-EXISTS", "OVERWRITE")])
+        .unwrap();
+    let stream = lisp.keep(stream);
+    for input_kind in [-5, -15] {
+        let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(stream))).unwrap();
+        simple_vector_set(&mut lisp.ctx, state, 0, Word::fixnum(input_kind)).unwrap();
+        lisp.rejects("READ-CHAR", &[stream]);
+        lisp.rejects("READ-BYTE", &[stream]);
+        assert_eq!(std::fs::read(&file).unwrap(), b"original");
+    }
+    let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(stream))).unwrap();
+    simple_vector_set(&mut lisp.ctx, state, 0, Word::fixnum(-4)).unwrap();
+    let letter = lisp.word(character('X'));
+    assert_eq!(lisp.apply("WRITE-CHAR", &[letter, stream]), character('X'));
+    assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
+    assert_eq!(std::fs::read(&file).unwrap(), b"Xriginal");
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn open_honors_existence_policies() {
     let mut lisp = Lisp::new();
     let file = temporary("open-policies");
@@ -799,6 +825,39 @@ fn a_state_without_a_kind_is_refused() {
         let stream = ncl_streams::Stream::from_word(lisp.get(stream));
         assert!(ncl_lib_streams::character::stream_class(&lisp.ctx, stream).is_err());
     }
+}
+
+#[test]
+fn line_position_rejects_a_string_output_with_missing_storage() {
+    let mut lisp = Lisp::new();
+    let stream = lisp.raw_stream(&[Word::fixnum(-2), Word::fixnum(0)]);
+    let stream = Stream::from_word(lisp.get(stream));
+    assert!(
+        ncl_lib_streams::character::known_output_line_start(
+            &mut lisp.ctx,
+            &lisp.runtime,
+            stream,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn file_string_length_rejects_a_malformed_character_without_writing() {
+    let mut lisp = Lisp::new();
+    let stream = lisp.output();
+    let text = lisp.string("abc");
+    let word = lisp.get(text);
+    lisp.ctx
+        .write_object_slot(word, ncl_object::string_offset::DATA, Word::fixnum(1))
+        .unwrap();
+    lisp.rejects("FILE-STRING-LENGTH", &[stream, text]);
+    let word = lisp.get(text);
+    lisp.ctx
+        .write_object_slot(word, ncl_object::string_offset::DATA, character('a'))
+        .unwrap();
+    assert_eq!(lisp.apply("FILE-STRING-LENGTH", &[stream, text]), Word::fixnum(3));
+    assert_eq!(lisp.written(stream), "");
 }
 
 #[test]

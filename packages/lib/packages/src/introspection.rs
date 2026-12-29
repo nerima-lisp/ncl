@@ -22,6 +22,8 @@ use ncl_object::{
     Package, Parameter, ParameterType, Runtime, ThreadContext, Word, classify_object,
 };
 use ncl_packages::PackageListOperations;
+#[cfg(test)]
+use ncl_packages::PackageOperations;
 use std::collections::HashSet;
 
 fn with_rooted_words<T>(

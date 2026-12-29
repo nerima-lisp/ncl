@@ -184,7 +184,7 @@ fn finish_elf(finish: ElfFinish<'_>) -> Result<Vec<u8>, ObjectError> {
         let mut entry = [0; 24];
         entry[0..4].copy_from_slice(&symbol_names[index].to_le_bytes());
         entry[4] = if symbol.global { 0x10 } else { 0 };
-        entry[5] = symbol_section(object, symbol);
+        entry[6..8].copy_from_slice(&u16::from(symbol_section(object, symbol)).to_le_bytes());
         entry[8..16].copy_from_slice(&symbol.value.to_le_bytes());
         symtab.extend_from_slice(&entry);
     }
@@ -416,8 +416,12 @@ const fn elf_type(kind: RelocKind, machine: u16) -> Result<u32, ObjectError> {
 fn symbol_section(object: &ElfObject, symbol: &ElfSymbol) -> u8 {
     symbol
         .section
-        .and_then(|id| object.sections.iter().position(|s| s.id == id))
-        .map_or(0, |index| u8::try_from(index + 1).unwrap_or(0))
+        .and_then(|id| object.sections.iter().find(|section| section.id == id))
+        .map_or(0, |section| match section.kind {
+            ElfSectionKind::Text => 1,
+            ElfSectionKind::Rodata => 2,
+            ElfSectionKind::Metadata => 3,
+        })
 }
 fn align(bytes: &mut Vec<u8>, alignment: usize) {
     let padding = (alignment - bytes.len() % alignment) % alignment;

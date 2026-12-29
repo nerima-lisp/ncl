@@ -55,6 +55,19 @@ impl StructureRegistry {
 }
 
 impl crate::Runtime {
+    /// Return the qualified and unqualified registry keys for a symbol.
+    ///
+    /// # Errors
+    /// Returns an object error if the symbol or its package cannot be read.
+    pub fn structure_class_names(
+        &self,
+        ctx: &ThreadContext,
+        symbol: Word,
+    ) -> Result<(String, String), ObjectError> {
+        let name = StructureSymbol::from_word(ctx, symbol)?;
+        Ok((name.qualified_name(), name.name))
+    }
+
     /// Decide from layout numbers whether an object of `layout` is of the
     /// structure type named `symbol`.
     ///

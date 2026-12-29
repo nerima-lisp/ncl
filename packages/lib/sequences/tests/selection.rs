@@ -22,6 +22,48 @@ const SELECTION_TEST_IDENTIFIER: BuiltinIdentifier = BuiltinIdentifier::new(
 );
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[test]
+fn selection_rejects_invalid_bounds_and_count() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime, &mut ctx)?;
+    let vector = ncl_object::make_simple_vector(&mut ctx, &runtime, &[Word::fixnum(1)])?;
+    let vector = ncl_object::HeapRootedWord::new(&ctx, vector)?;
+    for name in ["START1", "END1", "START2", "END2"] {
+        let key = keyword(&mut ctx, &runtime, name)?;
+        assert_eq!(
+            call(
+                &runtime,
+                &mut ctx,
+                "SEARCH",
+                &[vector.get(), vector.get(), key, Word::fixnum(-1)],
+            ),
+            Err(ObjectError::TypeError),
+            "{name}"
+        );
+    }
+    for name in ["START", "END", "COUNT"] {
+        let key = keyword(&mut ctx, &runtime, name)?;
+        let invalid = if name == "COUNT" {
+            Word::TRUE
+        } else {
+            Word::fixnum(-1)
+        };
+        assert_eq!(
+            call(
+                &runtime,
+                &mut ctx,
+                "REMOVE",
+                &[Word::fixnum(1), vector.get(), key, invalid],
+            ),
+            Err(ObjectError::TypeError),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
 fn remove_with_bignum_count(count: i128, expected: &[i64]) -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

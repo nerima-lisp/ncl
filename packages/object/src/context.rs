@@ -1,7 +1,6 @@
 //! Per-mutator thread registration and control state.
 
 mod evaluator_access;
-mod evaluator_runtime;
 mod standard_packages;
 use evaluator_access::EvaluatorAccessSlot;
 
@@ -64,11 +63,11 @@ pub struct PendingRuntimeErrors {
 }
 
 pub type ConditionHandlerInvoker =
-    fn(std::ptr::NonNull<()>, &mut ThreadContext, Word, &[Word]) -> Result<Word, ObjectError>;
+    fn(&mut ThreadContext, Word, &[Word]) -> Result<Word, ObjectError>;
 
 #[derive(Debug)]
 pub struct ThreadContext {
-    pub(crate) thread: Box<Thread>,
+    pub(crate) thread: ncl_sys::OwnedThread,
     pub(crate) registered: bool,
     heap: Option<Arc<Heap>>,
     pub(crate) canonical_symbols: Option<crate::runtime::SharedCanonicalSymbols>,
@@ -76,7 +75,9 @@ pub struct ThreadContext {
     values: Vec<Word>,
     pending: RuntimeErrorPayloadSlot<ObjectError>,
     pending_lisp_error: RuntimeErrorPayloadSlot<LispError>,
-    pending_condition: Option<Word>,
+    pending_condition: Box<Cell<Word>>,
+    has_pending_condition: bool,
+    pending_condition_root: Option<RootToken>,
     pub(crate) handler: Option<usize>,
     pub(crate) cleanup: Option<usize>,
     pub(crate) catch: Option<usize>,
@@ -88,7 +89,7 @@ pub struct ThreadContext {
     /// Active `catch`/`unwind-protect`/`progv` dynamic-extent frames,
     /// innermost last. See [`crate::nonlocal`].
     pub(crate) frames: Vec<crate::nonlocal::DynamicFrame>,
-    evaluator_runtime: Option<std::ptr::NonNull<()>>,
+    pub(crate) stack_reserve: Option<crate::stack_reserve::StackReserve>,
     evaluator_access: EvaluatorAccessSlot,
 }
 impl ThreadContext {
@@ -96,7 +97,7 @@ impl ThreadContext {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            thread: Box::new(Thread::new()),
+            thread: ncl_sys::OwnedThread::new(Thread::new()),
             registered: false,
             heap: None,
             canonical_symbols: None,
@@ -104,7 +105,9 @@ impl ThreadContext {
             values: Vec::new(),
             pending: RuntimeErrorPayloadSlot::new(),
             pending_lisp_error: RuntimeErrorPayloadSlot::new(),
-            pending_condition: None,
+            pending_condition: Box::new(Cell::new(Word::NIL)),
+            has_pending_condition: false,
+            pending_condition_root: None,
             handler: None,
             cleanup: None,
             catch: None,
@@ -114,7 +117,7 @@ impl ThreadContext {
             condition_handler_invoker: None,
             gc_stress: false,
             frames: Vec::new(),
-            evaluator_runtime: None,
+            stack_reserve: None,
             evaluator_access: EvaluatorAccessSlot::default(),
         }
     }
@@ -149,6 +152,7 @@ impl ThreadContext {
         self.canonical_symbols = Some(Arc::clone(&runtime.canonical_symbols));
         self.condition_handler_root =
             Some(self.thread.push_root_cell(&self.condition_handler_head));
+        self.pending_condition_root = Some(self.thread.push_root_cell(&self.pending_condition));
         self.ensure_standard_packages(runtime)
     }
 
@@ -211,7 +215,7 @@ impl ThreadContext {
     /// Record a pending condition.
     pub const fn set_pending(&mut self, error: ObjectError) {
         RuntimeErrorPayloadCapability {
-            thread: &mut self.thread,
+            thread: self.thread.get_mut(),
             payload: &mut self.pending,
         }
         .record(error);
@@ -219,7 +223,7 @@ impl ThreadContext {
     /// Take the pending condition.
     pub const fn take_pending(&mut self) -> Option<ObjectError> {
         RuntimeErrorPayloadCapability {
-            thread: &mut self.thread,
+            thread: self.thread.get_mut(),
             payload: &mut self.pending,
         }
         .take()
@@ -231,7 +235,7 @@ impl ThreadContext {
     }
     pub const fn set_pending_lisp_error(&mut self, error: LispError) {
         RuntimeErrorPayloadCapability {
-            thread: &mut self.thread,
+            thread: self.thread.get_mut(),
             payload: &mut self.pending_lisp_error,
         }
         .record(error);
@@ -239,7 +243,7 @@ impl ThreadContext {
     /// Take the pending typed Lisp condition, if one was recorded.
     pub const fn take_pending_lisp_error(&mut self) -> Option<LispError> {
         RuntimeErrorPayloadCapability {
-            thread: &mut self.thread,
+            thread: self.thread.get_mut(),
             payload: &mut self.pending_lisp_error,
         }
         .take()
@@ -260,12 +264,17 @@ impl ThreadContext {
         }
     }
     /// Store the condition object produced for the latest typed builtin error.
-    pub const fn set_pending_condition(&mut self, condition: Word) {
-        self.pending_condition = Some(condition);
+    pub fn set_pending_condition(&mut self, condition: Word) {
+        self.pending_condition.set(condition);
+        self.has_pending_condition = true;
     }
     /// Take the pending condition object, if one was produced at the builtin boundary.
-    pub const fn take_pending_condition(&mut self) -> Option<Word> {
-        self.pending_condition.take()
+    pub fn take_pending_condition(&mut self) -> Option<Word> {
+        if std::mem::take(&mut self.has_pending_condition) {
+            Some(self.pending_condition.replace(Word::NIL))
+        } else {
+            None
+        }
     }
     /// Run a collection for this registered context.
     ///
@@ -284,6 +293,10 @@ impl ThreadContext {
         if let Some(heap) = &self.heap {
             heap.set_release_all_groups(on);
         }
+    }
+    /// Check the control stack against `floor` instead of the thread's own.
+    pub fn set_stack_floor(&mut self, floor: usize) {
+        self.thread.set_stack_floor(floor);
     }
     /// Configure strict stale-word checking for this context's heap.
     pub fn set_strict_forwarding(&self, on: bool) {
@@ -348,10 +361,10 @@ impl ThreadContext {
         let Some(invoker) = self.condition_handler_invoker else {
             return Ok(Word::NIL);
         };
-        let Some(runtime) = self.evaluator_runtime else {
+        if !self.evaluator_is_active() {
             return Err(ObjectError::Layout);
-        };
-        invoker(runtime, self, handler, arguments)
+        }
+        invoker(self, handler, arguments)
     }
     /// Return a restricted view of the thread's native and heap operations.
     ///
@@ -366,8 +379,8 @@ impl ThreadContext {
     ///     (),
     /// );
     /// ```
-    pub fn thread_access(&mut self) -> ncl_sys::ThreadAccess<'_> {
-        ncl_sys::ThreadAccess::new(self.thread.as_mut())
+    pub const fn thread_access(&mut self) -> ncl_sys::ThreadAccess<'_> {
+        ncl_sys::ThreadAccess::new(&mut self.thread)
     }
     /// Mark an object as weak with the requested policy.
     ///
@@ -400,6 +413,7 @@ impl Drop for ThreadContext {
     fn drop(&mut self) {
         if self.registered {
             let _ = self.condition_handler_root.take();
+            let _ = self.pending_condition_root.take();
             ncl_sys::unregister_thread(&self.thread);
             self.registered = false;
         }

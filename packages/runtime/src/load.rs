@@ -2,13 +2,16 @@ use std::path::Path;
 
 use crate::evalwhen::TopLevelMode;
 use crate::file_environment::signal::signal_file_error;
-use crate::{Runtime, RuntimeError, compile, file_environment};
+use crate::{
+    Evaluation, RuntimeError, compile,
+    evaluator::{EvaluatorAccess, EvaluatorService},
+    file_environment,
+};
 use ncl_compiler_front::form::word_string;
 use ncl_object::{
-    Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
-    BuiltinPackage, HeapRootedWord, LambdaList, LispError, MultipleValues, ObjectError, ObjectRef,
-    Parameter, ParameterType, Runtime as ObjectRuntime, ThreadContext, Word, classify_object,
-    make_string, symbol_name, symbol_package,
+    BuiltinArgs, HeapRootedWord, LispError, MultipleValues, ObjectError, ObjectRef,
+    Runtime as ObjectRuntime, ThreadContext, Word, classify_object, make_string, symbol_name,
+    symbol_package,
 };
 use ncl_reader::{ReadOptions, Readtable, StringSource, read};
 use ncl_readtables::Readtable as ObjectReadtable;
@@ -18,6 +21,7 @@ mod keywords;
 pub mod limited;
 mod modules;
 mod read_options;
+mod registration;
 mod stream;
 mod support;
 #[cfg(test)]
@@ -28,11 +32,12 @@ mod top_level;
 pub use keywords::keyword_arguments;
 pub use read_options::current_read_options;
 use read_options::{apply_current_read_flags, common_lisp_variable_value};
+pub use registration::register_builtin;
 pub use support::print_loaded_value;
 use support::{host_architecture, in_package_name, write_standard_output};
 use top_level::eval_top_level;
 
-pub fn file(runtime: &mut Runtime, path: &Path) -> Result<Word, RuntimeError> {
+pub fn file(runtime: &mut Evaluation<'_>, path: &Path) -> Result<Word, RuntimeError> {
     file_with_options(runtime, path, FileLoadOptions::default()).map_err(|error| match error {
         FileLoadError::Runtime(error) => error,
         FileLoadError::UnsupportedExternalFormat => {
@@ -77,7 +82,7 @@ impl From<ncl_objfile::ObjectError> for FileLoadError {
 }
 
 fn file_with_options(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     path: &Path,
     options: FileLoadOptions,
 ) -> Result<Word, FileLoadError> {
@@ -112,7 +117,7 @@ fn file_with_options(
 }
 
 fn file_contents(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     path: &Path,
     options: FileLoadOptions,
 ) -> Result<Word, FileLoadError> {
@@ -160,14 +165,14 @@ impl ncl_object::LoadPort for RuntimeLoadPort {
         args: &BuiltinArgs<'_>,
         values: &mut MultipleValues,
     ) -> Result<Word, ObjectError> {
-        let Some(pointer) = ctx.evaluator_runtime() else {
+        let Some(access) = ctx.evaluator_access::<EvaluatorAccess>() else {
             return Err(ObjectError::Layout);
         };
-        // The pointer is installed only around an active Runtime evaluation and
-        // is cleared before that Runtime can be moved or dropped.
-        ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
-            load_with_runtime(ctx, object, runtime, args, values)
-        })
+        let mut evaluation = Evaluation {
+            context: ctx,
+            access: &access,
+        };
+        load_with_runtime(&mut evaluation, object, args, values)
     }
 
     fn load_gray_protocol(
@@ -175,38 +180,47 @@ impl ncl_object::LoadPort for RuntimeLoadPort {
         ctx: &mut ThreadContext,
         object: &ObjectRuntime,
     ) -> Result<(), ObjectError> {
-        let Some(pointer) = ctx.evaluator_runtime() else {
+        let Some(access) = ctx.evaluator_access::<EvaluatorAccess>() else {
             return Err(ObjectError::Layout);
         };
-        ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
-            gray::load(ctx, object, runtime)
-        })
+        let mut evaluation = Evaluation {
+            context: ctx,
+            access: &access,
+        };
+        gray::load(&mut evaluation, object)
     }
 }
 
 fn load_with_runtime(
-    ctx: &mut ThreadContext,
+    runtime: &mut Evaluation<'_>,
     object: &ObjectRuntime,
-    runtime: &mut Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    if let Some(stream) = stream::source(ctx, args.required(0)?)? {
-        let options = parse_load_options(ctx, object, args)?.1;
-        return stream::load(ctx, object, runtime, &stream, options, values);
+    if let Some(stream) = stream::source(runtime.context, args.required(0)?)? {
+        let options = parse_load_options(runtime.context, object, args)?.1;
+        return stream::load(runtime, object, &stream, options, values);
     }
-    let pathname = HeapRootedWord::new(ctx, args.required(0)?)?;
-    let path = ncl_lib_pathnames::resolve_pathname(ctx, object, pathname.get())?;
-    let (if_missing, options) = parse_load_options(ctx, object, args)?;
+    let pathname = HeapRootedWord::new(runtime.context, args.required(0)?)?;
+    let path = ncl_lib_pathnames::resolve_pathname(runtime.context, object, pathname.get())?;
+    let (if_missing, options) = parse_load_options(runtime.context, object, args)?;
     let result = file_with_options(runtime, &path, options);
-    finish_file_load(ctx, object, runtime, &pathname, if_missing, values, result)
+    finish_file_load(
+        runtime.context,
+        object,
+        &runtime.access.evaluator,
+        &pathname,
+        if_missing,
+        values,
+        result,
+    )
 }
 
 /// Raise the condition for a file that `LOAD` or `COMPILE-FILE` could not process.
 pub fn signal_file_failure(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
-    runtime: &Runtime,
+    runtime: &EvaluatorService,
     pathname: &HeapRootedWord,
     error: RuntimeError,
 ) -> ObjectError {
@@ -226,7 +240,7 @@ pub fn signal_file_failure(
 fn finish_file_load(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
-    runtime: &Runtime,
+    runtime: &EvaluatorService,
     pathname: &HeapRootedWord,
     if_missing: bool,
     values: &mut MultipleValues,
@@ -379,50 +393,12 @@ pub fn keyword_name(
     ))
 }
 
-const LOAD_PATH: &[Parameter] = &[Parameter {
-    name: BuiltinName::new("FILESPEC"),
-    ty: ParameterType::Any,
-}];
-const LOAD_REST: Parameter = Parameter {
-    name: BuiltinName::new("OPTIONS"),
-    ty: ParameterType::Any,
-};
-
-pub fn register_builtin(
-    ctx: &mut ThreadContext,
-    object: &ObjectRuntime,
-) -> Result<(), ObjectError> {
-    object.register_builtin(
-        ctx,
-        BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("LOAD")),
-        BuiltinImplementation::adapted(
-            Builtin {
-                lambda_list: LambdaList::with_rest(LOAD_PATH, LOAD_REST),
-                convention: BuiltinConvention::Adapted,
-            },
-            load_builtin,
-            |args| Ok(args.as_slice().to_vec()),
-        )
-        .with_nested_evaluation(),
-    )?;
-    modules::register(ctx, object)
-}
-
-fn load_builtin(
-    ctx: &mut ThreadContext,
-    object: &ObjectRuntime,
-    args: &BuiltinArgs<'_>,
-    values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    object.load_port(ctx, args, values)
-}
-
-pub fn source_forms(runtime: &mut Runtime, source: &str) -> Result<Word, RuntimeError> {
+pub fn source_forms(runtime: &mut Evaluation<'_>, source: &str) -> Result<Word, RuntimeError> {
     source_forms_with_print(runtime, source, TopLevelMode::Execute, false, false)
 }
 
 pub fn source_forms_with_mode(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     source: &str,
     mode: TopLevelMode,
 ) -> Result<Word, RuntimeError> {
@@ -430,7 +406,7 @@ pub fn source_forms_with_mode(
 }
 
 fn source_forms_with_print(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     source: &str,
     mode: TopLevelMode,
     print_results: bool,
@@ -438,7 +414,7 @@ fn source_forms_with_print(
 ) -> Result<Word, RuntimeError> {
     let mut input = StringSource::new(source);
     let mut options = None;
-    let result_root = HeapRootedWord::new(&runtime.context, Word::NIL)?;
+    let result_root = HeapRootedWord::new(runtime.context, Word::NIL)?;
 
     // Read one form, evaluate it, then read the next: package markers such as
     // `cl-bench:` only resolve once a preceding `defpackage`/`in-package` in
@@ -451,12 +427,12 @@ fn source_forms_with_print(
             } else {
                 match options.take() {
                     Some(options) => options,
-                    None => ReadOptions::standard(&mut runtime.context, &runtime.object)?,
+                    None => ReadOptions::standard(runtime.context, &runtime.access.object)?,
                 }
             };
             if !use_dynamic_reader {
                 let readtable_root = HeapRootedWord::new(
-                    &runtime.context,
+                    runtime.context,
                     current_options.readtable().object().as_word(),
                 )?;
                 apply_current_read_flags(runtime, &mut current_options)?;
@@ -465,8 +441,8 @@ fn source_forms_with_print(
                 )));
             }
             let Some(form) = read(
-                &mut runtime.context,
-                &runtime.object,
+                runtime.context,
+                &runtime.access.object,
                 &mut input,
                 &current_options,
             )?
@@ -476,14 +452,14 @@ fn source_forms_with_print(
             let package = if use_dynamic_reader {
                 None
             } else {
-                in_package_name(&runtime.context, form)?
+                in_package_name(runtime.context, form)?
             };
             result_root.set(eval_top_level(runtime, &mut current_options, form, mode)?);
             if let Some(package) = package {
                 current_options.set_current_package(package)?;
             }
             if print_results {
-                print_loaded_value(runtime, result_root.get())?;
+                print_loaded_value(runtime.context, &runtime.access.object, result_root.get())?;
             }
             options = Some(current_options);
         }

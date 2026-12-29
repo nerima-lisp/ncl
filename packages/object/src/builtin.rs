@@ -407,7 +407,7 @@ impl Runtime {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .entry(identifier)
                 .or_insert_with(|| crate::runtime::RootedWord::new(&self.heap, *symbol));
-            let lambda_list = crate::make_string(
+            let mut lambda_list = crate::make_string(
                 ctx,
                 self,
                 &implementation
@@ -420,45 +420,47 @@ impl Runtime {
                     .chars()
                     .collect::<Vec<_>>(),
             )?;
-            let code = make_code_object(ctx, self, 0, 0, Word::NIL, Word::NIL, Word::NIL)?;
-            let entry = if implementation.entry == 0 {
-                self.generic_builtin_entry()
-            } else {
-                implementation.entry
-            };
-            let function = make_simple_fun(ctx, self, entry, *symbol, lambda_list, code)?;
-            let mut function_word = function.as_word();
-            with_root(ctx, &mut function_word, |ctx, function_word| {
-                ctx.write_object_slot(
-                    *symbol,
-                    crate::layout::symbol_offset::FUNCTION,
-                    *function_word,
-                )?;
-                self.define_function(ctx, package, name, *function_word)?;
-                let mut builtins = self
-                    .builtins
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let index = crate::object_access::fix(builtins.len())?;
-                ctx.write_object_slot(
-                    *function_word,
-                    crate::function_offset::BUILTIN_INDEX,
-                    index,
-                )?;
-                let mut rooted_function = Box::new(*function_word);
-                let token = ncl_sys::push_heap_root(&self.heap, &mut rooted_function);
-                builtins.push(BuiltinEntry {
-                    function: rooted_function,
-                    identifier,
-                    implementation,
-                    _token: token,
-                });
-                drop(builtins);
-                self.builtin_addresses
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(identifier, entry);
-                FunctionObject::try_from(*function_word)
+            with_root(ctx, &mut lambda_list, |ctx, lambda_list| {
+                let code = make_code_object(ctx, self, 0, 0, Word::NIL, Word::NIL, Word::NIL)?;
+                let entry = if implementation.entry == 0 {
+                    self.generic_builtin_entry()
+                } else {
+                    implementation.entry
+                };
+                let function = make_simple_fun(ctx, self, entry, *symbol, *lambda_list, code)?;
+                let mut function_word = function.as_word();
+                with_root(ctx, &mut function_word, |ctx, function_word| {
+                    ctx.write_object_slot(
+                        *symbol,
+                        crate::layout::symbol_offset::FUNCTION,
+                        *function_word,
+                    )?;
+                    self.define_function(ctx, package, name, *function_word)?;
+                    let mut builtins = self
+                        .builtins
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let index = crate::object_access::fix(builtins.len())?;
+                    ctx.write_object_slot(
+                        *function_word,
+                        crate::function_offset::BUILTIN_INDEX,
+                        index,
+                    )?;
+                    let mut rooted_function = Box::new(*function_word);
+                    let token = ncl_sys::push_heap_root(&self.heap, &mut rooted_function);
+                    builtins.push(BuiltinEntry {
+                        function: rooted_function,
+                        identifier,
+                        implementation,
+                        _token: token,
+                    });
+                    drop(builtins);
+                    self.builtin_addresses
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(identifier, entry);
+                    FunctionObject::try_from(*function_word)
+                })
             })
         })
     }

@@ -29,7 +29,7 @@ fn context() -> (Runtime, ThreadContext) {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_printer::register(&mut ctx, &runtime).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     runtime.register_lisp_error_converter(record);
     (runtime, ctx)
 }

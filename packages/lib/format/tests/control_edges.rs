@@ -386,7 +386,7 @@ fn recursive_function_control_maps_a_missing_stream_constructor() {
 #[test] // CLHS 22.3.7.6
 fn recursive_function_control_maps_an_undefined_function_designator() {
     let (runtime, mut ctx) = context();
-    ncl_lib_streams::register(&runtime).expect("streams");
+    ncl_lib_streams::register(&runtime, &mut ctx).expect("streams");
     let common_lisp = runtime
         .find_package(&ctx, "COMMON-LISP")
         .expect("COMMON-LISP package");
@@ -415,7 +415,7 @@ fn recursive_function_control_maps_an_undefined_function_designator() {
 #[test] // CLHS 22.3.7.6
 fn recursive_function_output_errors_keep_the_recursive_directive_location() {
     let (runtime, mut ctx) = context();
-    ncl_lib_streams::register(&runtime).expect("streams");
+    ncl_lib_streams::register(&runtime, &mut ctx).expect("streams");
     ncl_lib_format::register(&runtime, &mut ctx).expect("FORMAT");
     let formatter = runtime
         .function(&mut ctx, "COMMON-LISP", "FORMAT")

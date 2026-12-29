@@ -29,6 +29,10 @@ fn layout_matches_c_struct_offsets() {
         std::mem::offset_of!(Thread, runtime_error_flags)
     );
     assert_eq!(
+        layout.stack_limit,
+        std::mem::offset_of!(Thread, stack_limit)
+    );
+    assert_eq!(
         layout.runtime_error_flags + 8,
         std::mem::offset_of!(Thread, stack_scan_start)
     );
@@ -58,6 +62,10 @@ fn machine_visible_fields_are_aligned_single_words() {
             std::mem::size_of_val(&thread.safepoint_request),
         ),
         (layout.pending, std::mem::size_of_val(&thread.pending)),
+        (
+            layout.stack_limit,
+            std::mem::size_of_val(&thread.stack_limit),
+        ),
         (layout.handler, std::mem::size_of_val(&thread.handler)),
         (layout.cleanup, std::mem::size_of_val(&thread.cleanup)),
         (layout.catch, std::mem::size_of_val(&thread.catch)),
@@ -94,4 +102,13 @@ fn setting_cons_tlab_preserves_header_tlab() {
         assert!(thread.cons_tlab_start.is_none());
         assert!(thread.cons_tlab_page.is_none());
     }
+}
+
+#[test]
+fn an_unknown_stack_floor_leaves_recursion_unchecked() {
+    let mut thread = Thread::new();
+    thread.set_stack_floor(0);
+    thread.lower_stack_limit();
+    assert_eq!(thread.stack_limit(), 0);
+    assert!(!Thread::stack_is_below(thread.stack_limit()));
 }

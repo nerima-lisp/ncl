@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, HashMap};
 use ncl_object::{HeapRootedWord, Word};
 
 use super::NativeCompilation;
-use crate::{PublishedFunction, Runtime, RuntimeError};
+use crate::{Evaluation, PublishedFunction, RuntimeError};
 
-impl Runtime {
+impl Evaluation<'_> {
     pub(crate) fn make_function_object(
         &mut self,
         function: &ncl_ir::Function,
@@ -23,8 +23,8 @@ impl Runtime {
             literal_objects,
         )?;
         let code_object = ncl_object::make_code_object(
-            &mut self.context,
-            &self.object,
+            self.context,
+            &self.access.object,
             entry,
             compiled.size,
             constants,
@@ -32,16 +32,16 @@ impl Runtime {
             Word::NIL,
         )?;
         let function_object = ncl_object::make_simple_fun(
-            &mut self.context,
-            &self.object,
+            self.context,
+            &self.access.object,
             entry,
             Word::NIL,
             Word::NIL,
             code_object,
         )?;
         Ok((
-            HeapRootedWord::new(&self.context, function_object.as_word())?,
-            HeapRootedWord::new(&self.context, code_object.as_word())?,
+            HeapRootedWord::new(self.context, function_object.as_word())?,
+            HeapRootedWord::new(self.context, code_object.as_word())?,
         ))
     }
 
@@ -71,7 +71,7 @@ impl Runtime {
                 }
             }
             if let Some(value) = values.last_mut() {
-                roots.push(ncl_object::push_root(&mut self.context, value.get_mut()));
+                roots.push(ncl_object::push_root(self.context, value.get_mut()));
             }
         }
         let result = failure.and_then(|()| {
@@ -80,11 +80,11 @@ impl Runtime {
                 .map(Cell::get)
                 .chain([Word::NIL])
                 .collect::<Vec<_>>();
-            ncl_object::make_simple_vector(&mut self.context, &self.object, &values)
+            ncl_object::make_simple_vector(self.context, &self.access.object, &values)
                 .map_err(Into::into)
         });
         for token in roots.into_iter().rev() {
-            let _ = ncl_object::pop_root(&mut self.context, token);
+            let _ = ncl_object::pop_root(self.context, token);
         }
         result
     }
@@ -99,8 +99,8 @@ impl Runtime {
     ) -> Result<Word, RuntimeError> {
         let ncl_ir::Constant::FunctionEntry(id) = constant else {
             return crate::constants::resolve_constant(
-                &mut self.context,
-                &self.object,
+                self.context,
+                &self.access.object,
                 constant,
                 values,
                 uninterned_symbols,

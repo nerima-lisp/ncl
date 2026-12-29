@@ -25,7 +25,7 @@ fn setup() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     (runtime, ctx)
 }
 

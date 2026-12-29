@@ -3,7 +3,7 @@
 use ncl_arrays::{ArrayElementType, ArrayOptions, make_array};
 use ncl_object::{
     FunctionObject, HeapRootedWord, ObjectError, Package, Runtime, ThreadContext, Word, car, cdr,
-    make_cons, make_double, make_simple_vector,
+    make_cons, make_double, make_simple_vector, set_symbol_plist,
 };
 
 fn call_coerce(
@@ -36,6 +36,31 @@ fn runtime_with_coerce() -> Result<(Runtime, ThreadContext), ObjectError> {
     ncl_types::register(&runtime, &mut ctx)?;
     ncl_types::builtins::register(&runtime, &mut ctx)?;
     Ok((runtime, ctx))
+}
+
+#[test]
+fn coerce_preserves_storage_failure_in_deftype_expansion() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = runtime_with_coerce()?;
+    let cl = runtime
+        .find_package(&ctx, "COMMON-LISP")
+        .ok_or(ObjectError::PackageConflict)?;
+    let name = Package::from_word(cl)
+        .intern(&mut ctx, &runtime, "COERCE-ALLOC-TEST")?
+        .0;
+    let ncl = runtime.ensure_package(&mut ctx, "NCL")?;
+    let property = Package::from_word(ncl)
+        .intern(&mut ctx, &runtime, "DEFTYPE-EXPANDER")?
+        .0;
+    let value = make_cons(&mut ctx, &runtime, Word::TRUE, Word::NIL)?;
+    let plist = make_cons(&mut ctx, &runtime, property, value)?;
+    set_symbol_plist(&mut ctx, name, plist)?;
+
+    ctx.thread_access().set_fail_allocation_after_for_test(0)?;
+    let result = call_coerce(&runtime, &mut ctx, Word::fixnum(1), "COERCE-ALLOC-TEST");
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)?;
+    assert!(matches!(result, Err(ObjectError::Storage(_))), "{result:?}");
+    Ok(())
 }
 
 #[test]
@@ -117,12 +142,8 @@ fn coerce_reports_each_failed_allocation() -> Result<(), ObjectError> {
             if result.is_ok() {
                 break;
             }
-            // Parsing the type specifier reports every failure as a type error.
             assert!(
-                matches!(
-                    result,
-                    Err(ObjectError::Storage(_) | ObjectError::TypeError)
-                ),
+                matches!(result, Err(ObjectError::Storage(_))),
                 "{type_name} at {failures}: {result:?}"
             );
             failures += 1;

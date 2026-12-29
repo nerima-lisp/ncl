@@ -79,7 +79,7 @@ fn register_with_released_pages(setup: Setup, released_pages: usize) -> Result<(
             *root = Word::NIL;
         }
         ctx.collect(true)?;
-        ncl_lib_streams::register_with_context(&runtime, ctx)
+        ncl_lib_streams::register(&runtime, ctx)
     })
 }
 

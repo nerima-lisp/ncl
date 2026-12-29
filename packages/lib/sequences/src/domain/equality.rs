@@ -338,10 +338,6 @@ fn defer_slots(
 }
 
 /// The value that `entries`, taken from a table with `test`, hold under `key`.
-///
-/// The test of a table takes bit vectors and strings that are not simple by
-/// identity. In `EQUAL` and `EQUALP` tables, a key that the test does not find is
-/// therefore looked up with [`equal`], which compares their contents.
 fn value_under(
     ctx: &ThreadContext,
     test: HashTest,
@@ -351,13 +347,6 @@ fn value_under(
     for &(other_key, value) in entries {
         if test.matches(ctx, other_key, key)? {
             return Ok(Some(value));
-        }
-    }
-    if matches!(test, HashTest::Equal | HashTest::Equalp) {
-        for &(other_key, value) in entries {
-            if equal(ctx, other_key, key)? {
-                return Ok(Some(value));
-            }
         }
     }
     Ok(None)

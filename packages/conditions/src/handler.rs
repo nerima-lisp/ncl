@@ -134,6 +134,9 @@ pub fn signal(ctx: &mut ThreadContext, condition: Word) -> Result<(), ConditionE
 /// Returns an object-layer error when the condition or a record is
 /// malformed, or the failure of an invoked handler.
 pub fn signal_matched(ctx: &mut ThreadContext, condition: Word) -> Result<bool, ConditionError> {
+    if ctx.handlers_are_spent() {
+        return Ok(false);
+    }
     let class = condition_class_of(ctx, condition)?.as_word();
     let class = HeapRootedWord::new(ctx, class)?;
     let condition = HeapRootedWord::new(ctx, condition)?;
@@ -319,15 +322,16 @@ pub fn signal_continuable(
             // does not survive this closure's `ObjectError` boundary.
             let depth = ctx.dynamic_frame_depth();
             let result = signal_matched(ctx, condition.get());
-            let non_local_exit = ctx.finish_non_local_exit(depth);
-            let continued = non_local_exit
+            let continued = ctx.is_unwinding()
                 && ctx
                     .values()
                     .first()
                     // check-added-lines: allow(unbound) distinguish CERROR's resume from other exits.
                     .is_some_and(|value| *value == Word::UNBOUND);
-            if non_local_exit && !continued {
-                ctx.set_non_local_exit(true);
+            if continued {
+                ctx.finish_non_local_exit(depth);
+            } else {
+                ctx.discard_suspended_exits(depth);
             }
             let restart = crate::restart::RestartRecord::from_word(restart.get());
             crate::restart::pop_restart(ctx, restart);

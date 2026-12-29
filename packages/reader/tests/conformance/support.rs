@@ -20,7 +20,7 @@ impl Lisp {
     pub fn new() -> Self {
         let mut lisp = Self::without_streams();
         lisp.ctx.set_gc_stress(false);
-        ncl_lib_streams::register_with_context(&lisp.runtime, &mut lisp.ctx).unwrap();
+        ncl_lib_streams::register(&lisp.runtime, &mut lisp.ctx).unwrap();
         lisp.ctx.set_gc_stress(true);
         lisp
     }

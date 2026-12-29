@@ -12,22 +12,22 @@ use ncl_object::{
 pub struct RuntimeFunctionCaller;
 
 pub fn invoke_condition_handler(
-    runtime: std::ptr::NonNull<()>,
     ctx: &mut ThreadContext,
     handler: Word,
     arguments: &[Word],
 ) -> Result<Word, ObjectError> {
-    ncl_sys::with_opaque_mut(runtime, |runtime: &mut crate::Runtime| {
-        let mut caller = RuntimeFunctionCaller;
-        let mut values = MultipleValues::default();
-        caller.call_function(
-            ctx,
-            &runtime.object,
-            FunctionDesignator::try_from_word(ctx, handler)?,
-            FunctionArguments::new(arguments),
-            &mut values,
-        )
-    })
+    let access = ctx
+        .evaluator_access::<crate::evaluator::EvaluatorAccess>()
+        .ok_or(ObjectError::Layout)?;
+    let mut caller = RuntimeFunctionCaller;
+    let mut values = MultipleValues::default();
+    caller.call_function(
+        ctx,
+        &access.object,
+        FunctionDesignator::try_from_word(ctx, handler)?,
+        FunctionArguments::new(arguments),
+        &mut values,
+    )
 }
 
 impl FunctionCaller for RuntimeFunctionCaller {
@@ -39,27 +39,53 @@ impl FunctionCaller for RuntimeFunctionCaller {
         args: FunctionArguments<'_>,
         values: &mut MultipleValues,
     ) -> Result<Word, ObjectError> {
-        let designator_word = match designator {
-            FunctionDesignator::Function(function) => function.as_word(),
-            FunctionDesignator::Symbol(symbol) => symbol.into(),
+        let thread = ctx.thread_access().as_non_null();
+        let mut invocation = ncl_object::NativeInvocation {
+            object: runtime,
+            context: ctx,
         };
-        ctx.validate_forwarding(designator_word)?;
-        let function = resolve_function(ctx, designator)?;
-        ctx.validate_forwarding(function.as_word())?;
-        if let Some(result) =
-            runtime.call_builtin_if_registered(ctx, function, args.as_slice(), values)
-        {
-            let result = result?;
-            publish_context_values(ctx, result, values);
-            return Ok(result);
-        }
-
-        let result = ncl_object::with_heap_rooted_mut_slice(runtime, args.as_slice(), |args| {
-            call_native(ctx, runtime, function, args, values)
-        })?;
-        publish_context_values(ctx, result, values);
-        Ok(result)
+        let previous = ncl_sys::replace_native_context(
+            thread,
+            Some(std::ptr::NonNull::from(&mut invocation).cast()),
+        );
+        let result = call_function_inner(
+            invocation.context,
+            invocation.object,
+            designator,
+            args,
+            values,
+        );
+        let _ = ncl_sys::replace_native_context(thread, previous);
+        result
     }
+}
+
+fn call_function_inner(
+    ctx: &mut ThreadContext,
+    runtime: &ObjectRuntime,
+    designator: FunctionDesignator,
+    args: FunctionArguments<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let designator_word = match designator {
+        FunctionDesignator::Function(function) => function.as_word(),
+        FunctionDesignator::Symbol(symbol) => symbol.into(),
+    };
+    ctx.validate_forwarding(designator_word)?;
+    let function = resolve_function(ctx, designator)?;
+    ctx.validate_forwarding(function.as_word())?;
+    if let Some(result) = runtime.call_builtin_if_registered(ctx, function, args.as_slice(), values)
+    {
+        let result = result?;
+        publish_context_values(ctx, result, values);
+        return Ok(result);
+    }
+
+    let result = ncl_object::with_heap_rooted_mut_slice(runtime, args.as_slice(), |args| {
+        call_native(ctx, runtime, function, args, values)
+    })?;
+    publish_context_values(ctx, result, values);
+    Ok(result)
 }
 
 fn publish_context_values(ctx: &mut ThreadContext, primary: Word, values: &MultipleValues) {
@@ -95,13 +121,22 @@ fn call_native(
         .map_or(Ok(0), |rest| {
             u64::try_from(rest.as_mut_ptr().expose_provenance()).map_err(|_| ObjectError::Layout)
         })?;
-    let (result, count) = ctx.thread_access().invoke_entry_with_function_address(
-        entry,
-        function.as_word().bits(),
-        argument_count,
-        registers,
-        rest,
-    );
+    let thread = ctx.thread_access().as_non_null();
+    let mut invocation = ncl_object::NativeInvocation {
+        object: runtime,
+        context: ctx,
+    };
+    let ((result, count), _) =
+        ncl_sys::enter_with_native_context(thread, &mut invocation, |thread| {
+            ncl_sys::invoke_entry_with_function_address(
+                entry,
+                thread.as_ptr(),
+                function.as_word().bits(),
+                argument_count,
+                registers,
+                rest,
+            )
+        });
     let pending_errors = ctx.take_pending_runtime_errors();
     let count = usize::try_from(count).map_err(|_| ObjectError::Layout)?;
     if ctx.take_non_local_exit() {

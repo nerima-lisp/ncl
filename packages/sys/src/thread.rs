@@ -8,6 +8,7 @@ mod gc_state;
 mod heap;
 mod layout;
 mod native;
+mod owned;
 mod root_token;
 pub mod stack;
 mod tlab;
@@ -20,6 +21,7 @@ pub use control::{
 pub use gc_state::{NativeState, SafepointState};
 use gc_state::{PublishedRootSlot, PublishedThreadGcStateHandle};
 pub use layout::{ThreadLayout, thread_layout};
+pub use owned::OwnedThread;
 pub use root_token::RootToken;
 use tlab::TlabAllocationRecord;
 /// Number of words in the machine-visible multiple-value return area.
@@ -70,6 +72,8 @@ pub struct Thread {
     runtime_error_flags: u64,
     stack_scan_start: Option<usize>,
     pub(crate) code_epoch: u64,
+    pub(crate) stack_limit: usize,
+    stack_floor: usize,
     gc_state: std::sync::OnceLock<PublishedThreadGcStateHandle>,
 }
 impl Default for Thread {
@@ -120,6 +124,8 @@ impl Thread {
             runtime_error_flags: 0,
             stack_scan_start: None,
             code_epoch: 0,
+            stack_limit: 0,
+            stack_floor: 0,
             gc_state: std::sync::OnceLock::new(),
         }
     }
@@ -231,7 +237,15 @@ impl Thread {
     }
     pub(crate) fn conservative_snapshot(&self) -> Vec<Word> {
         let mut values = self.conservative_roots.clone();
-        values.extend(self.callee_saved.iter().copied().map(Word::from_bits));
+        #[cfg(feature = "test-support")]
+        let scan_registers = self
+            .heap()
+            .is_none_or(crate::heap::Heap::conservative_scan_enabled);
+        #[cfg(not(feature = "test-support"))]
+        let scan_registers = true;
+        if scan_registers {
+            values.extend(self.callee_saved.iter().copied().map(Word::from_bits));
+        }
         let mut precise_root_addresses = std::collections::HashSet::new();
         if self.safepoint_state() == SafepointState::Collecting && !self.has_native_frame_snapshot()
         {

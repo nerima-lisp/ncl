@@ -266,6 +266,7 @@ impl Heap {
         }
         state.threads.push(pointer);
         thread.heap = Some(self);
+        thread.install_stack_limit();
         drop(state);
         drop(stop_world);
         Ok(())

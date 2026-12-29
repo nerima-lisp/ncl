@@ -127,7 +127,12 @@ impl From<ncl_compiler_front::FrontError> for RuntimeError {
 }
 impl From<ncl_compiler_front::LowerError> for RuntimeError {
     fn from(value: ncl_compiler_front::LowerError) -> Self {
-        Self::Lower(value)
+        match value {
+            ncl_compiler_front::LowerError::ControlStackExhausted => Self::Object(
+                ObjectError::Storage(ncl_sys::StorageCondition::ControlStackExhausted),
+            ),
+            value => Self::Lower(value),
+        }
     }
 }
 

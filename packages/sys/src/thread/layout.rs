@@ -27,6 +27,8 @@ pub struct ThreadLayout {
     pub mv_count: usize,
     /// Offset of the Rust-side runtime-error source flags.
     pub runtime_error_flags: usize,
+    /// Offset of the lowest stack address a generated frame may reach.
+    pub stack_limit: usize,
 }
 
 /// Return byte offsets for the machine-visible part of [`Thread`].
@@ -45,5 +47,6 @@ pub const fn thread_layout() -> ThreadLayout {
         catch: std::mem::offset_of!(Thread, catch),
         mv_count: std::mem::offset_of!(Thread, mv_count),
         runtime_error_flags: std::mem::offset_of!(Thread, runtime_error_flags),
+        stack_limit: std::mem::offset_of!(Thread, stack_limit),
     }
 }

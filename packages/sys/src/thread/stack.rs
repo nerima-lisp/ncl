@@ -146,3 +146,53 @@ impl super::Thread {
                 });
     }
 }
+
+/// Stack kept free for the handlers of an exhausted control stack.
+const HANDLER_RESERVE_BYTES: usize = 256 * 1024;
+/// Stack kept free below the handlers for the Rust frames that run between two
+/// checks.
+const MARGIN_RESERVE_BYTES: usize = 256 * 1024;
+
+impl super::Thread {
+    /// Take the control-stack floor of the calling thread, which runs this
+    /// context from now on. A platform without stack bounds leaves it unchecked.
+    pub(crate) fn install_stack_limit(&mut self) {
+        self.set_stack_floor(current_stack_bounds().map_or(0, |(floor, _)| floor));
+    }
+
+    /// Check the control stack against `floor`, or not at all when it is zero.
+    pub const fn set_stack_floor(&mut self, floor: usize) {
+        self.stack_floor = floor;
+        self.restore_stack_limit();
+    }
+
+    /// Keep both reserves free below the limit.
+    pub const fn restore_stack_limit(&mut self) {
+        self.stack_limit = self.limit_above(HANDLER_RESERVE_BYTES + MARGIN_RESERVE_BYTES);
+    }
+
+    /// Give the handler reserve to the code that handles an exhausted stack.
+    pub const fn lower_stack_limit(&mut self) {
+        self.stack_limit = self.limit_above(MARGIN_RESERVE_BYTES);
+    }
+
+    /// Whether the calling thread's stack has grown below `limit`.
+    #[must_use]
+    pub fn stack_is_below(limit: usize) -> bool {
+        current_stack_pointer() < limit
+    }
+
+    /// The lowest address a frame may reach, or zero when unchecked.
+    #[must_use]
+    pub const fn stack_limit(&self) -> usize {
+        self.stack_limit
+    }
+
+    const fn limit_above(&self, reserve: usize) -> usize {
+        if self.stack_floor == 0 {
+            0
+        } else {
+            self.stack_floor.saturating_add(reserve)
+        }
+    }
+}

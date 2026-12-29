@@ -8,33 +8,23 @@ use ncl_reader::standard_readtable;
 
 use super::source_forms_with_mode;
 use crate::evalwhen::TopLevelMode;
-use crate::{Runtime, RuntimeError, RuntimeOptions};
+use crate::{Evaluation, RuntimeError};
 
 const DEFINITIONS: &str = include_str!("../../../lib/streams/lisp/gray.lisp");
 
 /// Evaluate the definitions without the caller's package, reader variables, pass runner, or
 /// pass diagnostics.
 pub(super) fn load(
-    ctx: &mut ThreadContext,
+    runtime: &mut Evaluation<'_>,
     object: &ObjectRuntime,
-    runtime: &mut Runtime,
 ) -> Result<(), ObjectError> {
-    let options = runtime.options;
-    runtime.options = RuntimeOptions {
-        opt_diagnostics: false,
-        ..options
-    };
-    let pass_runner = runtime.pass_runner.take();
+    let compilation = &runtime.access.compilation;
+    let guard = compilation.use_built_in_passes();
     let loaded = evaluate(runtime);
-    runtime.pass_runner = pass_runner;
-    runtime.options = options;
+    drop(guard);
+    let pending = runtime.pending_undefined_function_condition();
     loaded.map_err(|error| {
-        crate::native_error::runtime_error_to_object_error(
-            ctx,
-            object,
-            error,
-            runtime.pending_undefined_function_condition(),
-        )
+        crate::native_error::runtime_error_to_object_error(runtime.context, object, error, pending)
     })
 }
 
@@ -42,27 +32,26 @@ pub(super) fn load(
 ///
 /// Every operation on the symbols of `NCL-GRAY` evaluates the definitions first, so that package
 /// is as boot left it. `COMMON-LISP-USER` may hold the user's shadowing symbols by now.
-fn evaluate(runtime: &mut Runtime) -> Result<(), RuntimeError> {
-    let gray = package(&runtime.context, &runtime.object, "NCL-GRAY")?;
-    let common_lisp = package(&runtime.context, &runtime.object, "COMMON-LISP")?;
+fn evaluate(runtime: &mut Evaluation<'_>) -> Result<(), RuntimeError> {
+    let gray = package(runtime.context, &runtime.access.object, "NCL-GRAY")?;
+    let common_lisp = package(runtime.context, &runtime.access.object, "COMMON-LISP")?;
     Package::from_word(gray.get()).use_package(
-        &mut runtime.context,
-        &runtime.object,
+        runtime.context,
+        &runtime.access.object,
         common_lisp.get(),
     )?;
     let evaluated = evaluate_in_package(runtime, &gray);
-    let restored =
-        Package::from_word(gray.get()).unuse_package(&mut runtime.context, common_lisp.get());
+    let restored = Package::from_word(gray.get()).unuse_package(runtime.context, common_lisp.get());
     evaluated?;
     restored?;
     Ok(())
 }
 
 fn evaluate_in_package(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     package: &HeapRootedWord,
 ) -> Result<(), RuntimeError> {
-    bind_reader_variables(&mut runtime.context, &runtime.object, package)?;
+    bind_reader_variables(runtime.context, &runtime.access.object, package)?;
     let evaluated = source_forms_with_mode(runtime, DEFINITIONS, TopLevelMode::Execute);
     let restored = runtime.context.leave_progv();
     evaluated?;

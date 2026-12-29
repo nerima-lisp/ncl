@@ -23,11 +23,9 @@ pub(super) fn coerce_builtin(
 ) -> Result<Word, ObjectError> {
     // Expanding a `deftype` and compiling a lambda expression run Lisp code.
     let object = HeapRootedWord::new(ctx, args.required(0)?)?;
-    let expanded = crate::expand_deftype_specifier(ctx, runtime, args.required(1)?)
-        .map_err(|_| ObjectError::TypeError)?;
+    let expanded = crate::expand_deftype_specifier(ctx, runtime, args.required(1)?)?;
     let expanded = HeapRootedWord::new(ctx, expanded)?;
-    let spec = crate::parse_type_specifier_with_runtime(ctx, runtime, expanded.get())
-        .map_err(|_| ObjectError::TypeError)?;
+    let spec = crate::parse_type_specifier_with_runtime(ctx, runtime, expanded.get())?;
     if is_of_type(ctx, runtime, object.get(), expanded.get(), &spec)? {
         return Ok(object.get());
     }

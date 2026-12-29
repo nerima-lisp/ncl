@@ -81,8 +81,11 @@ impl Runtime {
             ) -> Result<ncl_opt::PassReport, ncl_opt::PassError>
             + 'static,
     {
-        let mut runtime = Self::with_options(options)?;
-        runtime.pass_runner = Some(StoredPassRunner(Box::new(pass_runner)));
+        let runtime = Self::with_options(options)?;
+        runtime
+            .access
+            .compilation
+            .set_pass_runner(StoredPassRunner(Box::new(pass_runner)));
         Ok(runtime)
     }
 }

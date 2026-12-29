@@ -97,7 +97,7 @@ fn a_failing_structure_print_function_reaches_the_caller() {
 #[test] // CLHS 22.2.1.4: the pretty printer calls the function that the table selects.
 fn pretty_printing_reports_a_broken_dispatch_entry() {
     let (runtime, mut ctx) = printer_only();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     let stream = call(&runtime, &mut ctx, "MAKE-STRING-OUTPUT-STREAM", &[]).unwrap();
     let stream = HeapRootedWord::new(&ctx, stream).unwrap();
     let object = Word::fixnum(1);

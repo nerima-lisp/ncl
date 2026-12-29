@@ -50,7 +50,7 @@ fn registered_format_reports_storage_exhaustion() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_conditions::register(&runtime, &mut ctx).unwrap();
-    ncl_lib_streams::register_with_context(&runtime, &mut ctx).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     ncl_lib_format::register(&runtime, &mut ctx).unwrap();
     let function =
         FunctionObject::try_from(runtime.function(&mut ctx, "COMMON-LISP", "FORMAT").unwrap())

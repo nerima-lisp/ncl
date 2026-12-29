@@ -146,6 +146,118 @@ fn a_vector_without_a_class_name_or_a_known_kind_is_not_a_class() {
     assert_eq!(result, Ok(false));
 }
 
+#[test]
+fn class_of_rechecks_the_metaclass_after_registry_and_kind_changes() {
+    let (runtime, mut ctx) = setup();
+    let class = class_without_slots(&runtime, &mut ctx);
+    let class = ncl_object::HeapRootedWord::new(&ctx, class).unwrap();
+    let standard = runtime.class(&mut ctx, "STANDARD-CLASS").unwrap();
+    let standard = ncl_object::HeapRootedWord::new(&ctx, standard).unwrap();
+    assert_eq!(
+        ncl_clos::class_of(&mut ctx, &runtime, class.get()),
+        Ok(standard.get())
+    );
+    assert_eq!(
+        ncl_clos::class_of(&mut ctx, &runtime, class.get()),
+        Ok(standard.get())
+    );
+
+    ncl_object::simple_vector_set(&mut ctx, class.get(), KIND, Word::fixnum(1)).unwrap();
+    let structure = runtime.class(&mut ctx, "STRUCTURE-CLASS").unwrap();
+    assert_eq!(
+        ncl_clos::class_of(&mut ctx, &runtime, class.get()),
+        Ok(structure)
+    );
+    ncl_object::simple_vector_set(&mut ctx, class.get(), KIND, Word::NIL).unwrap();
+
+    let replacement = class_without_slots(&runtime, &mut ctx);
+    let replacement = ncl_object::HeapRootedWord::new(&ctx, replacement).unwrap();
+    assert_eq!(
+        ncl_clos::class_of(&mut ctx, &runtime, class.get()),
+        Ok(standard.get())
+    );
+    runtime
+        .define_class(&mut ctx, "STANDARD-CLASS", replacement.get())
+        .unwrap();
+    assert_eq!(
+        ncl_clos::class_of(&mut ctx, &runtime, class.get()),
+        Ok(replacement.get())
+    );
+}
+
+#[test]
+fn class_memo_computes_for_an_invalid_class_without_storing_it() {
+    let (runtime, mut ctx) = setup();
+    let mut scope = ncl_object::Scope::new(&mut ctx);
+    let class = scope.root(ncl_object::Local::from_word(NUMBER));
+    let mut calls = 0;
+    for _ in 0..2 {
+        let value = ncl_clos::class_memo(
+            &mut scope,
+            &runtime,
+            "%TEST-INVALID-CLASS-MEMO",
+            &[],
+            class,
+            |scope| {
+                calls += 1;
+                Ok(scope.root(ncl_object::Local::from_word(Word::TRUE)))
+            },
+        )
+        .unwrap();
+        assert_eq!(scope.get(value).as_word(), Word::TRUE);
+    }
+    assert_eq!(calls, 2);
+}
+
+#[test]
+fn initialization_arguments_reject_an_odd_list_and_unknown_key() {
+    let (runtime, mut ctx) = setup();
+    let mut scope = ncl_object::Scope::new(&mut ctx);
+    let accepted = scope.root(ncl_object::Local::from_word(Word::NIL));
+    let odd = scope.root_many(&[ncl_object::Local::from_word(NUMBER)]);
+    assert!(
+        ncl_clos::check_initialization_arguments(&mut scope, &runtime, &odd, accepted).is_err()
+    );
+    let pair = scope.root_many(&[
+        ncl_object::Local::from_word(NUMBER),
+        ncl_object::Local::from_word(Word::TRUE),
+    ]);
+    assert!(
+        ncl_clos::check_initialization_arguments(&mut scope, &runtime, &pair, accepted).is_err()
+    );
+    let any = scope.root(ncl_object::Local::from_word(Word::TRUE));
+    assert!(ncl_clos::check_initialization_arguments(&mut scope, &runtime, &pair, any).is_ok());
+}
+
+#[test]
+fn dispatch_and_method_registration_reject_malformed_arguments() {
+    let (runtime, mut ctx) = setup();
+    for arguments in [
+        [].as_slice(),
+        &[NUMBER],
+        &[NUMBER, NUMBER],
+        &[NUMBER, Word::NIL],
+    ] {
+        assert!(call(&runtime, &mut ctx, "%CLOS-DISPATCH", arguments).is_err());
+    }
+    for arguments in [
+        [].as_slice(),
+        &[NUMBER],
+        &[NUMBER, NUMBER],
+        &[NUMBER, NUMBER, NUMBER],
+    ] {
+        assert!(call(&runtime, &mut ctx, "%CLOS-ADD-METHOD", arguments).is_err());
+    }
+    let package = runtime.find_package(&ctx, "NCL").unwrap();
+    let (name, _) = ncl_object::Package::from_word(package)
+        .intern(&mut ctx, &runtime, "NO-SUCH-GENERIC")
+        .unwrap();
+    assert_eq!(
+        call(&runtime, &mut ctx, "%CLOS-DISPATCH", &[name, Word::NIL]),
+        Err(ObjectError::UndefinedFunction)
+    );
+}
+
 fn instance_with_a_bound_slot(runtime: &Runtime, ctx: &mut ThreadContext) -> Word {
     let nil = Word::NIL;
     let slot = make_simple_vector(ctx, runtime, &[NUMBER]).unwrap();

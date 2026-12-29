@@ -1,4 +1,4 @@
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError};
 use ncl_compiler_front::form::word_string;
 use ncl_object::{
     ObjectError, ObjectRef, Package, Runtime as ObjectRuntime, ThreadContext, Word,
@@ -8,27 +8,27 @@ use ncl_reader::{FloatFormat, ReadBase, ReadEvaluation, ReadOptions, ReadSuppres
 use ncl_readtables::Readtable as ObjectReadtable;
 
 pub fn current_read_options(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     previous: Option<ReadOptions>,
 ) -> Result<ReadOptions, RuntimeError> {
     let mut options = match previous {
         Some(options) => options,
-        None => ReadOptions::standard(&mut runtime.context, &runtime.object)?,
+        None => ReadOptions::standard(runtime.context, &runtime.access.object)?,
     };
     apply_current_read_flags(runtime, &mut options)?;
     let package_word =
-        common_lisp_variable_value(&mut runtime.context, &runtime.object, "*PACKAGE*")?;
-    let ObjectRef::Package(package) = classify_object(&runtime.context, package_word) else {
+        common_lisp_variable_value(runtime.context, &runtime.access.object, "*PACKAGE*")?;
+    let ObjectRef::Package(package) = classify_object(runtime.context, package_word) else {
         return Err(RuntimeError::Object(ObjectError::TypeError));
     };
     let package_name = word_string(
-        &runtime.context,
-        Package::from_word(package).name(&runtime.context)?,
+        runtime.context,
+        Package::from_word(package).name(runtime.context)?,
     )?;
     let readtable_word =
-        common_lisp_variable_value(&mut runtime.context, &runtime.object, "*READTABLE*")?;
+        common_lisp_variable_value(runtime.context, &runtime.access.object, "*READTABLE*")?;
     if !matches!(
-        classify_object(&runtime.context, readtable_word),
+        classify_object(runtime.context, readtable_word),
         ObjectRef::Readtable(_)
     ) {
         return Err(RuntimeError::Object(ObjectError::TypeError));
@@ -41,13 +41,13 @@ pub fn current_read_options(
 }
 
 pub(super) fn apply_current_read_flags(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     options: &mut ReadOptions,
 ) -> Result<(), RuntimeError> {
     options.set_read_evaluation(ReadEvaluation::Dynamic);
     let read_base =
-        common_lisp_variable_value(&mut runtime.context, &runtime.object, "*READ-BASE*")?;
-    let ObjectRef::Fixnum(read_base) = classify_object(&runtime.context, read_base) else {
+        common_lisp_variable_value(runtime.context, &runtime.access.object, "*READ-BASE*")?;
+    let ObjectRef::Fixnum(read_base) = classify_object(runtime.context, read_base) else {
         return Err(RuntimeError::Object(ObjectError::TypeError));
     };
     let Ok(read_base) = u32::try_from(read_base) else {
@@ -59,19 +59,19 @@ pub(super) fn apply_current_read_flags(
     options.set_read_base(read_base.dynamic());
 
     let default_float_format = common_lisp_variable_value(
-        &mut runtime.context,
-        &runtime.object,
+        runtime.context,
+        &runtime.access.object,
         "*READ-DEFAULT-FLOAT-FORMAT*",
     )?;
     if !matches!(
-        classify_object(&runtime.context, default_float_format),
+        classify_object(runtime.context, default_float_format),
         ObjectRef::Symbol(_)
     ) {
         return Err(RuntimeError::Object(ObjectError::TypeError));
     }
     let default_float_format = word_string(
-        &runtime.context,
-        symbol_name(&runtime.context, default_float_format)?,
+        runtime.context,
+        symbol_name(runtime.context, default_float_format)?,
     )?;
     let format_name = default_float_format.as_str();
     let float_format = if format_name == "SHORT-FLOAT" || format_name == "SINGLE-FLOAT" {
@@ -84,7 +84,7 @@ pub(super) fn apply_current_read_flags(
     options.set_default_float_format(float_format);
 
     let read_suppress =
-        common_lisp_variable_value(&mut runtime.context, &runtime.object, "*READ-SUPPRESS*")?;
+        common_lisp_variable_value(runtime.context, &runtime.access.object, "*READ-SUPPRESS*")?;
     options.set_read_suppression(ReadSuppression::Dynamic);
     options.set_dynamic_read_suppression(read_suppress != Word::NIL);
     Ok(())

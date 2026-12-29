@@ -61,7 +61,7 @@ fn printer_runtime() -> (Runtime, ThreadContext) {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_printer::register(&mut ctx, &runtime).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     (runtime, ctx)
 }
 

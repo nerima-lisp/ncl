@@ -32,7 +32,7 @@ fn peek(current: Current<'_>) -> Result<Word, ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    ncl_lib_streams::register(&runtime)?;
+    ncl_lib_streams::register(&runtime, &mut ctx)?;
     let syntax = match current {
         Current::Unbound => None,
         Current::WithoutSyntaxTable => Some(Word::NIL),

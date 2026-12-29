@@ -13,6 +13,8 @@ pub enum StorageCondition {
     HeapAddressTooLow,
     /// A heap page operation failed while collecting or allocating.
     PageOperationFailed,
+    /// A call would leave less of the control stack than the reserve.
+    ControlStackExhausted,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 /// The storage class used to choose object layout and collection policy.

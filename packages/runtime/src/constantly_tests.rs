@@ -21,7 +21,7 @@ fn constantly_registry_matches_function_cell() -> Result<(), Box<dyn std::error:
 fn startup_restores_requested_options() -> Result<(), Box<dyn std::error::Error>> {
     let options = RuntimeOptions::new(OptimizationMode::Off, true);
     let runtime = Runtime::with_options(options)?;
-    assert_eq!(runtime.options, options);
+    assert_eq!(runtime.access.compilation.options(), options);
     Ok(())
 }
 

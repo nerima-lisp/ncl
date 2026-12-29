@@ -20,6 +20,7 @@ fn function_entry_constants_resolve_only_pending_functions() -> Result<(), Strin
     let mut pending = BTreeMap::new();
     pending.insert(id.0, PublishedFunction { entry: 0x1234 });
     let pending_table = runtime
+        .evaluation()
         .make_constants(
             &function,
             &pending,
@@ -40,7 +41,7 @@ fn function_entry_constants_resolve_only_pending_functions() -> Result<(), Strin
         ..function
     };
     assert!(matches!(
-        runtime.make_constants(
+        runtime.evaluation().make_constants(
             &missing_function,
             &BTreeMap::new(),
             &mut HashMap::new(),
@@ -72,7 +73,7 @@ fn a_failed_constant_table_leaves_no_roots() -> Result<(), String> {
     let before = ncl_object::push_root(&mut runtime.context, &mut word);
     assert!(ncl_object::pop_root(&mut runtime.context, before));
 
-    let result = runtime.make_constants(
+    let result = runtime.evaluation().make_constants(
         &function,
         &BTreeMap::new(),
         &mut HashMap::new(),

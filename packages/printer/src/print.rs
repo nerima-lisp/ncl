@@ -110,6 +110,7 @@ impl<'a> Printer<'a> {
 
     /// Print one object, honoring `*print-level*` and `*print-circle*`.
     pub fn print(&mut self, object: Word) -> Result<(), PrintError> {
+        self.ctx.check_control_stack()?;
         if object == Word::NIL || object == Word::TRUE {
             return self.print_symbol(object);
         }

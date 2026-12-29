@@ -108,7 +108,7 @@ pub fn lower_literal_constants(literal: &Literal) -> Result<Function, LowerError
 ///
 /// Returns [`LowerError`] when a form has no `ncl-ir` representation.
 pub fn lower_toplevel(expr: &Expr) -> Result<Lowered, LowerError> {
-    lower_toplevel_with_multiple_values(expr, false)
+    lower_toplevel_with_multiple_values(expr, false, 0)
 }
 
 /// Lower one form while preserving the dynamic multiple-value count for `EVAL`.
@@ -117,23 +117,27 @@ pub fn lower_toplevel(expr: &Expr) -> Result<Lowered, LowerError> {
 /// default. An explicit multiple-value operation can replace that count, which
 /// the runtime's EVAL-only return path reads when the generated function exits.
 ///
+/// The recursion stops below `stack_limit`; zero leaves it unchecked.
+///
 /// # Errors
 ///
-/// Returns [`LowerError`] when a form has no `ncl-ir` representation.
-pub fn lower_toplevel_for_eval(expr: &Expr) -> Result<Lowered, LowerError> {
-    lower_toplevel_with_multiple_values(expr, true)
+/// Returns [`LowerError`] when a form has no `ncl-ir` representation or nests
+/// below `stack_limit`.
+pub fn lower_toplevel_for_eval(expr: &Expr, stack_limit: usize) -> Result<Lowered, LowerError> {
+    lower_toplevel_with_multiple_values(expr, true, stack_limit)
 }
 
 fn lower_toplevel_with_multiple_values(
     expr: &Expr,
     preserve_multiple_values: bool,
+    stack_limit: usize,
 ) -> Result<Lowered, LowerError> {
     let mut module = function::Lowerer::new();
     let mut entry = function::FunctionLowerer::entry("toplevel");
     // Function zero is the entry function. Reserve it before allocating nested
     // function identities for FunctionEntry constants.
     let _entry_id = module.fresh_function();
-    let mut lowering = v2::Context::new(&mut module, preserve_multiple_values);
+    let mut lowering = v2::Context::new(&mut module, preserve_multiple_values, stack_limit);
     let value = lowering.lower_expr(&mut entry, expr)?;
     if !entry.is_terminated() {
         entry.return_value(value)?;

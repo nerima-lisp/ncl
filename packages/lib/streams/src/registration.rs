@@ -154,17 +154,6 @@ pub const REGISTERED_BUILTINS: &[&str] = &[
     GET_OUTPUT_STREAM_STRING_NAME,
 ];
 
-/// Register the implemented file-stream functions.
-///
-/// # Errors
-///
-/// Returns an error when a builtin cannot be registered.
-pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut ctx = ThreadContext::new();
-    ctx.register(runtime)?;
-    register_with_context(runtime, &mut ctx)
-}
-
 /// Register stream builtins using an existing registered context.
 ///
 /// # Errors
@@ -173,10 +162,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     clippy::too_many_lines,
     reason = "the function installs the complete file-stream and common stream builtin table"
 )]
-pub fn register_with_context(
-    runtime: &Runtime,
-    ctx: &mut ThreadContext,
-) -> Result<(), ObjectError> {
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
     let open = BuiltinImplementation::adapted(
         Builtin {
             lambda_list: LambdaList::with_rest(

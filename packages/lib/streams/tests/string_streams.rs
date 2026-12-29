@@ -14,7 +14,7 @@ fn setup(gc_stress: bool) -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    ncl_lib_streams::register(&runtime).unwrap();
+    ncl_lib_streams::register(&runtime, &mut ctx).unwrap();
     ctx.set_gc_stress(gc_stress);
     ctx.set_strict_forwarding(true);
     (runtime, ctx)

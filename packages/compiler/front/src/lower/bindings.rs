@@ -385,6 +385,7 @@ impl Context<'_> {
                 self.module,
                 self.targets.clone(),
                 self.preserve_multiple_values,
+                self.stack_limit,
             );
             child.lexical_facts = inherited_facts;
             child.lower_lambda_body(&mut nested, &definition.lambda)?;

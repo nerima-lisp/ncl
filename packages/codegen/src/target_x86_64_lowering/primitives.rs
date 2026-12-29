@@ -346,6 +346,7 @@ mod tests {
         .finish();
         let allocation = crate::allocate(&function, crate::AllocationTarget::X86_64);
         ValueSlots {
+            roots: crate::machine_verify::RootIndex::new(&allocation),
             allocation,
             outgoing_base: 0,
             callee_saved_base: 0,

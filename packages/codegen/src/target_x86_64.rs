@@ -185,8 +185,10 @@ fn compile_function_x86_64_with_multiple_values(
     )?;
     allocation.incoming_args_base = incoming_args_base;
     allocation.outgoing_base = outgoing_base;
+    let roots = crate::machine_verify::RootIndex::new(&allocation);
     let value_slots = ValueSlots {
         allocation,
+        roots,
         outgoing_base,
         callee_saved_base,
         incoming_args_base,

@@ -92,13 +92,47 @@ fn safepoint_roots_do_not_depend_on_the_index() -> Result<(), String> {
             ..indexed.clone()
         };
         let mut slots_seen = 0;
+        let indexed_roots = crate::machine_verify::RootIndex::new(&indexed);
+        let scanned_roots = crate::machine_verify::RootIndex::new(&scanned);
         for (position, registers) in &indexed.safepoint_registers {
-            let roots = root_locations_at(&indexed, *position);
-            assert_eq!(roots, root_locations_at(&scanned, *position));
+            let roots = root_locations_at(&indexed, &indexed_roots, *position);
+            assert_eq!(
+                roots,
+                root_locations_at(&scanned, &scanned_roots, *position)
+            );
             assert_eq!(&roots.0, registers);
             slots_seen += roots.1.len();
         }
         assert!(slots_seen > 0, "{target:?}");
     }
     Ok(())
+}
+
+#[test]
+fn root_index_preserves_a_valid_hint_for_a_duplicate_location() {
+    let value = ValueId(1);
+    let allocation = Allocation {
+        intervals: vec![crate::LiveInterval {
+            value,
+            start: 0,
+            end: 1,
+            ty: Ty::Word,
+            crosses_call: false,
+            crosses_safepoint: true,
+            crosses_handler: false,
+        }],
+        locations: vec![(value, Location::Spill(0)), (value, Location::Register(31))],
+        location_index: LocationIndex(HashMap::from([(value, 1)])),
+        spill_words: 1,
+        safepoint_registers: std::collections::BTreeMap::new(),
+        safepoint_values: std::collections::BTreeMap::from([(0, vec![value])]),
+        outgoing_base: 0,
+        incoming_args_base: None,
+    };
+    assert_eq!(allocation.location(value), Some(Location::Register(31)));
+    let roots = crate::machine_verify::RootIndex::new(&allocation);
+    assert_eq!(
+        root_locations_at(&allocation, &roots, 0),
+        (vec![31], Vec::new())
+    );
 }

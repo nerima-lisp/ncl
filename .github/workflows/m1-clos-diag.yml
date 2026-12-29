@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   compare:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -57,4 +58,70 @@ jobs:
         with:
           name: clos-diag-results
           path: ${{ runner.temp }}/clos-results/
+          if-no-files-found: warn
+
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac
+          path: baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: 26e46a08b3864dc8199a9bc04b773023532b040c
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - name: Build both revisions with profiling symbols
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: '1'
+          CARGO_PROFILE_RELEASE_STRIP: none
+          RUSTFLAGS: -C force-frame-pointers=yes
+        run: |
+          cargo build --manifest-path baseline/Cargo.toml --locked --release
+          cargo build --manifest-path candidate/Cargo.toml --locked --release
+      - name: Obtain pinned corpus
+        run: |
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/corpus")"
+          printf 'CORPUS=%s\n' "$corpus" >> "$GITHUB_ENV"
+      - name: Profile each benchmark worker
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/clos-perf"
+          chmod +x .github/clos_perf_runner.py
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          unset NCL_CL_BENCH_SBCL_RESULTS NCL_CL_BENCH_CHECKPOINT
+          for variant in baseline candidate; do
+            for label in methodcalls instantiate fib; do
+              case "$label" in
+                methodcalls) name=CLOS/methodcalls ;;
+                instantiate) name=CLOS/instantiate ;;
+                fib) name=EQL-SPECIALIZED-FIB ;;
+              esac
+              prefix="$RUNNER_TEMP/clos-perf/$variant-$label"
+              export CLOS_PERF_NCL="$GITHUB_WORKSPACE/$variant/target/release/ncl"
+              export CLOS_PERF_DATA="$prefix.data"
+              export CLOS_STAGE_TRACE="$prefix.stages.jsonl"
+              python3 .github/clos_stage_trace.py conformance/cl-bench/driver_supervisor.py --engine ncl --runner "$GITHUB_WORKSPACE/.github/clos_perf_runner.py" --mode default --driver conformance/cl-bench/ncl-driver.lisp --cwd "$CORPUS" --runs 1 --minimum-sample-seconds 0.000001 --child-timeout-seconds 900 "$name" > "$prefix.json"
+              test -s "$prefix.data"
+              perf report --stdio --no-children -i "$prefix.data" > "$prefix.self.txt"
+              perf report --stdio --children -i "$prefix.data" > "$prefix.inclusive.txt"
+              perf script --ns -i "$prefix.data" -F time,period,sym > "$prefix.samples.txt"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clos-perf-results
+          path: |
+            ${{ runner.temp }}/clos-perf/*.json
+            ${{ runner.temp }}/clos-perf/*.jsonl
+            ${{ runner.temp }}/clos-perf/*.txt
           if-no-files-found: warn

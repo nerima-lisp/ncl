@@ -35,7 +35,7 @@ def run_child(command, cwd, timeout=supervisor.CHILD_TIMEOUT_SECONDS):
         return subprocess.CompletedProcess(command, 127, "", str(error))
     deadline = time.monotonic() + timeout
     try:
-        record({"pid": process.pid, "event": "start", "elapsed": 0})
+        record({"pid": process.pid, "event": "start", "elapsed": 0, "monotonic": started})
     except OSError:
         if os.name == "posix":
             try:

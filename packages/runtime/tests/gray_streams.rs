@@ -2,6 +2,62 @@
 use ncl_runtime::Runtime;
 
 #[test]
+fn gray_malformed_results_and_method_failures_are_reported() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let source = r#"(progn
+      (defclass coverage-gray (ncl-gray:fundamental-character-input-stream) ())
+      (defclass coverage-non-gray () ())
+      (defvar *coverage-source* nil)
+      (defvar *coverage-peek* 7)
+      (defvar *coverage-read* :error)
+      (defvar *coverage-line* :error)
+      (defvar *coverage-target* nil)
+      (defmethod ncl-gray:stream-peek-char ((stream coverage-gray))
+        (setq *coverage-source* :peek) *coverage-peek*)
+      (defmethod ncl-gray:stream-read-char ((stream coverage-gray))
+        (setq *coverage-source* :read)
+        (if (eq *coverage-read* :error) (error "read") *coverage-read*))
+      (defmethod ncl-gray:stream-read-char-no-hang ((stream coverage-gray))
+        (setq *coverage-source* :no-hang) (error "no hang"))
+      (defmethod ncl-gray:stream-read-line ((stream coverage-gray))
+        (setq *coverage-source* :line)
+        (if (eq *coverage-line* :error) (error "line") (values 7 t)))
+      (defmethod ncl-gray:stream-listen ((stream coverage-gray)) nil)
+      (let* ((stream (make-instance 'coverage-gray))
+             (tw (make-two-way-stream stream (make-string-output-stream)))
+             (joined (make-concatenated-stream stream)))
+        (flet ((caught (thunk expected)
+                 (setq *coverage-source* nil)
+                 (and (handler-case (progn (funcall thunk) nil) (error () t))
+                      (eq *coverage-source* expected))))
+          (if (and
+               (caught (lambda () (peek-char nil stream)) :peek)
+               (progn (setq *coverage-peek* #\Space)
+                      (caught (lambda () (peek-char t stream)) :read))
+               (caught (lambda () (read-char-no-hang stream)) :no-hang)
+               (caught (lambda () (read-line stream)) :line)
+               (progn (setq *coverage-line* :bad)
+                      (caught (lambda () (read-line stream)) :line))
+               (progn (setq *coverage-read* 7)
+                      (caught (lambda () (read-line tw)) :read))
+               (null (listen joined))
+               (handler-case (progn (file-length stream) nil) (type-error () t))
+               (progn (setq *coverage-target* stream)
+                      (null (ncl-ext::%stream-pathname
+                              (make-synonym-stream '*coverage-target*))))
+               (progn (setq *coverage-target* (make-instance 'coverage-non-gray))
+                      (handler-case
+                          (progn (interactive-stream-p
+                                  (make-synonym-stream '*coverage-target*)) nil)
+                        (error () t))))
+              1 0))))"#;
+    let value = runtime
+        .eval(source)
+        .unwrap_or_else(|error| panic!("{source}: {error}"));
+    assert_eq!(value.as_fixnum(), Some(1));
+}
+
+#[test]
 fn gray_input_and_output_method_errors_propagate_through_composites() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     let source = r#"(progn

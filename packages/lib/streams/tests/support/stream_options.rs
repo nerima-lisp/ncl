@@ -8,6 +8,17 @@ use ncl_object::{
 use ncl_streams::{Stream, make_stream, stream_state};
 
 impl Lisp {
+    fn try_pathname(&mut self, argument: usize) -> Result<Word, ObjectError> {
+        let function = ncl_object::FunctionObject::try_from(
+            self.runtime
+                .function(&mut self.ctx, "NCL-EXT", "%STREAM-PATHNAME")
+                .unwrap(),
+        )
+        .unwrap();
+        let argument = self.get(argument);
+        self.runtime
+            .call_builtin(&mut self.ctx, function, &[argument])
+    }
     fn keyword(&mut self, name: &str) -> usize {
         self.symbol("KEYWORD", name)
     }
@@ -46,6 +57,340 @@ impl Lisp {
         .unwrap();
         self.keep(stream.into())
     }
+}
+
+#[test]
+fn invalid_synonym_rejects_stream_operations() {
+    let mut lisp = Lisp::new();
+    let name = lisp.symbol("COMMON-LISP-USER", "COVERAGE-INVALID-SYNONYM");
+    let name_word = lisp.get(name);
+    ncl_object::set_symbol_value(&mut lisp.ctx, name_word, Word::fixnum(42)).unwrap();
+    let bad = lisp.make("MAKE-SYNONYM-STREAM", &[name]);
+    let output = lisp.output();
+    let nil = lisp.word(Word::NIL);
+    let letter = lisp.word(character('a'));
+    let text = lisp.string("a");
+    lisp.rejects("MAKE-TWO-WAY-STREAM", &[bad, output]);
+    for operation in [
+        "CLEAR-INPUT",
+        "CLEAR-OUTPUT",
+        "READ-CHAR-NO-HANG",
+        "READ-LINE",
+        "FILE-LENGTH",
+        "INPUT-STREAM-P",
+        "OUTPUT-STREAM-P",
+    ] {
+        lisp.rejects(operation, &[bad]);
+    }
+    lisp.rejects("PEEK-CHAR", &[nil, bad]);
+    lisp.rejects("UNREAD-CHAR", &[letter, bad]);
+    lisp.rejects("FILE-STRING-LENGTH", &[bad, text]);
+    assert!(lisp.try_pathname(bad).is_err());
+}
+
+#[test]
+fn malformed_standard_input_rejects_operations_without_reading_stdin() {
+    let mut lisp = Lisp::new();
+    let f = Word::fixnum;
+    let nil = Word::NIL;
+    let a = character('a');
+    for (state, operation) in [
+        (vec![f(-6), f(0)], "LISTEN"),
+        (vec![f(-6), f(0), a], "LISTEN"),
+        (vec![f(-6), f(0)], "CLEAR-INPUT"),
+        (vec![f(-6), f(0), nil], "CLEAR-INPUT"),
+        (vec![f(-6), f(0)], "READ-CHAR"),
+    ] {
+        let stream = lisp.raw_stream(&state);
+        lisp.rejects(operation, &[stream]);
+    }
+    let stream = lisp.raw_stream(&[f(-6), f(0), nil, f(0)]);
+    assert_eq!(lisp.apply("CLEAR-INPUT", &[stream]), nil);
+    for (state, value) in [
+        (vec![f(-6), f(9), nil, f(0)], f(42)),
+        (vec![f(-6), nil, nil, f(0)], a),
+        (vec![f(-6), f(9)], a),
+        (vec![f(-6), f(9), a, f(0)], a),
+        (vec![f(-6), f(9), nil], a),
+    ] {
+        let stream = lisp.raw_stream(&state);
+        let value = lisp.word(value);
+        lisp.rejects("UNREAD-CHAR", &[value, stream]);
+    }
+}
+
+#[test]
+fn malformed_file_states_reject_operations_and_preserve_live_handle() {
+    let mut lisp = Lisp::new();
+    let fixture = OwnedFixture::new("coverage-file-state", b"abc");
+    let path = lisp.string(fixture.path().to_str().unwrap());
+    let live_word = lisp.open(path, &[("DIRECTION", "IO")]).unwrap();
+    let live = lisp.keep(live_word);
+    let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(live))).unwrap();
+    let epoch = simple_vector_ref(&lisp.ctx, state, 5).unwrap();
+    let f = Word::fixnum;
+    let nil = Word::NIL;
+    let letter = lisp.word(character('a'));
+    let bad_character = lisp.word(f(42));
+    lisp.rejects("UNREAD-CHAR", &[bad_character, live]);
+    for (state, operation) in [
+        (vec![f(-15), f(0)], "LISTEN"),
+        (vec![f(-15), f(0), nil, nil, f(0), f(0), f(-1)], "LISTEN"),
+        (
+            vec![f(-15), f(0), nil, nil, f(0), nil, nil, f(0xC3), nil],
+            "READ-CHAR",
+        ),
+        (vec![f(-15), f(0), f(3), nil, nil], "FILE-LENGTH"),
+        (vec![f(-15), f(0), f(3), nil], "FILE-POSITION"),
+        (vec![f(-5), f(0), nil, nil, f(0), f(0)], "FINISH-OUTPUT"),
+        (vec![f(-15), f(0), nil, nil, f(0), f(0), f(-1)], "CLOSE"),
+        (vec![f(-15), f(0), nil, nil, f(0), epoch, f(-1)], "CLOSE"),
+        (
+            vec![f(-15), f(0), nil, nil, f(0), epoch, Word::TRUE],
+            "CLOSE",
+        ),
+    ] {
+        let stream = lisp.raw_stream(&state);
+        lisp.rejects(operation, &[stream]);
+    }
+    for state in [
+        vec![f(-15), f(5)],
+        vec![f(-15), f(5), nil, nil, f(0), f(0), f(-1)],
+    ] {
+        let stream = lisp.raw_stream(&state);
+        lisp.rejects("UNREAD-CHAR", &[letter, stream]);
+    }
+    let malformed = lisp.raw_stream(&[f(-3)]);
+    assert!(lisp.try_pathname(malformed).is_err());
+    assert_eq!(lisp.apply("READ-CHAR", &[live]), character('a'));
+    assert_eq!(lisp.apply("CLOSE", &[live]), Word::TRUE);
+}
+
+#[test]
+fn file_handle_input_reports_eof_after_last_character() {
+    let mut lisp = Lisp::new();
+    let fixture = OwnedFixture::new("coverage-handle-eof", b"abc");
+    let path = lisp.string(fixture.path().to_str().unwrap());
+    let stream = lisp.open(path, &[("DIRECTION", "IO")]).unwrap();
+    let stream = lisp.keep(stream);
+    let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(stream))).unwrap();
+    simple_vector_set(&mut lisp.ctx, state, 0, Word::fixnum(-15)).unwrap();
+    for character in ['a', 'b', 'c'] {
+        assert_eq!(
+            lisp.apply("READ-CHAR", &[stream]),
+            super::character(character)
+        );
+    }
+    let nil = lisp.word(Word::NIL);
+    let eof = lisp.word(Word::fixnum(123));
+    assert_eq!(
+        lisp.apply("READ-CHAR", &[stream, nil, eof]),
+        Word::fixnum(123)
+    );
+    lisp.apply("CLOSE", &[stream]);
+}
+
+#[test]
+fn malformed_string_data_and_position_states_reject_invalid_operations() {
+    let mut lisp = Lisp::new();
+    let f = Word::fixnum;
+    let nil_word = Word::NIL;
+    let nil = lisp.word(nil_word);
+    let eof = lisp.word(f(123));
+    let text = lisp.string("a");
+    let stream = lisp.raw_stream(&[f(-1), f(0), lisp.get(text)]);
+    assert_eq!(lisp.apply("READ-CHAR", &[stream]), character('a'));
+    assert_eq!(lisp.apply("READ-CHAR", &[stream, nil, eof]), f(123));
+    let word = lisp.get(text);
+    lisp.ctx
+        .write_object_slot(word, ncl_object::string_offset::DATA, f(1))
+        .unwrap();
+    let stream = lisp.raw_stream(&[f(-1), f(0), lisp.get(text)]);
+    lisp.rejects("READ-CHAR", &[stream]);
+    let word = lisp.get(text);
+    lisp.ctx
+        .write_object_slot(word, ncl_object::string_offset::DATA, character('a'))
+        .unwrap();
+    let stream = lisp.raw_stream(&[f(0), f(0), f(65)]);
+    assert_eq!(lisp.apply("FILE-LENGTH", &[stream]), f(1));
+    assert_eq!(lisp.apply("READ-CHAR", &[stream]), character('A'));
+    assert_eq!(lisp.apply("READ-CHAR", &[stream, nil, eof]), f(123));
+    let unknown = lisp.raw_stream(&[f(99)]);
+    lisp.rejects("TWO-WAY-STREAM-INPUT-STREAM", &[unknown]);
+    for extra in [false, true] {
+        let mut state = vec![f(-1), f(0), lisp.get(text)];
+        if extra {
+            state.extend([nil_word, f(0)]);
+        }
+        let stream = lisp.raw_stream(&state);
+        lisp.rejects("FILE-POSITION", &[stream]);
+    }
+    for state in [vec![f(0), nil_word], vec![f(-2), nil_word]] {
+        let stream = lisp.raw_stream(&state);
+        lisp.rejects("FILE-POSITION", &[stream]);
+    }
+    let name = lisp.symbol("COMMON-LISP-USER", "POSITION-BAD-SYNONYM");
+    let name_word = lisp.get(name);
+    ncl_object::set_symbol_value(&mut lisp.ctx, name_word, f(42)).unwrap();
+    let bad = lisp.make("MAKE-SYNONYM-STREAM", &[name]);
+    let stream = lisp.raw_stream(&[f(-11), lisp.get(bad), lisp.get(bad)]);
+    lisp.rejects("FILE-POSITION", &[stream]);
+    let stream = lisp.raw_stream(&[f(-2)]);
+    lisp.rejects("CLOSE", &[stream]);
+}
+
+#[test]
+fn malformed_echo_and_closed_input_reject_reads_and_unreads() {
+    let mut lisp = Lisp::new();
+    let nil = lisp.word(Word::NIL);
+    let letter = lisp.word(character('a'));
+    let closed = lisp.input("abc");
+    lisp.apply("CLOSE", &[closed]);
+    lisp.rejects("PEEK-CHAR", &[nil, closed]);
+    lisp.rejects("UNREAD-CHAR", &[letter, closed]);
+    let input = lisp.input("abc");
+    let output = lisp.output();
+    let echo = lisp.make("MAKE-ECHO-STREAM", &[input, output]);
+    lisp.rejects("UNREAD-CHAR", &[letter, echo]);
+    lisp.apply("CLOSE", &[input]);
+    lisp.rejects("READ-CHAR", &[echo]);
+    for extra in [false, true] {
+        let input = lisp.input("abc");
+        let output = lisp.output();
+        let mut state = vec![Word::fixnum(-12), lisp.get(input), lisp.get(output)];
+        if extra {
+            state.push(Word::NIL);
+        }
+        let echo = lisp.raw_stream(&state);
+        lisp.rejects("READ-CHAR", &[echo]);
+        let input = lisp.input("abc");
+        let output = lisp.output();
+        let mut state = vec![Word::fixnum(-12), lisp.get(input), lisp.get(output)];
+        if extra {
+            state.push(Word::NIL);
+        }
+        let echo = lisp.raw_stream(&state);
+        assert_eq!(lisp.apply("READ-CHAR", &[input]), character('a'));
+        lisp.rejects("UNREAD-CHAR", &[letter, echo]);
+    }
+    for state in [
+        vec![Word::fixnum(-14), Word::fixnum(42)],
+        vec![Word::fixnum(-14)],
+    ] {
+        let stream = lisp.raw_stream(&state);
+        lisp.rejects("READ-CHAR", &[stream]);
+    }
+}
+
+#[test]
+fn empty_broadcast_has_untracked_line_position() {
+    let mut lisp = Lisp::new();
+    let broadcast = lisp.make("MAKE-BROADCAST-STREAM", &[]);
+    let stream = Stream::from_word(lisp.get(broadcast));
+    assert_eq!(
+        ncl_lib_streams::character::known_output_line_start(&mut lisp.ctx, &lisp.runtime, stream)
+            .unwrap(),
+        ncl_lib_streams::character::OutputLineStart::Untracked
+    );
+}
+
+#[test]
+fn open_rejects_invalid_arguments_and_missing_parent() {
+    let mut lisp = Lisp::new();
+    let fixture = OwnedFixture::new("coverage-open-errors", b"original");
+    let path = lisp.string(fixture.path().to_str().unwrap());
+    let number = lisp.word(Word::fixnum(42));
+    lisp.rejects("OPEN", &[number]);
+    let direction = lisp.keyword("DIRECTION");
+    lisp.rejects("OPEN", &[path, direction, number]);
+    assert_eq!(std::fs::read(fixture.path()).unwrap(), b"original");
+    let missing = fixture.0.join("missing").join("data");
+    let missing_path = lisp.string(missing.to_str().unwrap());
+    assert!(
+        lisp.open(
+            missing_path,
+            &[("DIRECTION", "OUTPUT"), ("IF-EXISTS", "RENAME")]
+        )
+        .is_err()
+    );
+    assert!(!missing.parent().unwrap().exists());
+    let character_type = lisp.symbol("COMMON-LISP", "CHARACTER");
+    let or = lisp.symbol("COMMON-LISP", "OR");
+    let character_word = lisp.get(character_type);
+    let tail =
+        ncl_object::make_cons(&mut lisp.ctx, &lisp.runtime, character_word, Word::NIL).unwrap();
+    let tail = lisp.keep(tail);
+    let tail_word = lisp.get(tail);
+    ncl_object::rplacd(&mut lisp.ctx, tail_word, tail_word).unwrap();
+    let character_word = lisp.get(character_type);
+    let tail_word = lisp.get(tail);
+    let body =
+        ncl_object::make_cons(&mut lisp.ctx, &lisp.runtime, character_word, tail_word).unwrap();
+    let body = lisp.keep(body);
+    let or_word = lisp.get(or);
+    let body_word = lisp.get(body);
+    let cyclic = ncl_object::make_cons(&mut lisp.ctx, &lisp.runtime, or_word, body_word).unwrap();
+    let cyclic = lisp.keep(cyclic);
+    let element_type = lisp.keyword("ELEMENT-TYPE");
+    lisp.rejects("OPEN", &[path, element_type, cyclic]);
+    assert_eq!(std::fs::read(fixture.path()).unwrap(), b"original");
+}
+
+#[cfg(unix)]
+#[test]
+fn open_input_reports_permission_denied_and_preserves_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut lisp = Lisp::new();
+    let fixture = OwnedFixture::new("coverage-open-permissions", b"original");
+    let path = lisp.string(fixture.path().to_str().unwrap());
+    std::fs::set_permissions(fixture.path(), std::fs::Permissions::from_mode(0o000)).unwrap();
+    let probe = std::fs::File::open(fixture.path());
+    let result = lisp.open(path, &[("DIRECTION", "INPUT")]);
+    std::fs::set_permissions(fixture.path(), std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(matches!(probe, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied));
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(fixture.path()).unwrap(), b"original");
+}
+
+#[test]
+fn file_attributes_reject_malformed_values_and_overflow() {
+    let mut lisp = Lisp::new();
+    let fixture = OwnedFixture::new("coverage-file-attributes", b"original");
+    let path = lisp.string(fixture.path().to_str().unwrap());
+    let stream = lisp.open(path, &[("DIRECTION", "IO")]).unwrap();
+    let stream = lisp.keep(stream);
+    let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(stream))).unwrap();
+    let original = simple_vector_ref(&lisp.ctx, state, 4).unwrap();
+    simple_vector_set(&mut lisp.ctx, state, 4, Word::NIL).unwrap();
+    lisp.rejects("FILE-LENGTH", &[stream]);
+    let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(stream))).unwrap();
+    simple_vector_set(&mut lisp.ctx, state, 4, original).unwrap();
+    let number = lisp.word(Word::fixnum(42));
+    let text = lisp.string("abc");
+    lisp.rejects("FILE-STRING-LENGTH", &[number, text]);
+    let invalid = lisp.word(Word::character(0xD800));
+    lisp.rejects("FILE-STRING-LENGTH", &[stream, invalid]);
+    assert_eq!(lisp.try_pathname(number).unwrap(), Word::NIL);
+    lisp.apply("CLOSE", &[stream]);
+    assert_eq!(lisp.apply("CLEAR-OUTPUT", &[stream]), Word::NIL);
+    let byte = lisp.symbol("COMMON-LISP", "UNSIGNED-BYTE");
+    let width =
+        ncl_object::make_cons(&mut lisp.ctx, &lisp.runtime, Word::fixnum(64), Word::NIL).unwrap();
+    let width = lisp.keep(width);
+    let byte_word = lisp.get(byte);
+    let width_word = lisp.get(width);
+    let byte_type =
+        ncl_object::make_cons(&mut lisp.ctx, &lisp.runtime, byte_word, width_word).unwrap();
+    let byte_type = lisp.keep(byte_type);
+    let element_key = lisp.keyword("ELEMENT-TYPE");
+    let direction = lisp.keyword("DIRECTION");
+    let io = lisp.keyword("IO");
+    let binary = lisp.make("OPEN", &[path, direction, io, element_key, byte_type]);
+    let before = lisp.apply("FILE-POSITION", &[binary]);
+    let far = lisp.word(Word::fixnum((1_i64 << 62) - 1));
+    lisp.rejects("FILE-POSITION", &[binary, far]);
+    assert_eq!(lisp.apply("FILE-POSITION", &[binary]), before);
+    lisp.apply("CLOSE", &[binary]);
 }
 
 fn temporary(name: &str) -> std::path::PathBuf {

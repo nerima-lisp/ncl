@@ -3,11 +3,17 @@ use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::hash::BuildHasher;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 pub struct OpenFile {
     pub file: Arc<File>,
     pub io: Mutex<VecDeque<u8>>,
+}
+
+impl OpenFile {
+    pub fn queue(&self) -> MutexGuard<'_, VecDeque<u8>> {
+        self.io.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 struct Handles {

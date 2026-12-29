@@ -158,14 +158,8 @@ impl Opening<'_> {
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                     let target = fs::read_link(&path)?;
-                    path = if target.is_absolute() {
-                        target
-                    } else {
-                        match path.parent() {
-                            Some(parent) => parent.join(target),
-                            None => target,
-                        }
-                    };
+                    path.pop();
+                    path.push(target);
                 }
                 Err(error) => return Err(error),
             }

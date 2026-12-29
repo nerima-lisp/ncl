@@ -1,8 +1,9 @@
 use super::{
     ElementFormat, FILE_DATA, FILE_ELEMENT, FILE_ID, ObjectError, POSITION, Runtime, StreamKind,
-    ThreadContext, Word, ensure_open, position, set_position, simple_vector_ref, state_kind,
+    ThreadContext, Word, position, set_position, simple_vector_ref, state_kind,
 };
 use crate::type_error::specified_type_error;
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 
 /// The encoding of the elements of the file stream behind `state`.
@@ -22,21 +23,20 @@ pub fn file_byte_length(ctx: &ThreadContext, state: Word) -> Result<usize, Objec
 }
 
 pub fn write_bytes(ctx: &mut ThreadContext, state: Word, bytes: &[u8]) -> Result<(), ObjectError> {
-    ensure_open(ctx, state)?;
-    let kind = state_kind(ctx, state)?;
     let position = position(ctx, state, POSITION)?;
-    if kind != StreamKind::FileIo && kind != StreamKind::FileOutput {
-        return Err(ObjectError::TypeError);
-    }
     let handle = super::handles::get(ctx, state)?;
-    let _guard = handle.io.lock().map_err(|_| ObjectError::Layout)?;
+    let _guard = handle.queue();
     let mut file = &*handle.file;
-    file.seek(SeekFrom::Start(
-        u64::try_from(position).map_err(|_| ObjectError::Layout)?,
-    ))
-    .map_err(|_| ObjectError::Layout)?;
+    seek_to(file, position)?;
     file.write_all(bytes).map_err(|_| ObjectError::Layout)?;
     set_position(ctx, state, POSITION, position.saturating_add(bytes.len()))
+}
+
+fn seek_to(mut file: &File, position: usize) -> Result<(), ObjectError> {
+    let offset = u64::try_from(position).map_err(|_| ObjectError::Layout)?;
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|_| ObjectError::Layout)?;
+    Ok(())
 }
 
 /// Write one integer in the element format of the file stream behind `state`.
@@ -63,13 +63,10 @@ pub fn take_octets(
     let has_handle = simple_vector_ref(ctx, state, FILE_ID)? != Word::NIL;
     let octets = if kind == StreamKind::FileIo || has_handle {
         let handle = super::handles::get(ctx, state)?;
-        let mut guard = handle.io.lock().map_err(|_| ObjectError::Layout)?;
+        let mut guard = handle.queue();
         let mut file = &*handle.file;
         if kind == StreamKind::FileIo {
-            file.seek(SeekFrom::Start(
-                u64::try_from(position).map_err(|_| ObjectError::Layout)?,
-            ))
-            .map_err(|_| ObjectError::Layout)?;
+            seek_to(file, position)?;
         }
         let mut octets = Vec::with_capacity(count);
         if kind == StreamKind::FileInput {
@@ -112,7 +109,7 @@ pub fn interactive_input_buffered(
         return Ok(None);
     }
     let handle = super::handles::get(ctx, state)?;
-    let queue = handle.io.lock().map_err(|_| ObjectError::Layout)?;
+    let queue = handle.queue();
     Ok(Some(!queue.is_empty()))
 }
 
@@ -128,7 +125,7 @@ pub fn unread_interactive(
     }
     let handle = super::handles::get(ctx, state)?;
     let mut bytes = [0; 4];
-    let mut queue = handle.io.lock().map_err(|_| ObjectError::Layout)?;
+    let mut queue = handle.queue();
     for byte in character.encode_utf8(&mut bytes).as_bytes().iter().rev() {
         queue.push_front(*byte);
     }
@@ -174,6 +171,6 @@ pub fn flush_file_stream(ctx: &ThreadContext, state: Word) -> Result<(), ObjectE
         return Ok(());
     }
     let handle = super::handles::get(ctx, state)?;
-    let _guard = handle.io.lock().map_err(|_| ObjectError::Layout)?;
+    let _guard = handle.queue();
     Ok(())
 }

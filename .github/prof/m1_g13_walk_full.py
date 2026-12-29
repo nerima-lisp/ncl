@@ -16,7 +16,7 @@ spec = importlib.util.spec_from_file_location("supervisor", root / "conformance/
 supervisor = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(supervisor)
 driver = root / f"conformance/cl-bench/{engine}-driver.lisp"
-command = supervisor._command(engine=engine, runner=runner, mode="default", driver=driver, cwd=corpus, selection=("WALK-LIST/SEQ",), minimum_sample_seconds=0.1)
+command = supervisor._command(engine=engine, runner=runner, mode="default", driver=driver, cwd=corpus, selection=("WALK-LIST/SEQ",), minimum_sample_seconds=0.000001)
 form_index = command.index("--eval") + 1
 form = command[form_index]
 target = "(load " + supervisor._lisp_string(str(driver)) + ")"

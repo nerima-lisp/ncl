@@ -55,8 +55,8 @@ fn read_utf8(
 
 fn stdin_octet(ctx: &mut ThreadContext, state: Word) -> Result<Option<u8>, ObjectError> {
     let mut byte = [0_u8; 1];
-    let count = std::io::Read::read(&mut std::io::stdin(), &mut byte)
-        .map_err(|_| ObjectError::Layout)?;
+    let count =
+        std::io::Read::read(&mut std::io::stdin(), &mut byte).map_err(|_| ObjectError::Layout)?;
     if count == 0 {
         return Ok(None);
     }
@@ -88,12 +88,9 @@ fn leaf_character(ctx: &mut ThreadContext, stream: Stream) -> Result<Option<char
         StreamKind::StandardInput | StreamKind::StandardTwoWay => {
             read_utf8(|| stdin_octet(ctx, state))
         }
-        StreamKind::FileInput | StreamKind::FileIo => {
-            read_utf8(|| {
-                Ok(crate::file::take_octets(ctx, state, 1)?
-                    .and_then(|octets| octets.first().copied()))
-            })
-        }
+        StreamKind::FileInput | StreamKind::FileIo => read_utf8(|| {
+            Ok(crate::file::take_octets(ctx, state, 1)?.and_then(|octets| octets.first().copied()))
+        }),
         StreamKind::Data => {
             let pos = position(ctx, state, POSITION)?;
             let length = simple_vector_length(ctx, state)?.saturating_sub(DATA);

@@ -1,5 +1,5 @@
 use super::*;
-use ncl_object::FunctionObject;
+use ncl_object::{FunctionObject, HeapRootedWord};
 
 #[test]
 fn introspection_and_mutation_round_trip() {
@@ -316,36 +316,50 @@ fn package_lists_and_symbol_search_are_registered() -> Result<(), ObjectError> {
 }
 
 #[test]
-fn find_all_symbols_preserves_package_order_and_deduplicates_inherited_symbols()
--> Result<(), ObjectError> {
+fn find_all_symbols_preserves_order_and_deduplicates_inherited() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     register(&runtime, &mut ctx)?;
-    let source = Package::from_word(runtime.ensure_package(&mut ctx, "N25-SPEED-SOURCE")?);
-    let user = Package::from_word(runtime.ensure_package(&mut ctx, "N25-SPEED-USER")?);
-    let other = Package::from_word(runtime.ensure_package(&mut ctx, "N25-SPEED-OTHER")?);
-    let (shared, _) = source.intern(&mut ctx, &runtime, "N25-SPEED-NAME")?;
-    let name = ncl_object::symbol_name(&ctx, shared)?;
-    source.export(&mut ctx, &runtime, name)?;
-    user.use_package(&mut ctx, &runtime, source.as_word())?;
-    let (distinct, _) = other.intern(&mut ctx, &runtime, "N25-SPEED-NAME")?;
+    let source = runtime.ensure_package(&mut ctx, "N25-SPEED-SOURCE")?;
+    let source = HeapRootedWord::new(&ctx, source)?;
+    let user = runtime.ensure_package(&mut ctx, "N25-SPEED-USER")?;
+    let user = HeapRootedWord::new(&ctx, user)?;
+    let other = runtime.ensure_package(&mut ctx, "N25-SPEED-OTHER")?;
+    let other = HeapRootedWord::new(&ctx, other)?;
+    let (shared, _) = Package::from_word(source.get()).intern(&mut ctx, &runtime, "N25-SPEED-NAME")?;
+    let shared = HeapRootedWord::new(&ctx, shared)?;
+    let name = ncl_object::symbol_name(&ctx, shared.get())?;
+    let name = HeapRootedWord::new(&ctx, name)?;
+    Package::from_word(source.get()).export(&mut ctx, &runtime, name.get())?;
+    Package::from_word(user.get()).use_package(&mut ctx, &runtime, source.get())?;
+    let (distinct, _) = Package::from_word(other.get()).intern(&mut ctx, &runtime, "N25-SPEED-NAME")?;
+    let distinct = HeapRootedWord::new(&ctx, distinct)?;
+    assert_eq!(
+        Package::from_word(user.get()).find_symbol_by_name(&mut ctx, "N25-SPEED-NAME")?,
+        Some((shared.get(), ncl_object::FindStatus::Inherited))
+    );
     let packages = runtime.all_packages(&ctx)?;
     let first_shared = packages
         .iter()
-        .position(|package| *package == source.as_word() || *package == user.as_word())
+        .position(|package| *package == source.get() || *package == user.get())
         .ok_or(ObjectError::Layout)?;
     let first_distinct = packages
         .iter()
-        .position(|package| *package == other.as_word())
+        .position(|package| *package == other.get())
         .ok_or(ObjectError::Layout)?;
-    let expected = if first_shared < first_distinct {
-        vec![shared, distinct]
-    } else {
-        vec![distinct, shared]
-    };
     let mut values = MultipleValues::new();
-    let found = find_all_symbols(&mut ctx, &runtime, &BuiltinArgs::new(&[name]), &mut values)?;
+    let found = find_all_symbols(
+        &mut ctx,
+        &runtime,
+        &BuiltinArgs::new(&[name.get()]),
+        &mut values,
+    )?;
+    let expected = if first_shared < first_distinct {
+        vec![shared.get(), distinct.get()]
+    } else {
+        vec![distinct.get(), shared.get()]
+    };
     assert_eq!(list_items(&ctx, found)?, expected);
     Ok(())
 }

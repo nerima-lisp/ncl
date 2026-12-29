@@ -90,17 +90,20 @@ fn fixed_template_emits_fixnum_operations() {
     use ncl_asm_x86_64::{Assembler, BinOp, Cond, Inst, Reg, Shift};
     use ncl_ir::Constant;
 
-    for (prim, instructions) in [
+    for (prim, result_type, instructions) in [
         (
             Prim::FixnumAdd,
+            Ty::I64,
             vec![Inst::BinRR(BinOp::Add, Reg::R10, Reg::R11)],
         ),
         (
             Prim::FixnumSub,
+            Ty::I64,
             vec![Inst::BinRR(BinOp::Sub, Reg::R10, Reg::R11)],
         ),
         (
             Prim::FixnumMul,
+            Ty::I64,
             vec![
                 Inst::ShiftImm(Shift::Sar, Reg::R11, 1),
                 Inst::ImulRR(Reg::R10, Reg::R11),
@@ -108,6 +111,7 @@ fn fixed_template_emits_fixnum_operations() {
         ),
         (
             Prim::FixnumEq,
+            Ty::Bool,
             vec![
                 Inst::CmpRR(Reg::R10, Reg::R11),
                 Inst::Setcc(Cond::E, Reg::R10),
@@ -115,6 +119,7 @@ fn fixed_template_emits_fixnum_operations() {
         ),
         (
             Prim::FixnumLt,
+            Ty::Bool,
             vec![
                 Inst::CmpRR(Reg::R10, Reg::R11),
                 Inst::Setcc(Cond::L, Reg::R10),
@@ -122,6 +127,7 @@ fn fixed_template_emits_fixnum_operations() {
         ),
         (
             Prim::FixnumLe,
+            Ty::Bool,
             vec![
                 Inst::CmpRR(Reg::R10, Reg::R11),
                 Inst::Setcc(Cond::Le, Reg::R10),
@@ -132,7 +138,7 @@ fn fixed_template_emits_fixnum_operations() {
             ncl_ir::FunctionId(901),
             "arithmetic",
             Vec::new(),
-            vec![Ty::I64],
+            vec![result_type],
         );
         let mut args = Vec::new();
         for value in [2, -3] {
@@ -150,7 +156,7 @@ fn fixed_template_emits_fixnum_operations() {
                     args,
                     condition: None,
                 },
-                &[Ty::I64],
+                &[result_type],
             )
             .expect("primitive")[0];
         builder

@@ -1,0 +1,60 @@
+name: M1 CLOS benchmark diagnosis
+
+on:
+  push:
+    branches: [lane/m1-clos-bench-diag]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: d8c118fa8525c3e43f9d70ba9d38a8d4746ab0ac
+          path: baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: 26e46a08b3864dc8199a9bc04b773023532b040c
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Build both revisions
+        run: |
+          cargo build --manifest-path baseline/Cargo.toml --locked --release
+          cargo build --manifest-path candidate/Cargo.toml --locked --release
+      - name: Obtain pinned corpus
+        run: |
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/corpus")"
+          printf 'CORPUS=%s\n' "$corpus" >> "$GITHUB_ENV"
+      - name: Measure SBCL and both NCL revisions
+        run: |
+          mkdir -p "$RUNNER_TEMP/clos-results"
+          names=(CLOS/complex-methods CLOS/instantiate CLOS/method+after CLOS/methodcalls EQL-SPECIALIZED-FIB)
+          status=0
+          python3 conformance/cl-bench/driver_supervisor.py --engine sbcl --runner "$SBCL_BIN" --driver conformance/cl-bench/sbcl-driver.lisp --cwd "$CORPUS" --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 "${names[@]}" > "$RUNNER_TEMP/clos-results/sbcl.json" || status=$?
+          test "$status" -eq 0
+          export NCL_CL_BENCH_SBCL_RESULTS="$RUNNER_TEMP/clos-results/sbcl.json"
+          for variant in baseline candidate; do
+            status=0
+            python3 conformance/cl-bench/driver_supervisor.py --engine ncl --runner "$GITHUB_WORKSPACE/$variant/target/release/ncl" --mode default --driver conformance/cl-bench/ncl-driver.lisp --cwd "$CORPUS" --minimum-sample-seconds 0.000001 "${names[@]}" > "$RUNNER_TEMP/clos-results/$variant.json" || status=$?
+            printf '%s\n' "$status" > "$RUNNER_TEMP/clos-results/$variant.exit"
+            test "$status" -le 1
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clos-diag-results
+          path: ${{ runner.temp }}/clos-results/
+          if-no-files-found: warn

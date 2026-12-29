@@ -86,6 +86,14 @@ fn standard_input_unread_replays_the_last_character() {
 }
 
 #[test]
+fn standard_input_peek_skips_whitespace_and_unreads_once() {
+    assert_lisp_true(
+        r"(and (char= (peek-char t) #\😀) (char= (read-char) #\😀) (progn (unread-char #\😀) (handler-case (progn (unread-char #\😀) nil) (error () t))) (char= (read-char) #\😀) (char= (read-char) #\Q))",
+        "  😀Q",
+    );
+}
+
+#[test]
 fn non_cl_quote_operators_round_trip_without_abbreviations() {
     assert_lisp_true(
         r"(and (eq (car (read-from-string (write-to-string (list :quote 1)))) :quote) (eq (car (read-from-string (write-to-string (list :function 1)))) :function))",

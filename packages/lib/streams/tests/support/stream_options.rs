@@ -152,6 +152,7 @@ fn fifo_io_reports_seek_errors_without_hanging() {
         assert_eq!(lisp.apply("FILE-POSITION", &[stream]), Word::fixnum(0));
         assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
         std::fs::remove_file(file).unwrap();
+        println!("fifo seek failures verified");
         return;
     }
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
@@ -160,12 +161,17 @@ fn fifo_io_reports_seek_errors_without_hanging() {
             "stream_options::fifo_io_reports_seek_errors_without_hanging",
         ])
         .env(CHILD, "1")
+        .arg("--nocapture")
+        .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
             assert!(status.success());
+            let mut stdout = String::new();
+            std::io::Read::read_to_string(&mut child.stdout.take().unwrap(), &mut stdout).unwrap();
+            assert!(stdout.contains("fifo seek failures verified"));
             break;
         }
         if std::time::Instant::now() >= deadline {

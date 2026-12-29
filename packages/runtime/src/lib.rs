@@ -20,6 +20,7 @@ mod file_environment;
 mod function_call;
 mod invoke;
 pub(crate) mod load;
+mod load_time_value;
 mod local_macro;
 mod macro_error;
 #[cfg(test)]
@@ -239,12 +240,13 @@ impl Evaluation<'_> {
         &mut self,
         form: Word,
     ) -> Result<(ncl_compiler_front::ast::Expr, direct::SharedLiterals), RuntimeError> {
-        self.expand_form_with_mode(form, false)
+        self.expand_form_with_mode(form, false, true)
     }
     fn expand_form_with_mode(
         &mut self,
         form: Word,
         compiling: bool,
+        evaluate_load_values: bool,
     ) -> Result<(ncl_compiler_front::ast::Expr, direct::SharedLiterals), RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller;
@@ -268,7 +270,11 @@ impl Evaluation<'_> {
         for diagnostic in diagnostics {
             eprintln!("error: {diagnostic}");
         }
-        outcome.map_err(|error| self.expansion_error(error))
+        let (mut expr, mut literals) = outcome.map_err(|error| self.expansion_error(error))?;
+        if evaluate_load_values {
+            self.prepare_load_time_values(&mut expr, &mut literals)?;
+        }
+        Ok((expr, literals))
     }
 
     fn track_deferred_errors<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (T, bool) {
@@ -325,14 +331,14 @@ impl Evaluation<'_> {
     }
     /// Compile `form` without running it.
     pub(crate) fn compile_only(&mut self, form: Word) -> Result<(), RuntimeError> {
-        let (expr, mut literals) = self.expand_form_with_mode(form, true)?;
+        let (expr, mut literals) = self.expand_form_with_mode(form, true, false)?;
         self.compile_form(&expr, &mut literals).map(drop)
     }
     fn compile_lambda_form_with_values(
         &mut self,
         form: Word,
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
-        let (expr, mut literals) = self.expand_form_with_mode(form, true)?;
+        let (expr, mut literals) = self.expand_form_with_mode(form, true, true)?;
         self.compile_expr(&expr, &mut literals)
     }
     fn compile_form_with_values(&mut self, form: Word) -> Result<(Word, Vec<Word>), RuntimeError> {

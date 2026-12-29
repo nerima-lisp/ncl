@@ -316,7 +316,7 @@ fn load_time_value(
             return Err(special::arity(kind, "one or two forms", arguments.len()));
         }
     };
-    let value = expander.expand(value.get())?;
+    let value = expander.expand_in_null_environment(value.get())?;
     Ok(Expr::LoadTimeValue {
         form: Box::new(value),
         read_only,

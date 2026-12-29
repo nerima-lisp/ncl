@@ -183,6 +183,23 @@ impl<'a> FormExpander<'a> {
         result
     }
 
+    pub(crate) fn expand_in_null_environment(&mut self, form: Word) -> Result<Expr, FrontError> {
+        let env = std::mem::replace(&mut self.env, LexicalEnv::new());
+        let places = std::mem::take(&mut self.symbol_macro_places);
+        let definitions = std::mem::take(&mut self.local_definitions);
+        let specials = std::mem::take(&mut self.parameter_specials);
+        let assignment_depth = std::mem::take(&mut self.assignment_depth);
+        let symbol_macro_depth = std::mem::take(&mut self.symbol_macro_depth);
+        let result = self.expand(form);
+        self.env = env;
+        self.symbol_macro_places = places;
+        self.local_definitions = definitions;
+        self.parameter_specials = specials;
+        self.assignment_depth = assignment_depth;
+        self.symbol_macro_depth = symbol_macro_depth;
+        result
+    }
+
     /// Expand every form of a sequence.
     ///
     /// # Errors

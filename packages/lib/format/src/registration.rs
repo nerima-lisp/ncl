@@ -191,7 +191,8 @@ fn format_to_stream(
             ctx,
             runtime,
             ncl_lib_streams::Stream::from_word(stream.get()),
-        )?;
+        )
+        .map_err(|error| stream_write_error_to_object_error(ctx, stream.get(), error))?;
         let (output, consumed) = render(
             ctx,
             runtime,

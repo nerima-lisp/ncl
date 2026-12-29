@@ -1,0 +1,21 @@
+name: M1 G13 candidate checks
+on:
+  push:
+    branches: [lane/m1-g13-speed-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e4c446e2e10382872097439de40bfcf4053bf41b
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked -p ncl-object -p ncl-lib-packages --all-targets --all-features -- -D warnings
+      - run: cargo test --locked -p ncl-object -p ncl-lib-packages --all-features --all-targets

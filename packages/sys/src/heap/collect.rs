@@ -34,6 +34,30 @@ struct HashTableCleanupData {
     high_water: usize,
 }
 
+#[cfg(target_os = "linux")]
+fn probe_cpu_ticks() -> Option<u64> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    let (_, rest) = stat.rsplit_once(')')?;
+    let mut fields = rest.split_whitespace();
+    let user = fields.nth(11)?.parse::<u64>().ok()?;
+    let system = fields.next()?.parse::<u64>().ok()?;
+    user.checked_add(system)
+}
+
+#[cfg(target_os = "linux")]
+struct ProbeGc(Option<u64>);
+
+#[cfg(target_os = "linux")]
+impl Drop for ProbeGc {
+    fn drop(&mut self) {
+        if let Some(start) = self.0
+            && let Some(end) = probe_cpu_ticks()
+        {
+            eprintln!("DEEP_GC_TICKS {start} {end}");
+        }
+    }
+}
+
 impl super::Heap {
     #[cfg(test)]
     pub(crate) fn collect(&self, full: bool) -> Result<(), PageError> {
@@ -45,6 +69,8 @@ impl super::Heap {
         full: bool,
         decommit_group: impl FnMut(&mut PageRange, usize) -> Result<(), PageError>,
     ) -> Result<(), PageError> {
+        #[cfg(target_os = "linux")]
+        let _probe = ProbeGc(std::env::var_os("NCL_DEEP_GC_TRACE").and_then(|_| probe_cpu_ticks()));
         let mut state = self.lock_state();
         self.flush_pending_allocations(&mut state);
         if let Some(error) = state.pending_page_error {

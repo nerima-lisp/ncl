@@ -13,7 +13,7 @@ fn restore_enforces_vector_nesting_limit() -> Result<(), Box<dyn std::error::Err
             forms: vec![depth],
             nodes,
         };
-        let mut restore = Restore::new(&runtime, Graph::decode(&graph.encode()?)?)?;
+        let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&graph.encode()?)?))?;
         let result = runtime.with_evaluator_access(|runtime| restore.form(runtime, depth));
         if depth == 255 {
             let mut value = result?;
@@ -54,7 +54,7 @@ fn restore_rejects_mismatched_specialized_array_elements() -> Result<(), Box<dyn
                 value,
             ],
         };
-        let mut restore = Restore::new(&runtime, Graph::decode(&graph.encode()?)?)?;
+        let mut restore = runtime.with_evaluator_access(|evaluation| Restore::new(evaluation, Graph::decode(&graph.encode()?)?))?;
         assert!(
             runtime
                 .with_evaluator_access(|runtime| restore.form(runtime, 0))

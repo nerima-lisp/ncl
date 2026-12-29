@@ -1,13 +1,13 @@
 use super::{Restore, State, symbol};
 use crate::compile::graph::{Id, Node, capture, invalid};
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError};
 use ncl_object::hash_table::{HashTable, HashTest, Weakness};
 use ncl_object::{HeapRootedWord, HeapRootedWords, Word, make_simple_vector, simple_vector_set};
 
 impl Restore {
     pub(super) fn hash_table(
         &mut self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
         index: usize,
         (test, weakness): (HashTest, Weakness),
         [rehash_size, rehash_threshold]: [Id; 2],
@@ -26,28 +26,28 @@ impl Restore {
             Weakness::KeyOrValue => Some("KEY-OR-VALUE"),
         };
         let size = self.object(runtime, rehash_size)?;
-        let size = HeapRootedWord::new(&runtime.context, size)?;
+        let size = HeapRootedWord::new(runtime.context, size)?;
         let threshold = self.object(runtime, rehash_threshold)?;
-        let threshold = HeapRootedWord::new(&runtime.context, threshold)?;
-        let mut args = HeapRootedWords::new(&runtime.context, &[])?;
+        let threshold = HeapRootedWord::new(runtime.context, threshold)?;
+        let mut args = HeapRootedWords::new(runtime.context, &[])?;
         for (package, name) in [
             ("KEYWORD", "TEST"),
             ("COMMON-LISP", test),
             ("KEYWORD", "WEAKNESS"),
         ] {
             let word = symbol(runtime, package, name)?;
-            args.push(&runtime.context, word)?;
+            args.push(runtime.context, word)?;
         }
         let weakness = match weakness {
             Some(name) => symbol(runtime, "KEYWORD", name)?,
             None => Word::NIL,
         };
-        args.push(&runtime.context, weakness)?;
+        args.push(runtime.context, weakness)?;
         let rehash = [("REHASH-SIZE", &size), ("REHASH-THRESHOLD", &threshold)];
         for (name, value) in rehash {
             let word = symbol(runtime, "KEYWORD", name)?;
-            args.push(&runtime.context, word)?;
-            args.push(&runtime.context, value.get())?;
+            args.push(runtime.context, word)?;
+            args.push(runtime.context, value.get())?;
         }
         let values = args.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
         let table = capture::call(runtime, "MAKE-HASH-TABLE", &values)?.0;
@@ -60,7 +60,7 @@ impl Restore {
     /// whole graph exists.
     pub(super) fn hash_entries(
         &mut self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
         index: usize,
         test: HashTest,
         entries: Vec<(Id, Id)>,
@@ -80,17 +80,17 @@ impl Restore {
 
     fn hash_entry(
         &mut self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
         index: usize,
         key: Id,
         value: Id,
     ) -> Result<(), RuntimeError> {
         let key = self.object(runtime, key)?;
-        let key = HeapRootedWord::new(&runtime.context, key)?;
+        let key = HeapRootedWord::new(runtime.context, key)?;
         let value = self.object(runtime, value)?;
         HashTable::from_word(self.get(index)?).insert(
-            &mut runtime.context,
-            &runtime.object,
+            runtime.context,
+            &runtime.access.object,
             key.get(),
             value,
         )?;
@@ -99,7 +99,7 @@ impl Restore {
 
     pub(super) fn finish_hash_entries(
         &mut self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
     ) -> Result<(), RuntimeError> {
         while let Some((index, key, value)) = self.pending_hash_entries.pop() {
             self.hash_entry(runtime, index, key, value)?;
@@ -109,7 +109,7 @@ impl Restore {
 
     pub(super) fn prepare_displacement(
         &mut self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
         id: Id,
     ) -> Result<Word, RuntimeError> {
         self.nested(|restore| {
@@ -124,8 +124,8 @@ impl Restore {
             if let Node::Vector(elements) = &node {
                 restore.set_state(index, State::Creating)?;
                 let word = make_simple_vector(
-                    &mut runtime.context,
-                    &runtime.object,
+                    runtime.context,
+                    &runtime.access.object,
                     &vec![Word::NIL; elements.len()],
                 )?;
                 restore.set(index, word)?;
@@ -143,7 +143,7 @@ impl Restore {
 
     pub(super) fn array_shell(
         &mut self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
         index: usize,
         node: Node,
     ) -> Result<(), RuntimeError> {
@@ -173,15 +173,15 @@ impl Restore {
         };
         let word = if simple {
             ncl_object::make_specialized_array(
-                &mut runtime.context,
-                &runtime.object,
+                runtime.context,
+                &runtime.access.object,
                 element_type,
                 &vec![element_type.default_initial_element(); elements.len()],
             )?
         } else {
             ncl_arrays::make_array(
-                &mut runtime.context,
-                &runtime.object,
+                runtime.context,
+                &runtime.access.object,
                 &dimensions,
                 ncl_arrays::ArrayOptions {
                     element_type,
@@ -202,7 +202,7 @@ impl Restore {
 
     pub(super) fn complete_prepared(
         &mut self,
-        runtime: &mut Runtime,
+        runtime: &mut Evaluation<'_>,
         index: usize,
     ) -> Result<(), RuntimeError> {
         let node = self.graph.nodes.get(index).ok_or_else(invalid)?.clone();
@@ -210,7 +210,7 @@ impl Restore {
         if let Node::Vector(elements) = node {
             for (position, id) in elements.into_iter().enumerate() {
                 let value = self.object(runtime, id)?;
-                simple_vector_set(&mut runtime.context, self.get(index)?, position, value)?;
+                simple_vector_set(runtime.context, self.get(index)?, position, value)?;
             }
         } else if let Node::Array {
             elements,
@@ -221,7 +221,7 @@ impl Restore {
             for (position, id) in elements.into_iter().enumerate() {
                 let value = self.object(runtime, id)?;
                 ncl_arrays::array_row_major_set(
-                    &mut runtime.context,
+                    runtime.context,
                     self.get(index)?,
                     position,
                     value,

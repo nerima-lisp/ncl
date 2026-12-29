@@ -75,13 +75,23 @@ fn remove_rejects_a_bignum_count_with_invalid_limb_metadata() -> TestResult {
     let vector = ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 2, 1].map(Word::fixnum))?;
     ncl_object::with_roots(&mut ctx, &[count_key, vector], |ctx, roots| {
         let count = ncl_object::make_bignum_from_i128(ctx, &runtime, 1_i128 << 70)?;
-        ncl_object::put(ctx, count.into(), ncl_object::number_offset::LIMB_COUNT, Word::NIL)?;
+        ncl_object::put(
+            ctx,
+            count.into(),
+            ncl_object::number_offset::LIMB_COUNT,
+            Word::NIL,
+        )?;
         assert!(
             call(
                 &runtime,
                 ctx,
                 "REMOVE",
-                &[Word::fixnum(1), roots[1].get(), roots[0].get(), count.into()],
+                &[
+                    Word::fixnum(1),
+                    roots[1].get(),
+                    roots[0].get(),
+                    count.into()
+                ],
             )
             .is_err()
         );

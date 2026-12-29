@@ -19,7 +19,7 @@ use intern_symbol::{intern, status_word};
 use crate::argument_errors::type_error;
 use ncl_object::{
     BuiltinArgs, BuiltinName, HeapRootedWord, MultipleValues, ObjectError, ObjectRef, ObjectType,
-    Package, Parameter, ParameterType, Runtime, ThreadContext, Word, classify_object, symbol_name,
+    Package, Parameter, ParameterType, Runtime, ThreadContext, Word, classify_object,
 };
 use ncl_packages::{PackageListOperations, PackageOperations};
 use std::collections::HashSet;
@@ -211,26 +211,15 @@ fn find_all_symbols(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let name = string_designator_text(ctx, args.required(0)?)?
-        .chars()
-        .collect::<Vec<_>>();
-    let name_length = name.len();
+    let name = string_designator_text(ctx, args.required(0)?)?;
     runtime.load_gray_protocol(ctx)?;
-    let mut candidates = Vec::new();
-    for package in runtime.all_packages(ctx)? {
-        Package::from_word(package).for_each_symbol(ctx, |symbol| candidates.push(symbol))?;
-    }
+    let mut packages = runtime.all_packages(ctx)?;
     let mut symbols = Vec::new();
-    with_rooted_words(ctx, &mut candidates, |ctx, candidates| {
-        for symbol in candidates.iter().copied() {
-            if symbols.contains(&symbol) {
-                continue;
-            }
-            let symbol_name = symbol_name(ctx, symbol)?;
-            if ncl_object::string_length(ctx, symbol_name)? == name_length
-                && name.iter().copied().enumerate().all(|(index, character)| {
-                    ncl_object::string_ref(ctx, symbol_name, index) == Ok(character)
-                })
+    let mut seen = HashSet::new();
+    with_rooted_words(ctx, &mut packages, |ctx, packages| {
+        for package in packages.iter().copied() {
+            if let Some((symbol, _)) = Package::from_word(package).find_symbol_by_name(ctx, &name)?
+                && seen.insert(symbol)
             {
                 symbols.push(symbol);
             }

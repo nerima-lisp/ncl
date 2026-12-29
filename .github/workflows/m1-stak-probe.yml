@@ -1,0 +1,70 @@
+name: M1 STAK probe
+on:
+  push:
+    branches: [probe/m1-speed-stak]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Build scoreboard release and profile release
+        run: |
+          set -euo pipefail
+          cargo build --locked --release
+          CARGO_TARGET_DIR="$RUNNER_TEMP/profile-target" CARGO_PROFILE_RELEASE_DEBUG=2 CARGO_PROFILE_RELEASE_STRIP=none RUSTFLAGS='-C force-frame-pointers=yes' cargo build --locked --release
+      - name: Prepare fixed corpus and SBCL results
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/stak-probe"
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          printf '%s\n' "$corpus" > "$RUNNER_TEMP/stak-probe/corpus-path"
+          status=0
+          python3 conformance/cl-bench/driver_supervisor.py --engine sbcl --runner "$SBCL_BIN" --driver conformance/cl-bench/sbcl-driver.lisp --cwd "$corpus" --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 > "$RUNNER_TEMP/stak-probe/sbcl.json" || status=$?
+          test "$status" -le 1
+          jq -e '.benchmarks.STAK.status == "passed" and (.benchmarks.STAK.times | length > 0)' "$RUNNER_TEMP/stak-probe/sbcl.json" > /dev/null
+      - name: Alternate full scoreboard and isolated STAK
+        run: |
+          set -euo pipefail
+          corpus="$(cat "$RUNNER_TEMP/stak-probe/corpus-path")"
+          export NCL_CL_BENCH_SBCL_RESULTS="$RUNNER_TEMP/stak-probe/sbcl.json"
+          for round in 1 2 3 4 5; do
+            for mode in parallel single; do
+              status=0
+              args=()
+              if [[ "$mode" == single ]]; then args=(STAK); fi
+              python3 conformance/cl-bench/driver_supervisor.py --engine ncl --runner "$GITHUB_WORKSPACE/target/release/ncl" --driver conformance/cl-bench/ncl-driver.lisp --cwd "$corpus" --minimum-sample-seconds 0.000001 "${args[@]}" > "$RUNNER_TEMP/stak-probe/$round-$mode.json" || status=$?
+              printf '%s\n' "$status" > "$RUNNER_TEMP/stak-probe/$round-$mode.exit"
+              test "$status" -le 1
+              jq -e '.benchmarks.STAK | (.status == "passed" or .status == "timeout") and (.wall_time_seconds | type == "number")' "$RUNNER_TEMP/stak-probe/$round-$mode.json" > /dev/null
+            done
+          done
+      - name: Profile isolated STAK
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          corpus="$(cat "$RUNNER_TEMP/stak-probe/corpus-path")"
+          export STAK_NCL="$RUNNER_TEMP/profile-target/release/ncl"
+          export STAK_PERF="$RUNNER_TEMP/stak-probe/stak.perf.data"
+          unset NCL_CL_BENCH_SBCL_RESULTS
+          python3 conformance/cl-bench/driver_supervisor.py --engine ncl --runner "$GITHUB_WORKSPACE/.github/stak-probe/runner.sh" --driver conformance/cl-bench/ncl-driver.lisp --cwd "$corpus" --minimum-sample-seconds 0.000001 --child-timeout-seconds 900 --include-sample-metadata STAK > "$RUNNER_TEMP/stak-probe/profile.json"
+          jq -e '.benchmarks.STAK.status == "passed" and (.benchmarks.STAK.times | length == 200)' "$RUNNER_TEMP/stak-probe/profile.json" > /dev/null
+          perf report --stdio --no-children --sort dso,symbol --percent-limit 0 -i "$STAK_PERF" > "$RUNNER_TEMP/stak-probe/self.txt"
+          perf script -i "$STAK_PERF" > "$RUNNER_TEMP/stak-probe/stacks.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-stak-probe
+          path: ${{ runner.temp }}/stak-probe/
+          if-no-files-found: error

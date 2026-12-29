@@ -418,6 +418,7 @@ fn cerror_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    let control = HeapRootedWord::new(ctx, args.required(0)?)?;
     let datum = HeapRootedWord::new(ctx, args.required(1)?)?;
     let format_arguments = rest_arguments(ctx, args, 2)?;
     let condition =
@@ -425,7 +426,8 @@ fn cerror_builtin(
     let condition = HeapRootedWord::new(ctx, condition)?;
     let continue_args = argument_list(ctx, runtime, &format_arguments)?;
     let continue_args = HeapRootedWord::new(ctx, continue_args)?;
-    let matched = signal_continuable(ctx, runtime, continue_args.get(), condition.get());
+    let report = make_cons(ctx, runtime, control.get(), continue_args.get())?;
+    let matched = signal_continuable(ctx, runtime, report, condition.get());
     if matched.map_err(condition_object_error)? {
         Ok(Word::NIL)
     } else {

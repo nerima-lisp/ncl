@@ -291,10 +291,12 @@ fn package_lists_and_symbol_search_are_registered() -> Result<(), ObjectError> {
     register(&runtime, &mut ctx)?;
     let left = runtime.ensure_package(&mut ctx, "N25-LEFT")?;
     let right = runtime.ensure_package(&mut ctx, "N25-RIGHT")?;
+    let other = runtime.ensure_package(&mut ctx, "N25-OTHER")?;
     let left = Package::from_word(left);
     let right = Package::from_word(right);
     let shared = ncl_object::make_string(&mut ctx, &runtime, &['S', 'H', 'A', 'R', 'E', 'D'])?;
     let (symbol, _) = left.intern(&mut ctx, &runtime, "SHARED")?;
+    let (other_symbol, _) = Package::from_word(other).intern(&mut ctx, &runtime, "SHARED")?;
     right.import(&mut ctx, &runtime, shared, symbol)?;
     left.use_package(&mut ctx, &runtime, right.as_word())?;
 
@@ -311,7 +313,10 @@ fn package_lists_and_symbol_search_are_registered() -> Result<(), ObjectError> {
     let name = ncl_object::make_string(&mut ctx, &runtime, &['S', 'H', 'A', 'R', 'E', 'D'])?;
     let found_function = function(&runtime, &mut ctx, "FIND-ALL-SYMBOLS")?;
     let found = runtime.call_builtin(&mut ctx, found_function, &[name])?;
-    assert_eq!(list_items(&ctx, found)?, vec![symbol]);
+    let found = list_items(&ctx, found)?;
+    assert_eq!(found.len(), 2);
+    assert!(found.contains(&symbol));
+    assert!(found.contains(&other_symbol));
     Ok(())
 }
 

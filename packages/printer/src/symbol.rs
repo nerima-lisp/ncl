@@ -93,6 +93,13 @@ impl Printer<'_> {
             home.find_symbol_by_name(self.ctx, name)?,
             Some((_, FindStatus::External))
         );
+        let home_name = render_name(
+            &home_name,
+            true,
+            self.options.case(),
+            self.reader_case(),
+            self.options.base(),
+        );
         Ok(home_name + if external { ":" } else { "::" })
     }
 

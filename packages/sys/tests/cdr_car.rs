@@ -1,3 +1,5 @@
+//! Integration tests for validated paired cons reads.
+
 use ncl_sys::{
     Heap, HeapConfig, LowTag, StorageCondition, Thread, TypeTag, Word, alloc, alloc_cons, pop_root,
     push_root, read_cdr_car, register_thread, unregister_thread, write_cons_word,

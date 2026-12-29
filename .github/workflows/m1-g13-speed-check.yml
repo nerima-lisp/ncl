@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e4c446e2e10382872097439de40bfcf4053bf41b
+          ref: 5a8c614aaeb4551a14c8d34294e2d5f72f1b3501
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.98.0

@@ -229,14 +229,17 @@ fn stale_file_handle_cannot_reach_another_open_stream() {
     let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(first_stream))).unwrap();
     let epoch = simple_vector_ref(&lisp.ctx, state, 5).unwrap();
     let id = simple_vector_ref(&lisp.ctx, state, 6).unwrap();
+    let second_state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(second_stream))).unwrap();
+    let second_id = simple_vector_ref(&lisp.ctx, second_state, 6).unwrap();
     let stale_epoch = Word::fixnum(epoch.as_fixnum().unwrap() ^ 1);
     let nil = lisp.word(Word::NIL);
     let end = lisp.keyword("END");
     let letter = lisp.word(character('q'));
     let byte = lisp.word(Word::fixnum(113));
-    for (slot, stale, original) in [(5, stale_epoch, epoch), (6, Word::fixnum(-1), id)] {
+    for (bad_epoch, bad_id) in [(stale_epoch, second_id), (epoch, Word::fixnum(-1))] {
         let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(first_stream))).unwrap();
-        simple_vector_set(&mut lisp.ctx, state, slot, stale).unwrap();
+        simple_vector_set(&mut lisp.ctx, state, 5, bad_epoch).unwrap();
+        simple_vector_set(&mut lisp.ctx, state, 6, bad_id).unwrap();
         for name in ["READ-CHAR", "READ-BYTE", "FINISH-OUTPUT", "FILE-LENGTH"] {
             lisp.rejects(name, &[first_stream]);
         }
@@ -247,11 +250,18 @@ fn stale_file_handle_cannot_reach_another_open_stream() {
         assert_eq!(std::fs::read(&first).unwrap(), b"abc");
         assert_eq!(std::fs::read(&second).unwrap(), b"xyz");
         let state = stream_state(&lisp.ctx, Stream::from_word(lisp.get(first_stream))).unwrap();
-        simple_vector_set(&mut lisp.ctx, state, slot, original).unwrap();
+        simple_vector_set(&mut lisp.ctx, state, 5, epoch).unwrap();
+        simple_vector_set(&mut lisp.ctx, state, 6, id).unwrap();
     }
     assert_eq!(lisp.apply("READ-CHAR", &[first_stream]), character('a'));
     assert_eq!(lisp.apply("READ-CHAR", &[second_stream]), character('x'));
     assert_eq!(lisp.apply("CLOSE", &[first_stream]), Word::TRUE);
+    for name in ["READ-CHAR", "READ-BYTE", "FINISH-OUTPUT", "FILE-LENGTH"] {
+        lisp.rejects(name, &[first_stream]);
+    }
+    lisp.rejects("WRITE-CHAR", &[letter, first_stream]);
+    lisp.rejects("WRITE-BYTE", &[byte, first_stream]);
+    assert_eq!(lisp.apply("READ-CHAR", &[second_stream]), character('y'));
     assert_eq!(lisp.apply("CLOSE", &[second_stream]), Word::TRUE);
     std::fs::remove_file(first).unwrap();
     std::fs::remove_file(second).unwrap();

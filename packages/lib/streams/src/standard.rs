@@ -84,7 +84,12 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ncl_ob
                         let state = make_simple_vector(
                             ctx,
                             runtime,
-                            &[Word::fixnum(kind.code()), Word::fixnum(0)],
+                            &[
+                                Word::fixnum(kind.code()),
+                                Word::fixnum(0),
+                                Word::NIL,
+                                Word::fixnum(0),
+                            ],
                         )?;
                         let stream = make_stream(
                             ctx,

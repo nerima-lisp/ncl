@@ -16,6 +16,7 @@ jobs:
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c
         with:
           tool: nextest@0.9.151
+      - run: cargo clippy --locked -p ncl-lib-sequences -p ncl-lib-hash-tables -p ncl-conditions -p ncl-packages --all-targets --all-features -- -D warnings
       - run: >-
           cargo nextest run --locked -p ncl-lib-sequences -p ncl-lib-hash-tables
           -p ncl-conditions -p ncl-packages --no-fail-fast

@@ -1,0 +1,35 @@
+name: M1 IO coverage boundaries
+on:
+  push:
+    branches: [probe/m1-rows-io-rebase-v2]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+          components: rustfmt
+      - name: Test stream boundaries
+        run: cargo test --locked -p ncl-lib-streams --test composite_streams --test write_errors --no-fail-fast
+      - name: Test runtime inputs
+        if: always()
+        run: cargo test --locked -p ncl-runtime --test gray_streams --test file_partial_binary --test file_character_encoding --no-fail-fast
+      - name: Test audit regressions
+        if: always()
+        run: cargo test --locked -p ncl --test audit3_io_pr
+      - name: Check formatting
+        if: always()
+        run: cargo fmt --all -- --check
+      - name: Check standards
+        if: always()
+        run: python3 -I scripts/check_standards.py
+      - name: Check added Rust lines
+        if: always()
+        run: python3 -I scripts/check_added_lines.py --base d3eed87bc879e59adf05c5ddfd58bfc5ed6bb18d

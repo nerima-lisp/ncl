@@ -1,4 +1,5 @@
 import json
+import os
 import resource
 import select
 import subprocess
@@ -6,9 +7,11 @@ import sys
 
 binary, depth, wrap, body = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 mark = lambda name: f'(write-line "{name}") (finish-output) (read-char)'
-form = f"(let ((x 1)) {mark('START')} (dotimes (i {depth}) (setq x {wrap})) {mark('BUILT')} (let ((answer (handler-case (progn {body} :returned) (storage-condition () :caught)))) {mark('CAUGHT')} answer))"
+form = f"(progn {mark('START')} (let ((answer (handler-case (let ((x 1)) (dotimes (i {depth}) (setq x {wrap})) {mark('BUILT')} (progn {body} :returned)) (storage-condition () :caught)))) {mark('CAUGHT')} answer))"
 before = resource.getrusage(resource.RUSAGE_CHILDREN)
-child = subprocess.Popen([binary, '--eval', form], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+env = os.environ.copy()
+env['LLVM_PROFILE_FILE'] = '.investigation-deep-eval/profile-%p.profraw'
+child = subprocess.Popen([binary, '--eval', form], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
 marks = {}
 ps_cpu = 0.0
 try:
@@ -19,13 +22,18 @@ try:
         line = child.stdout.readline().strip()
         if line != name:
             raise ValueError(f'expected {name}, got {line}')
-        ps_before = resource.getrusage(resource.RUSAGE_CHILDREN)
-        cpu = subprocess.run(['ps', '-p', str(child.pid), '-o', 'time='], capture_output=True, text=True, check=True).stdout.strip()
-        ps_after = resource.getrusage(resource.RUSAGE_CHILDREN)
-        ps_cpu += ps_after.ru_utime + ps_after.ru_stime - ps_before.ru_utime - ps_before.ru_stime
-        total = 0.0
-        for part in cpu.split(':'):
-            total = 60 * total + float(part)
+        if sys.platform.startswith('linux'):
+            with open(f'/proc/{child.pid}/stat', encoding='ascii') as stat_file:
+                fields = stat_file.read().rsplit(')', 1)[1].split()
+            total = (int(fields[11]) + int(fields[12])) / os.sysconf('SC_CLK_TCK')
+        else:
+            ps_before = resource.getrusage(resource.RUSAGE_CHILDREN)
+            cpu = subprocess.run(['ps', '-p', str(child.pid), '-o', 'time='], capture_output=True, text=True, check=True).stdout.strip()
+            ps_after = resource.getrusage(resource.RUSAGE_CHILDREN)
+            ps_cpu += ps_after.ru_utime + ps_after.ru_stime - ps_before.ru_utime - ps_before.ru_stime
+            total = 0.0
+            for part in cpu.split(':'):
+                total = 60 * total + float(part)
         marks[name] = total
         child.stdin.write('\n')
         child.stdin.flush()

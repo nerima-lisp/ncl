@@ -22,15 +22,33 @@ jobs:
           cache-workspace-crates: true
           save-if: false
       - uses: taiki-e/install-action@d4ce87473e2fdf9536e9dd9596103a05b6c0b656
+      - uses: taiki-e/install-action@b0013d5f9f4b093e7dd137e15df19632d52d6b6a
       - run: cargo test --locked -p ncl --all-features --test control_stack --no-run
-      - run: cargo llvm-cov --locked -p ncl --all-features --test control_stack --no-report -- deep_eval_build_only_no_matching_test
+      - id: ci_test
+        continue-on-error: true
+        run: cargo llvm-cov --locked --workspace --all-features --all-targets --no-report nextest --no-fail-fast --no-tests=fail -E 'test(evaluating_a_deeply_nested_form_signals_the_condition)'
       - run: sh .investigation-deep-eval/run-measure.sh
-      - run: python3 -u .investigation-deep-eval/thresholds.py target/debug/ncl target/llvm-cov-target/debug/ncl > .investigation-deep-eval/thresholds.jsonl
+      - run: python3 -u .investigation-deep-eval/repeat-boundaries.py > .investigation-deep-eval/repeated-boundaries.jsonl
       - run: sh .investigation-deep-eval/run-phases.sh > .investigation-deep-eval/phases.jsonl
+      - name: Sample the slow case when perf is available
+        run: |
+          if command -v perf >/dev/null 2>&1; then
+            if perf record -F 99 -g -o .investigation-deep-eval/perf.data -- target/llvm-cov-target/debug/ncl --eval "(handler-case (let ((x 1)) (dotimes (i 500000) (setq x (list 'if x 1 2))) (progn (eval x) :returned)) (storage-condition () :caught))" > .investigation-deep-eval/perf.txt 2>&1; then
+              perf report -i .investigation-deep-eval/perf.data --stdio --no-children >> .investigation-deep-eval/perf.txt 2>&1
+            else
+              echo 'perf record unavailable or failed' >> .investigation-deep-eval/perf.txt
+            fi
+          else
+            echo 'perf command unavailable' > .investigation-deep-eval/perf.txt
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: deep-eval-results
-          path: .investigation-deep-eval/*.jsonl
+          path: |
+            .investigation-deep-eval/*.jsonl
+            .investigation-deep-eval/perf.txt
           include-hidden-files: true
           if-no-files-found: warn
+      - if: steps.ci_test.outcome == 'failure'
+        run: exit 1

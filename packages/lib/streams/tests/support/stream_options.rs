@@ -123,6 +123,51 @@ fn reading_a_write_only_handle_reports_error_and_keeps_it_usable() {
     std::fs::remove_file(file).unwrap();
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn fifo_io_reports_seek_errors_without_hanging() {
+    const CHILD: &str = "NCL_FIFO_IO_TEST_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let mut lisp = Lisp::new();
+        let file = temporary("io-fifo");
+        assert!(std::process::Command::new("mkfifo").arg(&file).status().unwrap().success());
+        let path = lisp.string(file.to_str().unwrap());
+        let stream = lisp
+            .open(path, &[("DIRECTION", "IO"), ("IF-EXISTS", "OVERWRITE")])
+            .unwrap();
+        let stream = lisp.keep(stream);
+        let letter = lisp.word(character('x'));
+        let byte = lisp.word(Word::fixnum(120));
+        for name in ["READ-CHAR", "READ-BYTE"] {
+            lisp.rejects(name, &[stream]);
+        }
+        lisp.rejects("WRITE-CHAR", &[letter, stream]);
+        lisp.rejects("WRITE-BYTE", &[byte, stream]);
+        assert_eq!(lisp.apply("FILE-POSITION", &[stream]), Word::fixnum(0));
+        assert_eq!(lisp.apply("CLOSE", &[stream]), Word::TRUE);
+        std::fs::remove_file(file).unwrap();
+        return;
+    }
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "stream_options::fifo_io_reports_seek_errors_without_hanging"])
+        .env(CHILD, "1")
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(status.success());
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("FIFO I/O test timed out");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn open_honors_existence_policies() {
     let mut lisp = Lisp::new();

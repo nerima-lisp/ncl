@@ -99,3 +99,77 @@ fn a_malformed_memo_is_an_error_and_a_short_one_is_replaced() -> Result<(), Obje
     );
     Ok(())
 }
+
+#[test]
+fn memo_lookup_rejects_incomplete_entries_and_changed_registries() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let nil = scope.root::<Word>(Local::from_word(Word::NIL));
+    let cell = scope.make_cons(&runtime, nil, nil)?;
+    let symbol = scope.intern(&runtime, "NCL", "%TEST-MEMO-SYMBOL")?;
+    let key = scope.intern(&runtime, "NCL", "%TEST-MEMO-KEY")?;
+    let other = scope.intern(&runtime, "NCL", "%TEST-MEMO-OTHER")?;
+    let value = scope.root::<Word>(Local::from_word(NUMBER));
+    set_symbol_plist_property(&mut scope, &runtime, symbol, key, value)?;
+    set_symbol_plist_property(&mut scope, &runtime, symbol, other, nil)?;
+    let [cell, symbol, key, other] = [cell, symbol, key, other].map(|h| scope.get(h).as_word());
+    assert_eq!(plist_value(scope.context(), symbol, key)?, NUMBER);
+    assert_eq!(
+        plist_value(scope.context(), symbol, Word::fixnum(42))?,
+        Word::NIL
+    );
+    assert_eq!(plist_value(scope.context(), symbol, other)?, Word::NIL);
+    assert!(current_memo_entries(scope.context(), &[], 0)?.is_none());
+    assert!(current_memo_entries(scope.context(), &[cell, Word::NIL, key], 1)?.is_none());
+    assert!(current_memo_entries(scope.context(), &[cell, Word::TRUE, key], 0)?.is_none());
+    assert!(
+        current_memo_entries(
+            scope.context(),
+            &[cell, Word::NIL, key, symbol, Word::NIL],
+            1
+        )?
+        .is_none()
+    );
+    assert!(class_definition(scope.context(), NUMBER).is_none());
+    assert_eq!(find_memo_value(scope.context(), &[], NUMBER)?, None);
+    let empty = scope.root_many(&[]);
+    let empty = scope.make_simple_vector(&runtime, &empty)?;
+    let empty = scope.get(empty).as_word();
+    assert_eq!(
+        find_memo_value(scope.context(), &[[NUMBER, empty]], NUMBER),
+        Err(ObjectError::Layout)
+    );
+    Ok(())
+}
+
+#[test]
+fn boundary_malformed_memo_properties_and_generation_are_errors() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let symbol = scope.intern(&runtime, "NCL", "%BROKEN-MEMO-PROPERTY")?;
+    let key = scope.intern(&runtime, "NCL", "%BROKEN-MEMO-KEY")?;
+    let number = scope.root::<Word>(Local::from_word(NUMBER));
+    let symbol_word = scope.get(symbol).as_word();
+    let key_word = scope.get(key).as_word();
+    assert!(plist_value(scope.context(), NUMBER, key_word).is_err());
+    ncl_object::set_symbol_plist(scope.context_mut(), symbol_word, NUMBER)?;
+    assert!(plist_value(scope.context(), symbol_word, key_word).is_err());
+    let malformed = scope.make_cons(&runtime, key, number)?;
+    let malformed_word = scope.get(malformed).as_word();
+    ncl_object::set_symbol_plist(scope.context_mut(), symbol_word, malformed_word)?;
+    assert!(plist_value(scope.context(), symbol_word, key_word).is_err());
+    assert!(plist_value(scope.context(), symbol_word, NUMBER).is_err());
+    assert!(current_memo_entries(scope.context(), &[NUMBER, Word::NIL, key_word], 0).is_err());
+    let nil = scope.root::<Word>(Local::from_word(Word::NIL));
+    let cell = scope.make_cons(&runtime, nil, nil)?;
+    let cell_word = scope.get(cell).as_word();
+    assert!(
+        current_memo_entries(
+            scope.context(),
+            &[cell_word, Word::NIL, key_word, NUMBER, Word::NIL],
+            1
+        )
+        .is_err()
+    );
+    Ok(())
+}

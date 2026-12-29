@@ -222,9 +222,8 @@ fn find_all_symbols(
     }
     let mut symbols = Vec::new();
     with_rooted_words(ctx, &mut candidates, |ctx, candidates| {
-        let mut seen = HashSet::new();
         for symbol in candidates.iter().copied() {
-            if seen.contains(&symbol) {
+            if symbols.contains(&symbol) {
                 continue;
             }
             let symbol_name = symbol_name(ctx, symbol)?;
@@ -233,7 +232,6 @@ fn find_all_symbols(
                     ncl_object::string_ref(ctx, symbol_name, index) == Ok(character)
                 })
             {
-                seen.insert(symbol);
                 symbols.push(symbol);
             }
         }

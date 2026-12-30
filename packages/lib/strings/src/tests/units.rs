@@ -5,6 +5,8 @@ use ncl_object::{FunctionObject, Package, Runtime, ThreadContext, Word};
 mod ansi_behavior;
 #[path = "character_names.rs"]
 mod character_names;
+#[path = "circular.rs"]
+mod circular;
 
 fn call(runtime: &Runtime, ctx: &mut ThreadContext, name: &str, args: &[Word]) -> Word {
     let function = runtime

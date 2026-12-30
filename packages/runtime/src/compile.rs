@@ -60,6 +60,15 @@ pub fn file_to(
         },
     };
     let bytes = ncl_objfile::FaslWriter::write(&fasl)?;
+    write_fasl(output_path, &bytes, crate::load::limited::FASL_LIMIT)
+}
+
+fn write_fasl(output_path: &Path, bytes: &[u8], limit: usize) -> Result<(), RuntimeError> {
+    if bytes.len() > limit {
+        return Err(RuntimeError::Native(
+            "compiled FASL exceeds load size limit".to_owned(),
+        ));
+    }
     std::fs::write(output_path, bytes).map_err(|error| RuntimeError::Io {
         path: output_path.display().to_string(),
         error,
@@ -158,8 +167,34 @@ const fn host_architecture() -> ncl_objfile::Architecture {
 
 #[cfg(test)]
 mod payload_tests {
-    use super::{PAYLOAD_MAGIC, decode_payload, encode_payload, file_to, graph::Graph};
+    use super::{PAYLOAD_MAGIC, decode_payload, encode_payload, file_to, graph::Graph, write_fasl};
     use crate::{Runtime, RuntimeError};
+
+    #[test]
+    fn fasl_write_enforces_the_size_limit_before_touching_output()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory = std::env::temp_dir().join(format!(
+            "ncl-fasl-write-limit-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory)?;
+        let path = directory.join("output.fasl");
+        let oversized = write_fasl(&path, b"abcd", 3);
+        assert!(
+            matches!(oversized, Err(RuntimeError::Native(message)) if message == "compiled FASL exceeds load size limit")
+        );
+        assert!(!path.exists());
+        write_fasl(&path, b"abc", 3)?;
+        assert_eq!(std::fs::read(&path)?, b"abc");
+        assert!(write_fasl(&path, b"abcd", 3).is_err());
+        assert_eq!(std::fs::read(&path)?, b"abc");
+        std::fs::remove_file(path)?;
+        std::fs::remove_dir(directory)?;
+        Ok(())
+    }
 
     #[test]
     fn altered_fasl_with_recursive_form_reports_stack_exhaustion()

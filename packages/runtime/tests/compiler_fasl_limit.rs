@@ -25,16 +25,18 @@ fn compile_file_output_remains_loadable_near_source_size_limit() {
         .unwrap_or_else(|error| panic!("source flush: {error}"));
     drop(file);
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
-    let source = format!(
-        "(progn (compile-file \"{}\") (load \"{}\"))",
-        path.display(),
-        fasl.display()
-    );
-    let result = runtime.eval(&source);
+    let compiled = runtime.eval(&format!("(compile-file \"{}\")", path.display()));
+    let fasl_size = std::fs::metadata(&fasl).map(|metadata| metadata.len());
+    let result = runtime.eval(&format!("(load \"{}\")", fasl.display()));
     std::fs::remove_file(&path).unwrap_or_else(|error| panic!("source cleanup: {error}"));
     if fasl.exists() {
         std::fs::remove_file(&fasl).unwrap_or_else(|error| panic!("FASL cleanup: {error}"));
     }
-    let result = result.unwrap_or_else(|error| panic!("compile-file/load: {error}"));
+    compiled.unwrap_or_else(|error| panic!("compile-file: {error}"));
+    assert_eq!(
+        fasl_size.unwrap_or_else(|error| panic!("FASL metadata: {error}")),
+        256 * 1024 * 1024 + 1
+    );
+    let result = result.unwrap_or_else(|error| panic!("load: {error}"));
     assert_eq!(runtime.format_result(result), "T");
 }

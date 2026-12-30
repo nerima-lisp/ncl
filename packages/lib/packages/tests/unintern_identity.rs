@@ -4,7 +4,7 @@ use ncl_object::{
     FunctionObject, HeapRootedWord, ObjectError, Package, Runtime, ThreadContext, Word,
     make_string, put, symbol_name, symbol_offset,
 };
-use ncl_packages::PackageOperations;
+use ncl_packages::{PackageListOperations, PackageOperations};
 
 fn unintern(
     ctx: &mut ThreadContext,

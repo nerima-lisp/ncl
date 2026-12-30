@@ -25,6 +25,7 @@ mod error;
 mod handler;
 mod handler_builtins;
 mod hierarchy;
+mod list;
 pub(crate) mod records;
 mod register;
 mod report;

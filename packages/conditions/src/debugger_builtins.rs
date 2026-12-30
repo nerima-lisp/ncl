@@ -10,6 +10,7 @@ use ncl_object::{
 };
 
 use crate::condition_builtins::{condition_argument, is_function, rest_arguments};
+use crate::list::proper_list;
 use crate::records::RestartRecord;
 use crate::restart::restart_argument;
 use crate::restart_builtins::condition_object_error;
@@ -35,15 +36,12 @@ fn associate_restarts(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let condition = HeapRootedWord::new(ctx, args.required(0)?)?;
-    let cursor = HeapRootedWord::new(ctx, args.required(1)?)?;
-    while cursor.get() != Word::NIL {
-        let restart = car(ctx, cursor.get())?;
-        let restart = restart_argument(ctx, runtime, restart)?;
-        let previous = RestartRecord::from_word(restart).conditions(ctx)?;
+    let restarts = HeapRootedWords::new(ctx, &proper_list(ctx, args.required(1)?)?)?;
+    for restart in restarts.iter() {
+        let record = restart_argument(ctx, runtime, restart.get())?;
+        let previous = RestartRecord::from_word(record).conditions(ctx)?;
         let associated = make_cons(ctx, runtime, condition.get(), previous)?;
-        let restart = car(ctx, cursor.get())?;
-        RestartRecord::from_word(restart).set_conditions(ctx, associated)?;
-        cursor.set(cdr(ctx, cursor.get())?);
+        RestartRecord::from_word(restart.get()).set_conditions(ctx, associated)?;
     }
     Ok(Word::NIL)
 }

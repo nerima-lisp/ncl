@@ -17,6 +17,9 @@ const CASES: &[&str] = &[
     "(progn (define-condition condition () ()) (make-condition 'condition))",
     "(let ((x (list 'condition))) (setf (cdr x) x) (ncl-ext::push-handler-group x nil))",
     "(let ((x (list #'identity))) (setf (cdr x) x) (ncl-ext::push-handler-group nil x))",
+    "(restart-bind ((foo (lambda () nil))) \
+       (let ((x (list (find-restart 'foo)))) (setf (cdr x) x) \
+         (with-condition-restarts (make-condition 'simple-condition) x nil)))",
 ];
 
 /// The resident set of `pid`, or `None` once the process has no memory to report.

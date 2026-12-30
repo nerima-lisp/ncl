@@ -1,12 +1,12 @@
 fn string_compare_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
     comparison: StringComparison,
     fold: bool,
 ) -> Result<Word, ObjectError> {
-    let (left, right, left_start) = string_compare_values(ctx, args, fold)?;
+    let (left, right, left_start) = string_compare_values(ctx, runtime, args, fold)?;
     let ordering = left.as_slice().cmp(right.as_slice());
     let index = left
         .iter()
@@ -45,13 +45,14 @@ enum StringComparison {
 
 fn string_compare_values(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     fold: bool,
 ) -> Result<(Vec<char>, Vec<char>, usize), ObjectError> {
     let mut left = string_chars(ctx, args.required(0)?)?;
     let mut right = string_chars(ctx, args.required(1)?)?;
     let [start1, end1, start2, end2] =
-        keyword_values(ctx, args, 2, ["START1", "END1", "START2", "END2"])?;
+        keyword_values(ctx, runtime, args, 2, ["START1", "END1", "START2", "END2"])?;
     let (left_start, left_end) = bounds(ctx, start1, end1, left.len())?;
     let (right_start, right_end) = bounds(ctx, start2, end2, right.len())?;
     left.truncate(left_end);
@@ -191,7 +192,7 @@ fn string_case_builtin(
     mapping: CaseMapping,
 ) -> Result<Word, ObjectError> {
     let mut chars = string_chars(ctx, args.required(0)?)?;
-    let [start, end] = keyword_values(ctx, args, 1, ["START", "END"])?;
+    let [start, end] = keyword_values(ctx, runtime, args, 1, ["START", "END"])?;
     let (start, end) = bounds(ctx, start, end, chars.len())?;
     map_case(chars.iter_mut().take(end).skip(start), mapping);
     make_result_string(ctx, runtime, chars)
@@ -230,7 +231,7 @@ fn make_string_builtin(
 ) -> Result<Word, ObjectError> {
     let size = index_value(ctx, args.required(0)?)?;
     let [initial, element_type] =
-        keyword_values(ctx, args, 1, ["INITIAL-ELEMENT", "ELEMENT-TYPE"])?;
+        keyword_values(ctx, runtime, args, 1, ["INITIAL-ELEMENT", "ELEMENT-TYPE"])?;
     let initial_word = initial;
     let initial = initial_word.map_or(Ok(' '), |value| character(ctx, value))?;
     if let Some(specifier) = element_type {

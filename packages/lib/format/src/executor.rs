@@ -12,6 +12,9 @@ use crate::model::{ControlPart, Directive, DirectiveKind, FormatControl, Paramet
 use crate::output_size::CHARACTER_BYTES;
 use crate::parser::ParseErrorKind;
 
+mod argument_depth;
+use argument_depth::ArgumentControlDepth;
+
 /// A FORMAT failure retains its location and typed cause.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FormatError {
@@ -438,6 +441,7 @@ pub fn execute_argument_control(
     control: &FormatControl,
     output: &mut FormatOutput<'_>,
 ) -> Result<Flow, FormatError> {
+    let _depth = ArgumentControlDepth::enter()?;
     let fill = std::mem::replace(&mut output.fill, false);
     let flow = execute_control(state, control, output);
     output.fill = fill;

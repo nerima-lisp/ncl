@@ -6,7 +6,7 @@
 
 use ncl_object::{
     FunctionObject, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, make_cons,
-    make_string,
+    make_string, rplaca,
 };
 
 fn context() -> (Runtime, ThreadContext) {
@@ -47,6 +47,42 @@ fn call_format(
     call_arguments.extend([destination.get(), control.get()]);
     call_arguments.extend(argument_roots.iter().map(HeapRootedWord::get));
     runtime.call_builtin(ctx, format, &call_arguments)
+}
+
+#[test]
+fn recursive_control_cycle_stops_and_restores_depth() {
+    let (runtime, mut ctx) = context();
+    let format = format_function(&runtime, &mut ctx);
+    let control = string(&runtime, &mut ctx, "~?");
+    let control = HeapRootedWord::new(&ctx, control).expect("root control");
+    let tail = make_cons(&mut ctx, &runtime, Word::NIL, Word::NIL).expect("tail");
+    let tail = HeapRootedWord::new(&ctx, tail).expect("root tail");
+    let list = make_cons(&mut ctx, &runtime, control.get(), tail.get()).expect("list");
+    let list = HeapRootedWord::new(&ctx, list).expect("root list");
+    rplaca(&mut ctx, tail.get(), list.get()).expect("cycle");
+    assert!(
+        call_format(
+            &runtime,
+            &mut ctx,
+            format,
+            Word::NIL,
+            "~?",
+            &[control.get(), list.get()]
+        )
+        .is_err()
+    );
+    let empty = string(&runtime, &mut ctx, "ok");
+    assert!(
+        call_format(
+            &runtime,
+            &mut ctx,
+            format,
+            Word::NIL,
+            "~?",
+            &[empty, Word::NIL]
+        )
+        .is_ok()
+    );
 }
 
 #[test]

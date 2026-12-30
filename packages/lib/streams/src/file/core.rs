@@ -1,7 +1,7 @@
 use super::{CLOSED, StreamKind};
 use ncl_object::{
-    ObjectError, Runtime, ThreadContext, Word, make_simple_vector, make_string, symbol_name,
-    with_root, with_roots,
+    ObjectError, ObjectRef, Runtime, ThreadContext, Word, classify_object, make_simple_vector,
+    make_string, symbol_name, symbol_package, with_root, with_roots,
 };
 use ncl_streams::make_stream;
 
@@ -24,6 +24,23 @@ pub fn symbol_text(ctx: &ThreadContext, value: Word) -> Result<String, ObjectErr
     text(ctx, symbol_name(ctx, value)?)
 }
 
+pub fn keyword_text(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    value: Word,
+) -> Result<String, ObjectError> {
+    let ObjectRef::Symbol(symbol) = classify_object(ctx, value) else {
+        return Err(ObjectError::TypeError);
+    };
+    let package = runtime
+        .find_package(ctx, "KEYWORD")
+        .ok_or(ObjectError::TypeError)?;
+    if symbol_package(ctx, symbol)? != package {
+        return Err(ObjectError::TypeError);
+    }
+    symbol_text(ctx, value)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ExistsPolicy {
     Error,
@@ -41,10 +58,16 @@ pub enum MissingPolicy {
     Create,
 }
 
-pub fn exists_policy(ctx: &ThreadContext, value: Word) -> Result<ExistsPolicy, ObjectError> {
-    match symbol_text(ctx, value)?.as_str() {
+pub fn exists_policy(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    value: Word,
+) -> Result<ExistsPolicy, ObjectError> {
+    if value == Word::NIL {
+        return Ok(ExistsPolicy::Nil);
+    }
+    match keyword_text(ctx, runtime, value)?.as_str() {
         "ERROR" => Ok(ExistsPolicy::Error),
-        "NIL" => Ok(ExistsPolicy::Nil),
         "APPEND" => Ok(ExistsPolicy::Append),
         "OVERWRITE" => Ok(ExistsPolicy::Overwrite),
         "RENAME" => Ok(ExistsPolicy::Rename),
@@ -53,10 +76,16 @@ pub fn exists_policy(ctx: &ThreadContext, value: Word) -> Result<ExistsPolicy, O
     }
 }
 
-pub fn missing_policy(ctx: &ThreadContext, value: Word) -> Result<MissingPolicy, ObjectError> {
-    match symbol_text(ctx, value)?.as_str() {
+pub fn missing_policy(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    value: Word,
+) -> Result<MissingPolicy, ObjectError> {
+    if value == Word::NIL {
+        return Ok(MissingPolicy::Nil);
+    }
+    match keyword_text(ctx, runtime, value)?.as_str() {
         "ERROR" => Ok(MissingPolicy::Error),
-        "NIL" => Ok(MissingPolicy::Nil),
         "CREATE" => Ok(MissingPolicy::Create),
         _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown policies
     }

@@ -77,17 +77,22 @@ fn string_index(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>) -> Result<usize
     index_value(ctx, args.required(1)?)
 }
 
-fn keyword_name(ctx: &mut ThreadContext, value: Word) -> Result<String, ObjectError> {
+fn keyword_name(ctx: &mut ThreadContext, runtime: &Runtime, value: Word) -> Result<Option<String>, ObjectError> {
     let ncl_object::ObjectRef::Symbol(symbol) = ncl_object::classify_object(ctx, value) else {
         return Err(program_error(ctx, ProgramError::UnknownKeyword));
     };
+    let keyword = runtime.find_package(ctx, "KEYWORD").ok_or(ObjectError::TypeError)?;
+    if ncl_object::symbol_package(ctx, symbol)? != keyword {
+        return Ok(None);
+    }
     let name = ncl_object::symbol_name(ctx, symbol)?;
-    Ok(read_string(ctx, name)?.into_iter().collect())
+    Ok(Some(read_string(ctx, name)?.into_iter().collect()))
 }
 
 /// Collect the keyword arguments starting at `from`; the leftmost occurrence wins.
 fn keyword_values<const N: usize>(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     from: usize,
     names: [&str; N],
@@ -99,13 +104,13 @@ fn keyword_values<const N: usize>(
     let mut allow_other_keys = None;
     let mut unknown = false;
     for index in (from..args.len()).step_by(2) {
-        let name = keyword_name(ctx, args.required(index)?)?;
+        let name = keyword_name(ctx, runtime, args.required(index)?)?;
         let value = args.required(index + 1)?;
-        if let Some(slot) = names.iter().position(|candidate| *candidate == name) {
+        if let Some(slot) = names.iter().position(|candidate| Some(*candidate) == name.as_deref()) {
             if let Some(entry) = found.get_mut(slot) {
                 entry.get_or_insert(value);
             }
-        } else if name == "ALLOW-OTHER-KEYS" {
+        } else if name.as_deref() == Some("ALLOW-OTHER-KEYS") {
             allow_other_keys.get_or_insert(value);
         } else {
             unknown = true;

@@ -28,7 +28,7 @@ fn circular_bag_terminates() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-#[ignore]
+#[ignore = "run only through the bounded parent test"]
 fn circular_bag_child() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

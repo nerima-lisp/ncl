@@ -1,3 +1,5 @@
+//! Circular list regression tests with a bounded child process.
+
 use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -26,7 +28,7 @@ fn circular_inputs_terminate() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-#[ignore]
+#[ignore = "run only through the bounded parent test"]
 fn circular_inputs_child() -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = ncl_runtime::Runtime::new()?;
     for source in [

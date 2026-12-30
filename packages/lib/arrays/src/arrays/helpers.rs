@@ -162,9 +162,13 @@ pub(super) fn array_element_type_symbol(
 
 pub(super) fn list_values(ctx: &ThreadContext, mut list: Word) -> Result<Vec<Word>, ObjectError> {
     let mut values = Vec::new();
+    let mut cycle = ncl_object::cons::CdrCycle::new(list);
     while list != Word::NIL {
         values.push(car(ctx, list)?);
         list = cdr(ctx, list)?;
+        if cycle.advance(list) {
+            return Err(ObjectError::TypeError);
+        }
     }
     Ok(values)
 }

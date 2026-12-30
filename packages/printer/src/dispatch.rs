@@ -222,10 +222,22 @@ pub fn copy_pprint_dispatch(
 ) -> Result<Word, ObjectError> {
     let source = HeapRootedWord::new(ctx, table)?;
     let copied = HeapRootedWord::new(ctx, Word::NIL)?;
+    let checkpoint = HeapRootedWord::new(ctx, table)?;
+    let mut distance = 0_usize;
+    let mut power = 1_usize;
     while source.get() != Word::NIL {
         let entry = car(ctx, source.get())?;
         copied.set(make_cons(ctx, runtime, entry, copied.get())?);
         source.set(cdr(ctx, source.get())?);
+        distance += 1;
+        if source.get() == checkpoint.get() {
+            return Err(ObjectError::TypeError);
+        }
+        if distance == power {
+            checkpoint.set(source.get());
+            distance = 0;
+            power = power.saturating_mul(2);
+        }
     }
     let mut cursor = copied.get();
     let mut reversed = Word::NIL;

@@ -1,8 +1,8 @@
 //! `UNINTERN` acts on the symbol it is given, not on another symbol of the same name.
 
 use ncl_object::{
-    FunctionObject, HeapRootedWord, ObjectError, Package, Runtime, ThreadContext, Word,
-    make_string, put, symbol_name, symbol_offset,
+    FunctionObject, HeapRootedWord, ObjectError, Package, Runtime, ThreadContext, Word, get,
+    make_string, package, put, symbol_name, symbol_offset, widetag,
 };
 use ncl_packages::{PackageListOperations, PackageOperations};
 
@@ -125,6 +125,33 @@ fn package_operations_reject_invalid_names() -> Result<(), ObjectError> {
     put(&mut ctx, symbol.get(), symbol_offset::NAME, Word::TRUE)?;
     let result = unintern(&mut ctx, &runtime, symbol.get(), home.get());
     put(&mut ctx, symbol.get(), symbol_offset::NAME, name.get())?;
+    assert!(result.is_err());
+    assert_eq!(
+        Package::from_word(home.get())
+            .find_symbol_by_name(&mut ctx, "SYMBOL")?
+            .map(|(found, _)| found),
+        Some(symbol.get())
+    );
+    Ok(())
+}
+
+#[test]
+fn unintern_rejects_a_damaged_package_table() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_packages::register(&runtime, &mut ctx)?;
+    let home = runtime.ensure_package(&mut ctx, "DAMAGED-TABLE")?;
+    let home = HeapRootedWord::new(&ctx, home)?;
+    let symbol = Package::from_word(home.get())
+        .intern(&mut ctx, &runtime, "SYMBOL")?
+        .0;
+    let symbol = HeapRootedWord::new(&ctx, symbol)?;
+    let table = get(&ctx, home.get(), widetag::PACKAGE, package::INTERNAL)?;
+    let table = HeapRootedWord::new(&ctx, table)?;
+    put(&mut ctx, home.get(), package::INTERNAL, Word::TRUE)?;
+    let result = unintern(&mut ctx, &runtime, symbol.get(), home.get());
+    put(&mut ctx, home.get(), package::INTERNAL, table.get())?;
     assert!(result.is_err());
     assert_eq!(
         Package::from_word(home.get())

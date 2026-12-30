@@ -1,10 +1,12 @@
 #![expect(clippy::unwrap_used, reason = "test inputs")]
 
 use super::{
-    LIMIT, TextError, read_bounded, read_file, read_stream, read_text, validate_load_size,
+    FASL_LIMIT, LIMIT, TextError, read_bounded, read_file, read_load_file, read_stream, read_text,
+    validate_load_size,
 };
 use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, Word};
 use std::io;
+use std::io::Write;
 
 #[test]
 fn byte_input_stops_at_the_limit() {
@@ -73,6 +75,32 @@ fn oversized_file_is_rejected() -> io::Result<()> {
     drop(file);
     std::fs::remove_file(&path)?;
     assert_eq!(read_result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+    Ok(())
+}
+
+#[test]
+fn fasl_file_read_accepts_overhead_and_rejects_excess() -> io::Result<()> {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(io::Error::other)?
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("ncl-fasl-limit-{}-{unique}", std::process::id()));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    file.write_all(b"NCLFASL\0")?;
+    for size in [LIMIT + 1, FASL_LIMIT] {
+        file.set_len(u64::try_from(size).unwrap())?;
+        let bytes = read_load_file(&path)?;
+        assert_eq!(bytes.len(), size);
+        assert!(bytes.starts_with(b"NCLFASL\0"));
+    }
+    file.set_len(u64::try_from(FASL_LIMIT).unwrap() + 1)?;
+    let error = read_load_file(&path).unwrap_err();
+    drop(file);
+    std::fs::remove_file(path)?;
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     Ok(())
 }
 

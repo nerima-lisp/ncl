@@ -36,16 +36,21 @@ pub fn make_array(
     if displaced_to.is_none() && displaced_index_offset != 0 {
         return Err(ObjectError::TypeError);
     }
-    if displaced_to.is_some() && total.checked_add(displaced_index_offset).is_none() {
-        return Err(ObjectError::Layout);
-    }
+    let end = total
+        .checked_add(displaced_index_offset)
+        .ok_or(ObjectError::Layout)?;
+    let offset = fix(displaced_index_offset)?;
     validate_initial_element(ctx, element_type, initial_element)?;
-    if let Some(target) = displaced_to
-        && let Ok(target_type) = super::array_element_type(ctx, target)
-        && element_type != ArrayElementType::T
-        && element_type != target_type
-    {
-        return Err(ObjectError::TypeError);
+    if let Some(target) = displaced_to {
+        let target_type = super::array_element_type(ctx, target)?;
+        let target_total = super::array_dimensions(ctx, target)?
+            .iter()
+            .try_fold(1_usize, |size, dimension| size.checked_mul(*dimension))
+            .ok_or(ObjectError::Layout)?;
+        if end > target_total || element_type != ArrayElementType::T && element_type != target_type
+        {
+            return Err(ObjectError::TypeError);
+        }
     }
     let mut flags = 0;
     if adjustable {
@@ -65,7 +70,6 @@ pub fn make_array(
         header.push(fix(*dimension)?);
     }
     let fill_pointer = fill_pointer.map_or(Ok(Word::fixnum(-1)), fix)?;
-    let offset = fix(displaced_index_offset)?;
     let flags = i64::try_from(flags).map_err(|_| ObjectError::Layout)?;
     let mut storage = match displaced_to {
         Some(target) => target,

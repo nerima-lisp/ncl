@@ -358,16 +358,16 @@ fn sbit_reads_and_stores_simple_bit_arrays_of_any_rank() -> Result<(), ObjectErr
         let bits = array(&runtime, &mut ctx, dimensions, bit, false, None)?;
         let read = [&[bits], subscripts].concat();
         assert_eq!(call(&runtime, &mut ctx, "SBIT", &read)?, ZERO);
-        let store = [&read[..], &[ONE]].concat();
-        assert_eq!(call(&runtime, &mut ctx, "SBIT", &store)?, ONE);
+        let store = [&[ONE, bits], subscripts].concat();
+        assert_eq!(call_setf_sbit(&runtime, &mut ctx, &store)?, ONE);
         assert_eq!(call(&runtime, &mut ctx, "SBIT", &read)?, ONE);
         assert_eq!(call(&runtime, &mut ctx, "BIT", &read)?, ONE);
         let clear = [&[ZERO, bits], subscripts].concat();
         assert_eq!(call_setf_sbit(&runtime, &mut ctx, &clear)?, ZERO);
         assert_eq!(call(&runtime, &mut ctx, "SBIT", &read)?, ZERO);
-        let not_a_bit = [&read[..], &[TWO]].concat();
+        let not_a_bit = [&[TWO, bits], subscripts].concat();
         assert_eq!(
-            call(&runtime, &mut ctx, "SBIT", &not_a_bit),
+            call_setf_sbit(&runtime, &mut ctx, &not_a_bit),
             Err(ObjectError::TypeError)
         );
         assert_eq!(call(&runtime, &mut ctx, "SBIT", &read)?, ZERO);

@@ -1,3 +1,5 @@
+//! Common Lisp string keyword arguments use symbol identity.
+
 use ncl_runtime::Runtime;
 
 #[test]

@@ -86,6 +86,27 @@ fn recursive_control_cycle_stops_and_restores_depth() {
 }
 
 #[test]
+fn recursive_control_respects_the_control_stack_limit() {
+    let (runtime, mut ctx) = context();
+    let format = format_function(&runtime, &mut ctx);
+    let control = string(&runtime, &mut ctx, "ok");
+    ctx.set_stack_floor(usize::MAX);
+    assert!(matches!(
+        call_format(
+            &runtime,
+            &mut ctx,
+            format,
+            Word::NIL,
+            "~?",
+            &[control, Word::NIL]
+        ),
+        Err(ObjectError::Storage(
+            ncl_object::StorageCondition::ControlStackExhausted
+        ))
+    ));
+}
+
+#[test]
 fn public_format_requires_destination_and_control_arguments() {
     let (runtime, mut ctx) = context();
     let format = format_function(&runtime, &mut ctx);

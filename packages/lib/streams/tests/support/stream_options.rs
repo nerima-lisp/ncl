@@ -32,7 +32,11 @@ impl Lisp {
         let mut args = vec![path];
         for (key, value) in options {
             args.push(self.keyword(key));
-            args.push(self.keyword(value));
+            args.push(if *value == "NIL" {
+                self.word(Word::NIL)
+            } else {
+                self.keyword(value)
+            });
         }
         self.try_apply("OPEN", &args)
     }

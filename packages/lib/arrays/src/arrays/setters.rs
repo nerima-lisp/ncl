@@ -73,6 +73,22 @@ pub(super) fn bit_set_builtin(
     store_bit(ctx, runtime, *array, subscripts, *value)
 }
 
+pub(super) fn sbit_set_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let [array, subscripts @ .., value] = args.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    let array = array_argument(ctx, *array)?;
+    if !is_simple_bit_array(ctx, array)? {
+        return Err(ObjectError::TypeError);
+    }
+    store_bit(ctx, runtime, array, subscripts, *value)
+}
+
 /// `(NCL-EXT::ROW-MAJOR-AREF-SET array index value)`.
 pub(super) fn row_major_aref_set_builtin(
     ctx: &mut ThreadContext,

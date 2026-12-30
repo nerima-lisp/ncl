@@ -256,7 +256,10 @@ class CompletionTimeoutTests(unittest.TestCase):
                 self.assertEqual(raised.exception.code, 2)
                 run.assert_not_called()
 
-    def _run(self, medians):
+    def _run(
+        self, medians, *, engine="ncl", names=("FAST", "SLOW", "CRASH"),
+        child_timeout_seconds=20.0,
+    ):
         """Run the supervisor over fake children, one row per outcome."""
         timeouts = {}
 
@@ -276,7 +279,6 @@ class CompletionTimeoutTests(unittest.TestCase):
         def command(**kwargs):
             return ["preflight"] if kwargs.get("preflight_file") else [kwargs["selection"][0]]
 
-        names = ("FAST", "SLOW", "CRASH")
         stdout = io.StringIO()
         with tempfile.TemporaryDirectory() as temporary:
             checkpoint = Path(temporary) / "checkpoint.jsonl"
@@ -290,12 +292,22 @@ class CompletionTimeoutTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()),
             ):
                 driver_supervisor.run_supervisor(
-                    engine="ncl", runner="ncl", mode="default", driver=Path("driver.lisp"),
+                    engine=engine, runner=engine, mode="default", driver=Path("driver.lisp"),
                     selection=names, cwd=Path(temporary), sbcl_medians=medians,
+                    child_timeout_seconds=child_timeout_seconds,
                 )
             records = [json.loads(line) for line in checkpoint.read_text().splitlines()]
         saved = {record["name"]: record["benchmark"] for record in records[1:]}
         return json.loads(stdout.getvalue())["benchmarks"], saved, timeouts
+
+    def test_run_supervisor_applies_case_and_engine_timeout_floors(self) -> None:
+        _, _, ncl_timeouts = self._run(None, engine="ncl", names=("STAK", "FIB"))
+        self.assertEqual(ncl_timeouts, {"preflight": 20.0, "STAK": 1800.0, "FIB": 20.0})
+
+        _, _, sbcl_timeouts = self._run(
+            None, engine="sbcl", names=("STAK",), child_timeout_seconds=300.0
+        )
+        self.assertEqual(sbcl_timeouts, {"preflight": 300.0, "STAK": 300.0})
 
     def test_each_row_reports_the_timeout_applied_to_it(self) -> None:
         rows, saved, timeouts = self._run({"slow": 2.0})

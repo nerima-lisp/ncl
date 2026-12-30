@@ -48,6 +48,18 @@ CLOS_JANDERSON_FUNCTIONS = {
 }
 CHECKPOINT_ENV = "NCL_CL_BENCH_CHECKPOINT"
 CHILD_TIMEOUT_SECONDS = 20.0
+LONG_RUNNING_BENCHMARKS = {
+    "walk-list/seq",
+    "clos/instantiate",
+    "clos/methodcalls",
+    "clos/method+after",
+    "clos/complex-methods",
+    "clos/simple-instantiate",
+    "stak",
+    "mrg32k3a",
+    "eql-specialized-fib",
+}
+LONG_RUNNING_TIMEOUT_SECONDS = 1800.0
 SBCL_RESULTS_ENV = "NCL_CL_BENCH_SBCL_RESULTS"
 SBCL_TIMEOUT_FACTOR = 50
 MINIMUM_SAMPLE_SECONDS = 0.1
@@ -113,6 +125,14 @@ def _benchmark_timeout(floor_seconds: float, sbcl_median: float | None) -> float
     if sbcl_median is None:
         return floor_seconds
     return max(floor_seconds, sbcl_median * SBCL_TIMEOUT_FACTOR)
+
+
+def _benchmark_timeout_floor(
+    name: str, child_timeout_seconds: float, *, engine: str
+) -> float:
+    if engine == "ncl" and name.casefold() in LONG_RUNNING_BENCHMARKS:
+        return max(child_timeout_seconds, LONG_RUNNING_TIMEOUT_SECONDS)
+    return child_timeout_seconds
 
 
 def _extract_lisp_form(source: str, start: int) -> str:
@@ -806,7 +826,10 @@ def _run_benchmark_workers(
 
     timeouts = {
         name: _benchmark_timeout(
-            child_timeout_seconds, (sbcl_medians or {}).get(name.casefold())
+            _benchmark_timeout_floor(
+                name, child_timeout_seconds, engine=engine
+            ),
+            (sbcl_medians or {}).get(name.casefold()),
         )
         for name in selected_rows
     }

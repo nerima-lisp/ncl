@@ -167,6 +167,49 @@ class M1GateTest(unittest.TestCase):
                 result, _ = self.run_gate(data)
                 self.assertEqual(result.returncode, expected, result.stdout)
 
+    def test_nine_long_benchmarks_accept_1800_seconds(self):
+        long_names = {
+            "WALK-LIST/SEQ", "CLOS/instantiate", "CLOS/methodcalls",
+            "CLOS/method+after", "CLOS/complex-methods", "CLOS/simple-instantiate",
+            "STAK", "MRG32K3A", "EQL-SPECIALIZED-FIB",
+        }
+        data = copy.deepcopy(self.data)
+        cases = data["scoreboards"][0]["cl-bench"]["benchmarks"]
+        for name in long_names:
+            cases[name].update(status="passed", sbcl_median_seconds=None, applied_timeout_seconds=1800)
+        result, _ = self.run_gate(data)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_non_long_benchmark_exceeding_its_limit_fails(self):
+        data = copy.deepcopy(self.data)
+        cases = data["scoreboards"][0]["cl-bench"]["benchmarks"]
+        long_names = {
+            "WALK-LIST/SEQ", "CLOS/instantiate", "CLOS/methodcalls",
+            "CLOS/method+after", "CLOS/complex-methods", "CLOS/simple-instantiate",
+            "STAK", "MRG32K3A", "EQL-SPECIALIZED-FIB",
+        }
+        non_long_names = set(cases) - long_names - {"WALK-LIST/MESS"}
+        for name in non_long_names:
+            cases[name].update(
+                status="passed", sbcl_median_seconds=None, applied_timeout_seconds=21
+            )
+        result, _ = self.run_gate(data)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("G1-3: FAIL", result.stdout)
+        self.assertIn("FIB: invalid timeout", result.stdout)
+        for name in non_long_names:
+            with self.subTest(name=name):
+                self.assertIn(f"{name}: invalid timeout", result.stdout)
+
+    def test_non_long_benchmark_timeout_fails_even_with_a_large_allowance(self):
+        data = copy.deepcopy(self.data)
+        row = data["scoreboards"][0]["cl-bench"]["benchmarks"]["FIB"]
+        row.update(status="timeout", sbcl_median_seconds=None, applied_timeout_seconds=20)
+        result, _ = self.run_gate(data)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("G1-3: FAIL", result.stdout)
+        self.assertIn("FIB: not passed", result.stdout)
+
     def test_p21_retries(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         self.addCleanup(sys.path.remove, str(ROOT / "scripts"))

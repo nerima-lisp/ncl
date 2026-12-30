@@ -179,6 +179,37 @@ class CompletionTimeoutTests(unittest.TestCase):
             with self.subTest(median=median):
                 self.assertEqual(driver_supervisor._benchmark_timeout(20.0, median), expected)
 
+    def test_ncl_timeout_floor_is_1800_only_for_the_nine_named_benchmarks(self) -> None:
+        long_names = {
+            "WALK-LIST/SEQ", "CLOS/instantiate", "CLOS/methodcalls",
+            "CLOS/method+after", "CLOS/complex-methods", "CLOS/simple-instantiate",
+            "STAK", "MRG32K3A", "EQL-SPECIALIZED-FIB",
+        }
+        self.assertEqual(
+            driver_supervisor.LONG_RUNNING_BENCHMARKS,
+            {name.casefold() for name in long_names},
+        )
+        for name in long_names:
+            with self.subTest(name=name):
+                self.assertEqual(
+                    driver_supervisor._benchmark_timeout_floor(
+                        name, 20.0, engine="ncl"
+                    ),
+                    1800.0,
+                )
+        self.assertEqual(
+            driver_supervisor._benchmark_timeout_floor(
+                "FIB", 20.0, engine="ncl"
+            ),
+            20.0,
+        )
+        self.assertEqual(
+            driver_supervisor._benchmark_timeout_floor(
+                "STAK", 300.0, engine="sbcl"
+            ),
+            300.0,
+        )
+
     def test_sbcl_medians_cover_a_full_pass_of_passed_rows_only(self) -> None:
         passed = {"status": "passed", "stage": "finish", "condition": None}
         report = {

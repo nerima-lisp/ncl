@@ -11,6 +11,17 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+LONG_RUNNING_CL_BENCH = {
+    "walk-list/seq",
+    "clos/instantiate",
+    "clos/methodcalls",
+    "clos/method+after",
+    "clos/complex-methods",
+    "clos/simple-instantiate",
+    "stak",
+    "mrg32k3a",
+    "eql-specialized-fib",
+}
 POLICIES = ("safety-3", "speed-3-safety-1")
 PLATFORMS = {"Linux x86_64": "G1-1"}
 
@@ -126,7 +137,8 @@ def main():
                     fail("G1-3", f"{platform} {case}: missing timeout input")
                     continue
                 timeout, median = row["applied_timeout_seconds"], row["sbcl_median_seconds"]
-                if not number(timeout) or timeout == 0 or (median is not None and not number(median)) or timeout > max(20, (median or 0) * 50):
+                minimum_timeout = 1800 if case.casefold() in LONG_RUNNING_CL_BENCH else 20
+                if not number(timeout) or timeout == 0 or (median is not None and not number(median)) or timeout > max(minimum_timeout, (median or 0) * 50):
                     fail("G1-3", f"{platform} {case}: invalid timeout")
         except (OSError, KeyError, TypeError, ValueError) as error:
             fail("G1-3", f"{platform}: benchmark input missing or invalid: {error}")

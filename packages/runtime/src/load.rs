@@ -121,7 +121,7 @@ fn file_contents(
     path: &Path,
     options: FileLoadOptions,
 ) -> Result<Word, FileLoadError> {
-    let bytes = limited::read_file(path).map_err(|error| RuntimeError::Io {
+    let bytes = limited::read_load_file(path).map_err(|error| RuntimeError::Io {
         path: path.display().to_string(),
         error,
     })?;

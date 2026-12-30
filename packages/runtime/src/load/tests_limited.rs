@@ -1,6 +1,8 @@
 #![expect(clippy::unwrap_used, reason = "test inputs")]
 
-use super::{LIMIT, TextError, read_bounded, read_file, read_stream, read_text};
+use super::{
+    LIMIT, TextError, read_bounded, read_file, read_stream, read_text, validate_load_size,
+};
 use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, Word};
 use std::io;
 
@@ -14,6 +16,19 @@ fn byte_input_stops_at_the_limit() {
     assert_eq!(
         read_bounded(io::repeat(b'x'), 4).unwrap_err().kind(),
         io::ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn load_size_allows_fasl_overhead_but_not_oversized_source() {
+    assert_eq!(validate_load_size(b"abc".to_vec(), 3).unwrap(), b"abc");
+    assert_eq!(
+        validate_load_size(b"abcd".to_vec(), 3).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(
+        validate_load_size(b"NCLFASL\0".to_vec(), 7).unwrap(),
+        b"NCLFASL\0"
     );
 }
 

@@ -8,14 +8,30 @@ use ncl_object::{
 const LIMIT: usize = 256 * 1024 * 1024;
 
 pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
+    read_file_bounded(path, LIMIT)
+}
+
+pub(super) fn read_load_file(path: &Path) -> io::Result<Vec<u8>> {
+    let bytes = read_file_bounded(path, LIMIT + crate::compile::FASL_OVERHEAD)?;
+    validate_load_size(bytes, LIMIT)
+}
+
+fn validate_load_size(bytes: Vec<u8>, limit: usize) -> io::Result<Vec<u8>> {
+    if bytes.len() > limit && !crate::compile::is_fasl(&bytes) {
+        return Err(too_large());
+    }
+    Ok(bytes)
+}
+
+fn read_file_bounded(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     let file = std::fs::File::open(path)?;
     if file
         .metadata()
-        .is_ok_and(|metadata| metadata.len() > u64::try_from(LIMIT).unwrap_or(u64::MAX))
+        .is_ok_and(|metadata| metadata.len() > u64::try_from(limit).unwrap_or(u64::MAX))
     {
         return Err(too_large());
     }
-    read_bounded(file, LIMIT)
+    read_bounded(file, limit)
 }
 
 fn too_large() -> io::Error {

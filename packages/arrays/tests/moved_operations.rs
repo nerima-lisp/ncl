@@ -297,7 +297,12 @@ fn arrays_reject_invalid_options_and_displacement_targets() {
         array_row_major_set(&mut context, Word::TRUE, 0, Word::NIL),
         Err(ObjectError::TypeError)
     );
+    assert_construction_option_edges(&runtime, &mut context);
+}
 
+#[test]
+fn array_displacement_to_string_preserves_elements() {
+    let (runtime, mut context) = setup();
     let string = make_string(&mut context, &runtime, &['a'])
         .unwrap_or_else(|error| panic!("string: {error:?}"));
     let string_view = make_array(
@@ -318,7 +323,6 @@ fn arrays_reject_invalid_options_and_displacement_targets() {
         array_row_major_ref(&context, string_view, 0),
         Ok(Word::character(u32::from('a')))
     );
-    assert_construction_option_edges(&runtime, &mut context);
 }
 
 fn assert_construction_option_edges(runtime: &Runtime, context: &mut ThreadContext) {

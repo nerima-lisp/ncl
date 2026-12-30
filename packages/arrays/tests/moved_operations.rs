@@ -7,8 +7,8 @@ use ncl_arrays::{
 };
 use ncl_object::Word;
 use ncl_object::{
-    ObjectError, Runtime, ThreadContext, make_bignum_from_i128, make_simple_vector, make_string,
-    specialized_array_ref, specialized_array_set, string_ref,
+    ObjectError, Runtime, ThreadContext, array_offset, make_bignum_from_i128, make_simple_vector,
+    make_string, put, specialized_array_ref, specialized_array_set, string_ref,
 };
 
 fn setup() -> (Runtime, ThreadContext) {
@@ -232,14 +232,18 @@ fn arrays_reject_invalid_options_and_displacement_targets() {
         make_array(&mut context, &runtime, &[1, 1], options(Some(1), None, 0)),
         Err(ObjectError::TypeError)
     );
-    let malformed_target = make_array(
-        &mut context,
-        &runtime,
-        &[2],
-        options(None, Some(Word::TRUE), 0),
-    );
+    let target = make_simple_vector(&mut context, &runtime, &[Word::NIL, Word::NIL])
+        .unwrap_or_else(|error| panic!("target: {error:?}"));
+    let malformed_target = make_array(&mut context, &runtime, &[2], options(None, Some(target), 0));
     assert!(malformed_target.is_ok());
     let malformed_target = malformed_target.unwrap_or(Word::NIL);
+    put(
+        &mut context,
+        malformed_target,
+        array_offset::DYNAMIC_BASE + 2,
+        Word::TRUE,
+    )
+    .unwrap_or_else(|error| panic!("storage: {error:?}"));
     assert_eq!(
         array_row_major_ref(&context, malformed_target, 0),
         Err(ObjectError::TypeError)
@@ -260,8 +264,15 @@ fn arrays_reject_invalid_options_and_displacement_targets() {
     );
     let vector =
         make_simple_vector(&mut context, &runtime, &[Word::fixnum(1)]).unwrap_or(Word::NIL);
-    let displaced = make_array(&mut context, &runtime, &[1], options(None, Some(vector), 1))
-        .unwrap_or(Word::NIL);
+    let displaced = make_array(&mut context, &runtime, &[1], options(None, Some(vector), 0))
+        .unwrap_or_else(|error| panic!("displaced: {error:?}"));
+    put(
+        &mut context,
+        displaced,
+        array_offset::DYNAMIC_BASE + 3,
+        Word::fixnum(1),
+    )
+    .unwrap_or_else(|error| panic!("offset: {error:?}"));
     assert_eq!(
         array_row_major_ref(&context, displaced, 0),
         Err(ObjectError::TypeError)

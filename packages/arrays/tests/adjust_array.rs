@@ -6,7 +6,8 @@ use ncl_arrays::{
     make_array, vector_length, vector_push_extend,
 };
 use ncl_object::{
-    ObjectError, Runtime, ThreadContext, Word, make_simple_vector, make_specialized_array,
+    ObjectError, Runtime, ThreadContext, Word, array_offset, make_simple_vector,
+    make_specialized_array, put,
 };
 
 const PLAIN: ArrayOptions = ArrayOptions {
@@ -190,9 +191,15 @@ fn adjusting_an_array_that_overruns_its_target_is_an_error() -> Result<(), Objec
         &[1],
         ArrayOptions {
             displaced_to: Some(target),
-            displaced_index_offset: 1,
+            displaced_index_offset: 0,
             ..PLAIN
         },
+    )?;
+    put(
+        &mut ctx,
+        overrunning,
+        array_offset::DYNAMIC_BASE + 3,
+        Word::fixnum(1),
     )?;
     let read = array_row_major_ref(&ctx, overrunning, 0);
     assert!(read.is_err());

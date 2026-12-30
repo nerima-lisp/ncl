@@ -2,6 +2,7 @@ use crate::{ObjectError, ThreadContext};
 use ncl_sys::{StorageCondition, Word};
 
 /// Detect a repeated cons while walking a cdr spine without invoking Lisp or GC.
+#[derive(Debug)]
 pub struct CdrCycle {
     checkpoint: Word,
     distance: usize,

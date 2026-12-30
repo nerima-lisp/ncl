@@ -459,6 +459,13 @@ fn options_come_from_the_ambient_variables() {
 }
 
 #[test]
+fn copy_dispatch_rejects_a_dotted_table() {
+    let (runtime, mut ctx) = context();
+    let table = ncl_object::make_cons(&mut ctx, &runtime, Word::TRUE, Word::fixnum(1)).unwrap();
+    assert!(ncl_printer::copy_pprint_dispatch(&mut ctx, &runtime, table).is_err());
+}
+
+#[test]
 fn dispatch_table_survives_gc_stress() {
     let (runtime, mut ctx) = context();
     ctx.set_gc_stress(true);

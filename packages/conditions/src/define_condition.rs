@@ -98,7 +98,8 @@ fn redefinable_class(
 /// `parent-symbols` is a list of superclass name symbols (defaulting to
 /// `(CONDITION)` when empty); `slot-specs` lists the direct slots and
 /// `default-initargs` the defaults, both in the format [`crate::slots`]
-/// documents; `report` is `NIL`, a string, or a function.
+/// documents; `report` is `NIL`, a string, or a function. A class cannot be its
+/// own parent, which includes `CONDITION` with an empty list.
 fn define_condition_class_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -126,6 +127,9 @@ fn define_condition_class_builtin(
     let mut parent_names = symbol_list_names(ctx, argument(1)?)?;
     if parent_names.is_empty() {
         parent_names.push("CONDITION".to_owned());
+    }
+    if parent_names.contains(&name_text) {
+        return Err(ObjectError::TypeError);
     }
     // Subclasses and instances hold the descriptor itself, and methods apply by
     // its identity, so redefining a condition rewrites it in place.

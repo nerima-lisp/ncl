@@ -126,13 +126,11 @@ fn collection_scans_frames_across_registered_code_objects() {
 }
 
 #[test]
-fn release_code_waits_for_registered_frames_to_quiesce() {
+fn release_code_waits_for_registered_frames_to_quiesce() -> Result<(), crate::CodeError> {
     let h = Heap::new(HeapConfig::default());
     let mut t = Thread::new();
     assert_eq!(h.register_thread(&mut t), Ok(()));
-    let Ok(mut code) = crate::alloc_code(16) else {
-        return;
-    };
+    let mut code = crate::alloc_code(16)?;
     assert!(crate::publish_code(&mut code).is_ok());
     assert!(
         h.register_code(
@@ -169,6 +167,7 @@ fn release_code_waits_for_registered_frames_to_quiesce() {
     t.set_frame_snapshot(Vec::new(), Vec::new());
     assert!(h.release_code(&mut t, &mut owned).is_ok());
     assert!(owned.is_none());
+    Ok(())
 }
 
 #[test]

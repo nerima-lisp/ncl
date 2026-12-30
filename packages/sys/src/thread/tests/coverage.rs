@@ -201,11 +201,11 @@ fn publish_gc_state_recovers_poisoned_mutex() {
 }
 
 #[test]
-fn native_frame_capture_reads_registered_layout_and_writes_back() {
+fn native_frame_capture_reads_registered_layout_and_writes_back() -> Result<(), crate::CodeError> {
     let heap = crate::Heap::new(crate::HeapConfig::default());
     let mut thread = Thread::new();
     assert!(crate::register_thread(&heap, &mut thread).is_ok());
-    let Ok(mut code) = alloc_code(16) else { return };
+    let mut code = alloc_code(16)?;
     assert!(publish_code(&mut code).is_ok());
     assert!(
         heap.register_code(
@@ -237,11 +237,12 @@ fn native_frame_capture_reads_registered_layout_and_writes_back() {
     assert!(!thread.has_native_frame_snapshot());
     assert_eq!(thread.last_written_frame_word(0), Some(Word::fixnum(9)));
     crate::unregister_thread(&thread);
+    Ok(())
 }
 
 #[test]
-fn native_frame_registry_scan_and_failed_capture_are_observable() {
-    let Ok(mut code) = alloc_code(16) else { return };
+fn native_frame_registry_scan_and_failed_capture_are_observable() -> Result<(), crate::CodeError> {
+    let mut code = alloc_code(16)?;
     assert!(publish_code(&mut code).is_ok());
     let metadata = CodeObjectMetadata {
         entry_offset: 0,
@@ -276,6 +277,7 @@ fn native_frame_registry_scan_and_failed_capture_are_observable() {
     assert_eq!(thread.frame_word(99), None);
     thread.set_frame_snapshot(Vec::new(), Vec::new());
     assert!(!thread.has_native_frame_snapshot());
+    Ok(())
 }
 
 #[test]

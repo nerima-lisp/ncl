@@ -9,6 +9,7 @@ use ncl_object::{
 
 use crate::condition_builtins::{ONE_ANY, condition_class_designator, condition_object_error};
 use crate::list::proper_list;
+use crate::records;
 use crate::type_errors::type_error;
 
 const TWO_ANY: &[Parameter] = &[
@@ -133,6 +134,17 @@ fn check_type_specifier(
     }
 }
 
+/// The token a push returns and `POP-HANDLER` takes: the depth of the chain the
+/// push extended. Lisp code never holds a handler record, so it cannot rearrange
+/// the chain.
+fn chain_token(ctx: &ThreadContext, chain: crate::HandlerChain) -> Result<Word, ObjectError> {
+    let head = chain.as_word();
+    if head == Word::NIL {
+        return Ok(Word::fixnum(0));
+    }
+    records::cluster_record_depth(ctx, head).map(Word::fixnum)
+}
+
 fn push_handler_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -146,7 +158,7 @@ fn push_handler_builtin(
     let class = crate::ConditionClass::from_word(class);
     let chain =
         crate::push_handler(ctx, runtime, class, handler.get()).map_err(condition_object_error)?;
-    Ok(chain.as_word())
+    chain_token(ctx, chain)
 }
 
 fn pop_handler_builtin(
@@ -155,11 +167,15 @@ fn pop_handler_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    crate::pop_handler(
-        ctx,
-        runtime,
-        crate::HandlerChain::from_word(args.required(0)?),
-    );
+    let depth = args
+        .required(0)?
+        .as_fixnum()
+        .ok_or(ObjectError::TypeError)?;
+    let mut head = records::cluster_head(ctx);
+    while head != Word::NIL && records::cluster_record_depth(ctx, head)? > depth {
+        head = records::record_previous(ctx, head)?;
+    }
+    crate::pop_handler(ctx, runtime, crate::HandlerChain::from_word(head));
     Ok(Word::NIL)
 }
 
@@ -189,5 +205,5 @@ fn push_handler_group_builtin(
         .collect::<Vec<_>>();
     let chain =
         crate::push_handler_group(ctx, runtime, &handlers).map_err(condition_object_error)?;
-    Ok(chain.as_word())
+    chain_token(ctx, chain)
 }

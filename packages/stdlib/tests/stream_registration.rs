@@ -38,7 +38,7 @@ fn register_with_released_pages(setup: Setup, released_pages: usize) -> Result<(
     match setup {
         Setup::MissingUpcase => {
             let name = ncl_object::Package::from_word(keyword)
-                .find_symbol_by_name(&ctx, "UPCASE")?
+                .find_symbol_by_name(&mut ctx, "UPCASE")?
                 .ok_or(ObjectError::Layout)?
                 .0;
             assert_eq!(

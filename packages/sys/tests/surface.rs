@@ -315,7 +315,8 @@ fn heap_wrappers_cover_registration_allocation_and_access() {
 }
 
 #[test]
-fn direct_heap_wrappers_and_unregistered_code_errors_are_observable() {
+fn direct_heap_wrappers_and_unregistered_code_errors_are_observable()
+-> Result<(), ncl_sys::CodeError> {
     let heap = Heap::new(HeapConfig::default());
     let mut thread = Thread::new();
     let object = alloc(&mut thread, &heap, TypeTag { widetag: 1 }, 1).unwrap_or(Word::NIL);
@@ -327,9 +328,7 @@ fn direct_heap_wrappers_and_unregistered_code_errors_are_observable() {
     ncl_sys::write_barrier(NonNull::from(&mut thread), object, 0);
     ncl_sys::register_finalizer(&thread, object, |_| {});
     ncl_sys::run_pending_finalizers(&thread);
-    let Ok(mut code) = ncl_sys::alloc_code(16) else {
-        return;
-    };
+    let mut code = ncl_sys::alloc_code(16)?;
     assert!(ncl_sys::publish_code(&mut code).is_ok());
     assert_eq!(
         ncl_sys::register_code(
@@ -354,18 +353,18 @@ fn direct_heap_wrappers_and_unregistered_code_errors_are_observable() {
         0,
         Word::TRUE
     ));
+    Ok(())
 }
 
 #[test]
-fn public_code_write_wrapper_reports_bounds() {
-    let Ok(mut code) = ncl_sys::alloc_code(1) else {
-        return;
-    };
+fn public_code_write_wrapper_reports_bounds() -> Result<(), ncl_sys::CodeError> {
+    let mut code = ncl_sys::alloc_code(1)?;
     assert_eq!(ncl_sys::write_code(&mut code, 0, &[7]), Ok(()));
     assert_eq!(
         ncl_sys::write_code(&mut code, 1, &[8]),
         Err(ncl_sys::CodeError::OutOfBounds)
     );
+    Ok(())
 }
 
 #[test]

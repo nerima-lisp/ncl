@@ -2,22 +2,21 @@ use super::*;
 use crate::{LowTag, Word};
 
 #[test]
-fn code_lifecycle_and_write_bounds() {
-    let Ok(mut code) = alloc_code(4) else {
-        return;
-    };
+fn code_lifecycle_and_write_bounds() -> Result<(), CodeError> {
+    let mut code = alloc_code(4)?;
     assert!(!code.is_published());
     assert_eq!(code.write_code(0, &[1, 2, 3, 4]), Ok(()));
     assert_eq!(code.write_code(3, &[5, 6]), Err(CodeError::OutOfBounds));
     assert!(publish_code(&mut code).is_ok());
     assert!(code.is_published());
     assert_eq!(code.write_code(0, &[1]), Err(CodeError::AlreadyPublished));
+    Ok(())
 }
 
 #[test]
-fn code_allocation_boundaries_and_metadata_accessors() {
+fn code_allocation_boundaries_and_metadata_accessors() -> Result<(), CodeError> {
     assert!(matches!(alloc_code(0), Err(CodeError::EmptyAllocation)));
-    let Ok(mut code) = alloc_code(1) else { return };
+    let mut code = alloc_code(1)?;
     let mut registry = CodeRegistry::default();
     assert_eq!(
         registry.register(
@@ -51,6 +50,7 @@ fn code_allocation_boundaries_and_metadata_accessors() {
     assert!(registry.find(code.address()).is_some());
     assert_eq!(publish_code(&mut code), Err(CodeError::AlreadyPublished));
     free_code(code);
+    Ok(())
 }
 
 #[test]
@@ -168,10 +168,8 @@ fn frame_header_walk_and_register_scan_forward_roots() {
 }
 
 #[test]
-fn registry_register_find_unregister() {
-    let Ok(mut code) = alloc_code(16) else {
-        return;
-    };
+fn registry_register_find_unregister() -> Result<(), CodeError> {
+    let mut code = alloc_code(16)?;
     assert!(publish_code(&mut code).is_ok());
     let metadata = CodeObjectMetadata {
         entry_offset: 0,
@@ -186,17 +184,15 @@ fn registry_register_find_unregister() {
     let mut registry = CodeRegistry::default();
     assert!(registry.register(&code, metadata).is_ok());
     assert_eq!(
-        registry.find(code.address() + 3).map(|(_, offset)| offset),
-        Some(3)
+        registry
+            .find(code.address() + 3)
+            .map(|(found, offset)| (found.entry_offset, offset)),
+        Some((0, 3))
     );
-    let Some((found, offset)) = registry.find(code.address() + 3) else {
-        return;
-    };
-    assert_eq!(found.entry_offset, 0);
-    assert_eq!(offset, 3);
     assert!(registry.find(code.address() + code.len()).is_none());
     assert!(registry.unregister(&code).is_some());
     assert!(registry.find(code.address()).is_none());
+    Ok(())
 }
 
 #[test]
@@ -252,8 +248,8 @@ fn registry_rejects_invalid_metadata_and_duplicate_ranges() {
 }
 
 #[test]
-fn prepared_registry_metadata_stays_hidden_and_is_removed_on_failure() {
-    let Ok(mut code) = alloc_code(8) else { return };
+fn prepared_registry_metadata_stays_hidden_and_is_removed_on_failure() -> Result<(), CodeError> {
+    let mut code = alloc_code(8)?;
     let mut registry = CodeRegistry::default();
     let metadata = CodeObjectMetadata {
         entry_offset: 0,
@@ -272,11 +268,12 @@ fn prepared_registry_metadata_stays_hidden_and_is_removed_on_failure() {
     assert!(registry.find(code.address()).is_none());
     assert!(registry.unregister(&code).is_some());
     assert!(registry.find(code.address()).is_none());
+    Ok(())
 }
 
 #[test]
-fn registry_activation_waits_for_sealing_and_cache_synchronization() {
-    let Ok(mut code) = alloc_code(8) else { return };
+fn registry_activation_waits_for_sealing_and_cache_synchronization() -> Result<(), CodeError> {
+    let mut code = alloc_code(8)?;
     let mut registry = CodeRegistry::default();
     assert_eq!(
         registry.register(
@@ -314,6 +311,7 @@ fn registry_activation_waits_for_sealing_and_cache_synchronization() {
         activate_code_registry(&code),
         Err(CodeError::AlreadyActivated)
     );
+    Ok(())
 }
 
 #[test]

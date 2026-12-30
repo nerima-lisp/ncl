@@ -186,7 +186,11 @@ jobs:
           test "$loaded" = 43
       # These features are currently covered by the native pipeline tests rather
       # than the CLI, because nested functions are not publishable yet.
-      - run: cargo test --locked --release -p ncl-codegen executes_recursive_fib_twenty_five -- --exact
+      - shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --release -p ncl-codegen --test exec_x86_64 fib::executes_recursive_fib_twenty_five -- --exact | tee "$RUNNER_TEMP/fib-smoke.log"
+          grep -Fx 'running 1 test' "$RUNNER_TEMP/fib-smoke.log"
       - run: cargo test --locked --release -p ncl-compiler-front lowers_lambda_to_function_entry_closure_and_closure_call -- --exact
       - run: cargo test --locked --release -p ncl-compiler-front lowers_catch_throw_with_a_handler_region -- --exact
 

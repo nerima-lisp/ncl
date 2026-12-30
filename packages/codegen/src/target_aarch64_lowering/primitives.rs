@@ -7,7 +7,7 @@ fn simple_vector_data_offset() -> Result<i16, CodegenError> {
     ncl_object::simple_vector_offset::DATA
         .checked_add(1)
         .and_then(|slot| slot.checked_mul(std::mem::size_of::<ncl_sys::Word>()))
-        .and_then(|offset| i16::try_from(offset).ok())
+        .and_then(|offset| u16::try_from(offset).ok())
         .ok_or(CodegenError::FrameOverflow)
 }
 
@@ -135,9 +135,10 @@ pub(super) fn lower_load_capture(
         assembler,
         Inst::Ldr {
             rt: Reg(16),
-            mem: MemOperand::Unscaled {
+            mem: MemOperand::Unsigned {
                 base: RegOrSp::Reg(Reg(16)),
                 offset,
+                scale: 8,
             },
         },
     )?;

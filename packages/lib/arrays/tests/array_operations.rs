@@ -2,9 +2,9 @@
 
 use ncl_arrays::{ArrayOptions, array_row_major_ref, array_row_major_set, make_array};
 use ncl_object::{
-    ArrayElementType, FunctionObject, ObjectError, ObjectRef, Runtime, ThreadContext, Word, car,
-    cdr, classify_object, make_bignum_from_i128, make_cons, make_simple_vector,
-    make_specialized_array, make_string, pop_root, push_root,
+    ArrayElementType, FunctionObject, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
+    array_offset, car, cdr, classify_object, make_bignum_from_i128, make_cons, make_simple_vector,
+    make_specialized_array, make_string, pop_root, push_root, put,
 };
 
 fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
@@ -557,7 +557,7 @@ fn initial_contents_rejects_displacement_out_of_bounds() -> Result<(), ObjectErr
     let source = make_array(
         &mut ctx,
         &runtime,
-        &[2],
+        &[1],
         ArrayOptions {
             element_type: ArrayElementType::Bit,
             initial_element: Word::fixnum(0),
@@ -566,6 +566,12 @@ fn initial_contents_rejects_displacement_out_of_bounds() -> Result<(), ObjectErr
             displaced_to: Some(target),
             displaced_index_offset: 0,
         },
+    )?;
+    put(
+        &mut ctx,
+        source,
+        array_offset::DYNAMIC_BASE,
+        Word::fixnum(2),
     )?;
     assert_eq!(
         call(

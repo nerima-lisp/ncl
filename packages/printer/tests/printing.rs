@@ -462,7 +462,10 @@ fn options_come_from_the_ambient_variables() {
 fn copy_dispatch_rejects_a_dotted_table() {
     let (runtime, mut ctx) = context();
     let table = ncl_object::make_cons(&mut ctx, &runtime, Word::TRUE, Word::fixnum(1)).unwrap();
-    assert!(ncl_printer::copy_pprint_dispatch(&mut ctx, &runtime, table).is_err());
+    assert!(matches!(
+        ncl_printer::copy_pprint_dispatch(&mut ctx, &runtime, table),
+        Err(ncl_object::ObjectError::TypeError)
+    ));
 }
 
 #[test]

@@ -339,13 +339,15 @@ fn unintern(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    let designator = args.required(0)?;
+    if !matches!(classify_object(ctx, designator), ObjectRef::Symbol(_)) {
+        return Err(type_error(ctx, designator, ObjectType::Symbol));
+    }
     load_package_arg(ctx, runtime, args, 1)?;
     let name = string_designator_text(ctx, args.required(0)?)?;
     let package = package_arg(ctx, runtime, args, 1)?;
     let designator = args.required(0)?;
-    if matches!(classify_object(ctx, designator), ObjectRef::Symbol(_))
-        && !symbol_operations::is_accessible(ctx, package.as_word(), designator)?
-    {
+    if !symbol_operations::is_accessible(ctx, package.as_word(), designator)? {
         return Ok(Word::NIL);
     }
     let removed = name_conflicts::unintern(ctx, runtime, package.as_word(), &name)?;

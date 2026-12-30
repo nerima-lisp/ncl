@@ -40,3 +40,13 @@ fn sbit_reads_and_writes_every_rank() {
         assert!(runtime.eval(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn excess_subscripts_never_store_a_bit() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let source = "(let ((a (make-array 1 :element-type 'bit :initial-element 0))) (list (handler-case (sbit a 0 1) (error () :caught)) (sbit a 0)))";
+    let value = runtime
+        .eval(source)
+        .unwrap_or_else(|error| panic!("{source}: {error}"));
+    assert_eq!(runtime.format_result(value), "(:CAUGHT 0)");
+}

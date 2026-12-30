@@ -151,6 +151,7 @@ fn map_case<'a>(chars: impl Iterator<Item = &'a mut char>, mapping: CaseMapping)
 
 fn nstring_case_builtin(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     mapping: CaseMapping,
 ) -> Result<Word, ObjectError> {
@@ -160,7 +161,7 @@ fn nstring_case_builtin(
     }
     let mut scope = ncl_object::Scope::new(ctx);
     let string_handle = scope.root::<Word>(ncl_object::Local::from_word(string));
-    let [start, end] = keyword_values(scope.context_mut(), args, 1, ["START", "END"])?;
+    let [start, end] = keyword_values(scope.context_mut(), runtime, args, 1, ["START", "END"])?;
     let string = scope.get(string_handle).as_word();
     let mut chars = read_string(scope.context(), string)?;
     let (start, end) = bounds(scope.context_mut(), start, end, chars.len())?;
@@ -174,29 +175,29 @@ fn nstring_case_builtin(
 
 fn nstring_upcase_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    nstring_case_builtin(ctx, args, CaseMapping::Upcase)
+    nstring_case_builtin(ctx, runtime, args, CaseMapping::Upcase)
 }
 
 fn nstring_downcase_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    nstring_case_builtin(ctx, args, CaseMapping::Downcase)
+    nstring_case_builtin(ctx, runtime, args, CaseMapping::Downcase)
 }
 
 fn nstring_capitalize_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    nstring_case_builtin(ctx, args, CaseMapping::Capitalize)
+    nstring_case_builtin(ctx, runtime, args, CaseMapping::Capitalize)
 }
 
 fn simple_string_p_builtin(

@@ -388,6 +388,10 @@ fn open_follows_its_options_and_streams_keep_their_pathname() {
                 r#""abcdefg""#,
             ),
             (
+                r#"(list (fails (open *f* :direction (make-symbol "OUTPUT") :if-exists :supersede)) (fails (open *f* :direction :output :if-exists (make-symbol "SUPERSEDE"))) (fails (open *f* :if-does-not-exist (make-symbol "CREATE"))) (with-open-file (s *f*) (read-line s)))"#,
+                r#"(T T T "abcdefg")"#,
+            ),
+            (
                 "(with-open-file (s *f*) (setf (symbol-value '*y*) s) (equal (namestring (make-synonym-stream '*y*)) *f*))",
                 "T",
             ),

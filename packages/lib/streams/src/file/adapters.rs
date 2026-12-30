@@ -2,8 +2,9 @@ use super::{
     BuiltinArgs, DATA, ElementFormat, ExistsPolicy, FILE_DATA, FILE_PATHNAME, FileAttributes,
     FileStreamSpec, MissingPolicy, MultipleValues, ObjectError, ObjectRef, Runtime, Stream,
     StreamKind, ThreadContext, Word, classify_object, element_format, ensure_open, exists_policy,
-    file_byte_length, file_element, make_file_stream, missing_policy, simple_vector_ref,
-    state_kind, stream_external_format, stream_from_args, stream_state, symbol_text, text,
+    file_byte_length, file_element, keyword_text, make_file_stream, missing_policy,
+    simple_vector_ref, state_kind, stream_external_format, stream_from_args, stream_state,
+    symbol_text, text,
 };
 use crate::character::{
     attribute_source, character_type, is_gray, keyword_values, opened_kind, resolve,
@@ -80,6 +81,9 @@ pub fn open_file(
         Some(word) if !is_default_keyword(ctx, word)? => word,
         Some(_) | None => character,
     };
+    let direction_name = direction
+        .map(|word| keyword_text(ctx, runtime, word))
+        .transpose()?;
     let direction = direction.unwrap_or(Word::NIL);
     let file = Opening {
         path,
@@ -91,21 +95,23 @@ pub fn open_file(
             external_format: format.unwrap_or(Word::NIL),
         },
     };
-    let if_exists = if_exists.map(|word| exists_policy(ctx, word)).transpose()?;
-    let if_missing = if_missing
-        .map(|word| missing_policy(ctx, word))
+    let if_exists = if_exists
+        .map(|word| exists_policy(ctx, runtime, word))
         .transpose()?;
-    match symbol_text(ctx, direction)?.as_str() {
-        "INPUT" | "NIL" => file.input(ctx, runtime, if_missing),
-        "OUTPUT" => {
+    let if_missing = if_missing
+        .map(|word| missing_policy(ctx, runtime, word))
+        .transpose()?;
+    match direction_name.as_deref() {
+        None | Some("INPUT") => file.input(ctx, runtime, if_missing),
+        Some("OUTPUT") => {
             let if_exists = (if_exists, ExistsPolicy::Supersede);
             file.writable(ctx, runtime, StreamKind::FileOutput, if_exists, if_missing)
         }
-        "IO" => {
+        Some("IO") => {
             let if_exists = (if_exists, ExistsPolicy::Overwrite);
             file.writable(ctx, runtime, StreamKind::FileIo, if_exists, if_missing)
         }
-        "PROBE" => file.probe(ctx, runtime, if_missing),
+        Some("PROBE") => file.probe(ctx, runtime, if_missing),
         _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown directions
     }
 }

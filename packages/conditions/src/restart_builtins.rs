@@ -274,11 +274,12 @@ fn push_restart_builtin(
 /// `(ncl-ext::pop-restart token)`.
 fn pop_restart_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    crate::pop_restart(ctx, crate::RestartRecord::from_word(args.required(0)?));
+    let restart = restart_argument(ctx, runtime, args.required(0)?)?;
+    crate::pop_restart(ctx, crate::RestartRecord::from_word(restart));
     Ok(Word::NIL)
 }
 

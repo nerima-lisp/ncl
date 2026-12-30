@@ -35,6 +35,13 @@ const CASES: &[&str] = &[
     "(handler-bind ((error #'identity)) \
        (restart-bind ((foo (lambda () nil))) \
          (ncl-ext::condition-slot-ref (find-restart 'foo) 5)))",
+    "(progn \
+       (define-condition holder () \
+         ((a :initarg :a) (b :initarg :b) (c :initarg :c) (d :initarg :d) \
+          (e :initarg :e) (f :initarg :f) (g :initarg :g))) \
+       (let ((v (vector 0 'x #'identity nil 1))) (setf (svref v 3) v) \
+         (ncl-ext::pop-restart (make-condition 'holder :f v :g 1)) \
+         (signal (make-condition 'simple-condition))))",
 ];
 
 /// The resident set of `pid`, or `None` once the process has no memory to report.

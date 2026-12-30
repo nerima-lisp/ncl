@@ -20,6 +20,7 @@ use ncl_object::{
 };
 
 use crate::class::{NAME_SLOT, direct_parents, superclass_of, wire_superclasses};
+use crate::condition_builtins::is_condition;
 use crate::list::proper_list;
 use crate::slots::{DEFAULT_INITARGS_SLOT, REPORT_SLOT, SLOTS_SLOT};
 
@@ -166,7 +167,8 @@ fn define_condition_class_builtin(
 
 /// `(ncl-ext::condition-slot-ref instance slot)`, where `slot` is a name or a
 /// position. A position reads a value a Rust constructor stores without declaring a slot for it,
-/// such as a `READER-ERROR` message.
+/// such as a `READER-ERROR` message. Only a condition has positions to read: a
+/// restart's slots hold handler records.
 fn condition_slot_ref_builtin(
     ctx: &mut ThreadContext,
     _runtime: &Runtime,
@@ -175,11 +177,12 @@ fn condition_slot_ref_builtin(
 ) -> Result<Word, ObjectError> {
     let (instance, slot) = (args.required(0)?, args.required(1)?);
     match slot.as_fixnum() {
-        Some(position) => slot_ref(
+        Some(position) if is_condition(ctx, instance) => slot_ref(
             ctx,
             Instance::from_word(instance),
             usize::try_from(position).map_err(|_| ObjectError::TypeError)?,
         ),
+        Some(_) => Err(ObjectError::TypeError),
         None => crate::slots::named_slot(ctx, instance, slot),
     }
 }

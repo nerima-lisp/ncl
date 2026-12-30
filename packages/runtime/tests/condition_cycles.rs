@@ -32,6 +32,9 @@ const CASES: &[&str] = &[
     "(let ((v (vector 0 'x #'identity nil 1))) (ncl-ext::pop-handler v) \
        (restart-bind ((foo (lambda () nil))) \
          (setf (svref v 3) (find-restart 'foo)) (compute-restarts)))",
+    "(handler-bind ((error #'identity)) \
+       (restart-bind ((foo (lambda () nil))) \
+         (ncl-ext::condition-slot-ref (find-restart 'foo) 5)))",
 ];
 
 /// The resident set of `pid`, or `None` once the process has no memory to report.

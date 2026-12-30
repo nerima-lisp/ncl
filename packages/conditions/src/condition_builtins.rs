@@ -230,7 +230,7 @@ pub fn condition_argument(
 }
 
 /// Whether `value` is an instance of a class in the condition hierarchy.
-fn is_condition(ctx: &ThreadContext, value: Word) -> bool {
+pub fn is_condition(ctx: &ThreadContext, value: Word) -> bool {
     crate::condition_class_of(ctx, value)
         .is_ok_and(|class| class_named(ctx, class.as_word(), "CONDITION").unwrap_or(false))
 }

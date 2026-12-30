@@ -93,7 +93,7 @@ fn call_setf_sbit(
 fn sbit_set_rejects_incomplete_arguments_and_damaged_arrays() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
     let function = runtime
-        .function(&ctx, "NCL-EXT", "SBIT-SET")
+        .function(&mut ctx, "NCL-EXT", "SBIT-SET")
         .ok_or(ObjectError::UndefinedFunction)?;
     let function = FunctionObject::try_from(function)?;
     let bits = array(&runtime, &mut ctx, &[1], ArrayElementType::Bit, false, None)?;

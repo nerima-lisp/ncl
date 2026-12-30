@@ -8,6 +8,7 @@ use ncl_object::{
 };
 
 use crate::condition_builtins::{ONE_ANY, condition_class_designator, condition_object_error};
+use crate::list::proper_list;
 use crate::type_errors::type_error;
 
 const TWO_ANY: &[Parameter] = &[
@@ -168,20 +169,8 @@ fn push_handler_group_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut condition_names = HeapRootedWords::default();
-    let condition_cursor = HeapRootedWord::new(ctx, args.required(0)?)?;
-    while condition_cursor.get() != Word::NIL {
-        let value = ncl_object::car(ctx, condition_cursor.get())?;
-        condition_names.push(ctx, value)?;
-        condition_cursor.set(ncl_object::cdr(ctx, condition_cursor.get())?);
-    }
-    let mut handler_values = HeapRootedWords::default();
-    let handler_cursor = HeapRootedWord::new(ctx, args.required(1)?)?;
-    while handler_cursor.get() != Word::NIL {
-        let value = ncl_object::car(ctx, handler_cursor.get())?;
-        handler_values.push(ctx, value)?;
-        handler_cursor.set(ncl_object::cdr(ctx, handler_cursor.get())?);
-    }
+    let condition_names = HeapRootedWords::new(ctx, &proper_list(ctx, args.required(0)?)?)?;
+    let handler_values = HeapRootedWords::new(ctx, &proper_list(ctx, args.required(1)?)?)?;
     if condition_names.len() != handler_values.len() {
         return Err(ObjectError::TypeError);
     }

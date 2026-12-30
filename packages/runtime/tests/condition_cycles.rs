@@ -15,6 +15,8 @@ const CASES: &[&str] = &[
     "(progn (ncl-ext::define-condition-class 'foo '(foo) nil nil nil) (make-condition 'foo))",
     "(progn (define-condition foo (foo) ()) (make-condition 'foo))",
     "(progn (define-condition condition () ()) (make-condition 'condition))",
+    "(let ((x (list 'condition))) (setf (cdr x) x) (ncl-ext::push-handler-group x nil))",
+    "(let ((x (list #'identity))) (setf (cdr x) x) (ncl-ext::push-handler-group nil x))",
 ];
 
 /// The resident set of `pid`, or `None` once the process has no memory to report.

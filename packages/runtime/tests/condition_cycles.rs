@@ -12,6 +12,9 @@ const RESIDENT_LIMIT_KIB: u64 = 2 * 1024 * 1024;
 const CASES: &[&str] = &[
     "(let ((x (list 'condition))) (setf (cdr x) x) \
        (ncl-ext::define-condition-class 'foo x nil nil nil))",
+    "(progn (ncl-ext::define-condition-class 'foo '(foo) nil nil nil) (make-condition 'foo))",
+    "(progn (define-condition foo (foo) ()) (make-condition 'foo))",
+    "(progn (define-condition condition () ()) (make-condition 'condition))",
 ];
 
 /// The resident set of `pid`, or `None` once the process has no memory to report.

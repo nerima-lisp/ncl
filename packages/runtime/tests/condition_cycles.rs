@@ -24,6 +24,14 @@ const CASES: &[&str] = &[
                       :interactive-function \
                       (lambda () (let ((x (list 1))) (setf (cdr x) x) x)))) \
        (invoke-restart-interactively 'foo))",
+    "(let ((a (ncl-ext::push-handler 'error #'identity)) \
+           (b (ncl-ext::push-handler 'error #'identity))) \
+       (setf (svref b 3) b) (signal (make-condition 'simple-condition)))",
+    "(let ((v (vector 0 'x #'identity nil 1))) (setf (svref v 3) v) \
+       (ncl-ext::pop-handler v) (signal (make-condition 'simple-condition)))",
+    "(let ((v (vector 0 'x #'identity nil 1))) (ncl-ext::pop-handler v) \
+       (restart-bind ((foo (lambda () nil))) \
+         (setf (svref v 3) (find-restart 'foo)) (compute-restarts)))",
 ];
 
 /// The resident set of `pid`, or `None` once the process has no memory to report.

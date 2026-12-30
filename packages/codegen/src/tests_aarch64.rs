@@ -529,7 +529,7 @@ fn aarch64_load_capture_reads_the_indexed_closure_slot() {
     let code = compile_function_aarch64(&builder.finish(), &Aarch64FixtureAbi::default())
         .unwrap()
         .code;
-    let capture_offset = i16::try_from((ncl_object::function_offset::CAPTURES + 3) * 8).unwrap();
+    let capture_offset = u16::try_from((ncl_object::function_offset::CAPTURES + 3) * 8).unwrap();
     assert_code_contains_aarch64(
         &code,
         &encode_aarch64([
@@ -547,9 +547,10 @@ fn aarch64_load_capture_reads_the_indexed_closure_slot() {
             },
             ncl_asm_aarch64::Inst::Ldr {
                 rt: ncl_asm_aarch64::Reg(16),
-                mem: ncl_asm_aarch64::MemOperand::Unscaled {
+                mem: ncl_asm_aarch64::MemOperand::Unsigned {
                     base: ncl_asm_aarch64::RegOrSp::Reg(ncl_asm_aarch64::Reg(16)),
                     offset: capture_offset,
+                    scale: 8,
                 },
             },
         ]),

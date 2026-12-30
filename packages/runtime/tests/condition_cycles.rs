@@ -20,6 +20,10 @@ const CASES: &[&str] = &[
     "(restart-bind ((foo (lambda () nil))) \
        (let ((x (list (find-restart 'foo)))) (setf (cdr x) x) \
          (with-condition-restarts (make-condition 'simple-condition) x nil)))",
+    "(restart-bind ((foo (lambda (&rest x) x) \
+                      :interactive-function \
+                      (lambda () (let ((x (list 1))) (setf (cdr x) x) x)))) \
+       (invoke-restart-interactively 'foo))",
 ];
 
 /// The resident set of `pid`, or `None` once the process has no memory to report.

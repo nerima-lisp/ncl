@@ -87,12 +87,7 @@ fn invoke_restart_interactively(
         let function = function_designated(ctx, interactive)?.ok_or(ObjectError::TypeError)?;
         ctx.invoke_condition_handler(function, &[])?
     };
-    let mut cursor = arguments;
-    let mut words = HeapRootedWords::new(ctx, &[])?;
-    while cursor != Word::NIL {
-        words.push(ctx, car(ctx, cursor)?)?;
-        cursor = cdr(ctx, cursor)?;
-    }
+    let words = HeapRootedWords::new(ctx, &proper_list(ctx, arguments)?)?;
     let words = words.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
     crate::invoke_restart(ctx, restart.get(), &words).map_err(condition_object_error)
 }

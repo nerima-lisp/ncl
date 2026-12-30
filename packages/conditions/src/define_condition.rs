@@ -20,6 +20,7 @@ use ncl_object::{
 };
 
 use crate::class::{NAME_SLOT, direct_parents, superclass_of, wire_superclasses};
+use crate::list::proper_list;
 use crate::slots::{DEFAULT_INITARGS_SLOT, REPORT_SLOT, SLOTS_SLOT};
 
 /// The length of a descriptor `DEFINE-CONDITION` makes.
@@ -40,13 +41,11 @@ fn symbol_text(ctx: &ThreadContext, symbol: Word) -> Result<String, ObjectError>
     Ok(text)
 }
 
-fn symbol_list_names(ctx: &ThreadContext, mut list: Word) -> Result<Vec<String>, ObjectError> {
-    let mut names = Vec::new();
-    while list != Word::NIL {
-        names.push(symbol_text(ctx, car(ctx, list)?)?);
-        list = cdr(ctx, list)?;
-    }
-    Ok(names)
+fn symbol_list_names(ctx: &ThreadContext, list: Word) -> Result<Vec<String>, ObjectError> {
+    proper_list(ctx, list)?
+        .into_iter()
+        .map(|symbol| symbol_text(ctx, symbol))
+        .collect()
 }
 
 /// Whether two lists of slot specs declare the same names in the same order.

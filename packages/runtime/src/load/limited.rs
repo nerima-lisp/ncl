@@ -6,13 +6,14 @@ use ncl_object::{
 };
 
 const LIMIT: usize = 256 * 1024 * 1024;
+pub(crate) const FASL_LIMIT: usize = LIMIT + crate::compile::FASL_OVERHEAD;
 
 pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
     read_file_bounded(path, LIMIT)
 }
 
 pub(super) fn read_load_file(path: &Path) -> io::Result<Vec<u8>> {
-    let bytes = read_file_bounded(path, LIMIT + crate::compile::FASL_OVERHEAD)?;
+    let bytes = read_file_bounded(path, FASL_LIMIT)?;
     validate_load_size(bytes, LIMIT)
 }
 

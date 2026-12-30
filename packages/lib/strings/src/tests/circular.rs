@@ -37,6 +37,9 @@ fn circular_bag_child() -> Result<(), Box<dyn std::error::Error>> {
     let input = ncl_object::make_string(&mut ctx, &runtime, &['a'])?;
     let bag = ncl_object::make_cons(&mut ctx, &runtime, Word::character('a' as u32), Word::NIL)?;
     ncl_object::rplacd(&mut ctx, bag, bag)?;
-    assert!(call_result(&runtime, &mut ctx, "STRING-TRIM", &[bag, input]).is_err());
+    assert!(matches!(
+        call_result(&runtime, &mut ctx, "STRING-TRIM", &[bag, input]),
+        Err(ncl_object::ObjectError::TypeError)
+    ));
     Ok(())
 }

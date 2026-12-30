@@ -12,6 +12,14 @@ fn string_keywords_require_keyword_identity() {
         ),
         (r#"(string-upcase "abc" :start 1)"#, r#""aBC""#),
         (
+            r#"(handler-case (string-upcase "abc" 7 1) (program-error () :caught))"#,
+            ":CAUGHT",
+        ),
+        (
+            r#"(handler-case (string-upcase "abc" :start) (program-error () :caught))"#,
+            ":CAUGHT",
+        ),
+        (
             r#"(string-upcase "abc" '#:start 1 :allow-other-keys t)"#,
             r#""ABC""#,
         ),

@@ -4,9 +4,9 @@ use ncl_arrays::{ArrayOptions, array_row_major_ref, make_array};
 use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
     ArrayElementType, FunctionObject, LispError, ObjectError, ObjectRef, ObjectType, Package,
-    ProgramError, Runtime, StorageCondition, ThreadContext, Word, car, cdr, classify_object,
-    make_cons, make_simple_vector, make_string, pop_root, push_root, string_ref, symbol_name,
-    with_rooted_slice,
+    ProgramError, Runtime, StorageCondition, ThreadContext, Word, array_offset, car, cdr,
+    classify_object, make_cons, make_simple_vector, make_string, pop_root, push_root, put,
+    string_ref, symbol_name, with_rooted_slice,
 };
 
 const CL: &str = "COMMON-LISP";
@@ -87,6 +87,27 @@ fn call_setf_sbit(
         .and_then(|word| FunctionObject::try_from(word).ok())
         .ok_or(ObjectError::UndefinedFunction)?;
     runtime.call_builtin(ctx, function, args)
+}
+
+#[test]
+fn sbit_set_rejects_incomplete_arguments_and_damaged_arrays() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let function = runtime
+        .function(&ctx, "NCL-EXT", "SBIT-SET")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let function = FunctionObject::try_from(function)?;
+    let bits = array(&runtime, &mut ctx, &[1], ArrayElementType::Bit, false, None)?;
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, function, &[bits]),
+        Err(ObjectError::TypeError)
+    );
+    put(&mut ctx, bits, array_offset::ELEMENT_TYPE, Word::TRUE)?;
+    assert!(
+        runtime
+            .call_builtin(&mut ctx, function, &[bits, ZERO, ONE])
+            .is_err()
+    );
+    Ok(())
 }
 
 fn array(

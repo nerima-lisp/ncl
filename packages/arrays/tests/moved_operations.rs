@@ -325,6 +325,52 @@ fn array_displacement_to_string_preserves_elements() {
     );
 }
 
+#[test]
+fn displaced_array_rejects_invalid_target_metadata() {
+    let (runtime, mut context) = setup();
+    let options = |target| ArrayOptions {
+        element_type: ArrayElementType::T,
+        initial_element: Word::NIL,
+        adjustable: false,
+        fill_pointer: None,
+        displaced_to: Some(target),
+        displaced_index_offset: 0,
+    };
+    assert_eq!(
+        make_array(&mut context, &runtime, &[0], options(Word::TRUE)),
+        Err(ObjectError::TypeError)
+    );
+    let target = make_array(
+        &mut context,
+        &runtime,
+        &[0, 0],
+        ArrayOptions {
+            displaced_to: None,
+            ..options(Word::NIL)
+        },
+    )
+    .unwrap_or_else(|error| panic!("target: {error:?}"));
+    put(&mut context, target, array_offset::DYNAMIC_BASE, Word::TRUE)
+        .unwrap_or_else(|error| panic!("dimension: {error:?}"));
+    assert_eq!(
+        make_array(&mut context, &runtime, &[0], options(target)),
+        Err(ObjectError::Layout)
+    );
+    for index in 0..2 {
+        put(
+            &mut context,
+            target,
+            array_offset::DYNAMIC_BASE + index,
+            Word::fixnum(1_i64 << 32),
+        )
+        .unwrap_or_else(|error| panic!("dimension: {error:?}"));
+    }
+    assert_eq!(
+        make_array(&mut context, &runtime, &[0], options(target)),
+        Err(ObjectError::Layout)
+    );
+}
+
 fn assert_construction_option_edges(runtime: &Runtime, context: &mut ThreadContext) {
     let general_options = ArrayOptions {
         element_type: ArrayElementType::T,

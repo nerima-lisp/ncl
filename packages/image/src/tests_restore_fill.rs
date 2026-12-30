@@ -326,7 +326,7 @@ fn hash_table_does_not_insert_partially_restored_keys() {
             },
             Record::Cons { car, cdr },
         ];
-        let roots = rooted(&ctx, &[table.get(), cons.get()])?;
+        let roots = rooted(&ctx, &[table.get(), cons.get()]).unwrap();
         assert_eq!(
             fill_objects(&runtime, &mut ctx, &records, roots.as_slice()),
             Err(ImageError::InvalidLayout {
@@ -345,7 +345,7 @@ fn hash_table_does_not_insert_partially_restored_keys() {
         },
         Record::Vector(vec![missing]),
     ];
-    let roots = rooted(&ctx, &[table.get(), vector.get()])?;
+    let roots = rooted(&ctx, &[table.get(), vector.get()]).unwrap();
     assert_eq!(
         fill_objects(&runtime, &mut ctx, &records, roots.as_slice()),
         Err(ImageError::InvalidLayout {
@@ -426,8 +426,9 @@ fn hash_table_does_not_insert_an_invalid_bit_vector_key() {
             elements: vec![Word::fixnum(2).bits()],
         },
     ];
+    let roots = rooted(&ctx, &[table.get(), bits.get()]).unwrap();
     assert_eq!(
-        fill_objects(&runtime, &mut ctx, &records, &[table.get(), bits.get()]),
+        fill_objects(&runtime, &mut ctx, &records, roots.as_slice()),
         Err(ImageError::Object(ObjectError::TypeError))
     );
     assert_eq!(HashTable::from_word(table.get()).count(&ctx).unwrap(), 0);

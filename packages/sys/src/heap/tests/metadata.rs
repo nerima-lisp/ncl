@@ -425,13 +425,12 @@ fn retired_function_forwarders_remain_strictly_detectable() {
 }
 
 #[test]
-fn collection_forwards_function_tagged_frame_root_and_preserves_entry() {
+fn collection_forwards_function_tagged_frame_root_and_preserves_entry()
+-> Result<(), Box<dyn std::error::Error>> {
     let h = Heap::new(HeapConfig::default());
     let mut t = Thread::new();
     assert_eq!(h.register_thread(&mut t), Ok(()));
-    let Ok(mut code) = crate::alloc_code(16) else {
-        return;
-    };
+    let mut code = crate::alloc_code(16).map_err(|error| format!("{error:?}"))?;
     assert!(crate::publish_code(&mut code).is_ok());
     let mut map_bytes = vec![0; 16];
     map_bytes[4..6].copy_from_slice(&5_u16.to_le_bytes());
@@ -439,9 +438,7 @@ fn collection_forwards_function_tagged_frame_root_and_preserves_entry() {
     map_bytes[8..10].copy_from_slice(&5_u16.to_le_bytes());
     map_bytes[10..12].copy_from_slice(&0_u16.to_le_bytes());
     map_bytes.push(0b0001_0100);
-    let Ok(map) = crate::SafepointMap::decode(&map_bytes, 1) else {
-        return;
-    };
+    let map = crate::SafepointMap::decode(&map_bytes, 1)?;
     assert!(
         h.register_code(
             &code,
@@ -506,18 +503,16 @@ fn collection_forwards_function_tagged_frame_root_and_preserves_entry() {
     assert_ne!(t.frame_chain[4], old_local);
     let state = h.lock_state();
     let index = Heap::find(&state, forwarded_function).unwrap_or(usize::MAX);
-    assert!(
-        state.objects.get(index).is_some(),
-        "forwarded function object is missing"
-    );
-    let Some(function_object) = state.objects.get(index) else {
-        return;
-    };
+    let function_object = state
+        .objects
+        .get(index)
+        .ok_or("forwarded function object is missing")?;
     assert_eq!(function_object.start, forwarded_function.address());
     assert_eq!(function_object.words.get(1).copied(), Some(entry.bits()));
     assert_ne!(entry, Word::fixnum(0));
     assert!(Heap::find(&state, t.frame_chain[4]).is_some());
     drop(state);
+    Ok(())
 }
 
 #[test]

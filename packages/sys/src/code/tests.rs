@@ -317,7 +317,7 @@ fn registry_activation_waits_for_sealing_and_cache_synchronization() {
 }
 
 #[test]
-fn map_decode_lookup_and_scan() {
+fn map_decode_lookup_and_scan() -> Result<(), Box<dyn std::error::Error>> {
     let mut bytes = vec![0; 16];
     bytes[0..4].copy_from_slice(&7u32.to_le_bytes());
     bytes[4..6].copy_from_slice(&8u16.to_le_bytes());
@@ -326,12 +326,8 @@ fn map_decode_lookup_and_scan() {
     bytes[10..12].copy_from_slice(&8u16.to_le_bytes());
     bytes.push(0b0001_0100);
     bytes.extend_from_slice(&3u16.to_le_bytes());
-    let Ok(map) = SafepointMap::decode(&bytes, 1) else {
-        return;
-    };
-    let Some(entry) = map.find_map(8) else {
-        return;
-    };
+    let map = SafepointMap::decode(&bytes, 1)?;
+    let entry = map.find_map(8).ok_or("no safepoint entry for pc 8")?;
     assert_eq!(entry.register_ids, [3]);
     let mut frame = [Word::NIL; 8];
     frame[2] = Word::fixnum(1);
@@ -344,6 +340,7 @@ fn map_decode_lookup_and_scan() {
     );
     assert_eq!(frame[2].as_fixnum(), Some(2));
     assert_eq!(frame[4].as_fixnum(), Some(3));
+    Ok(())
 }
 
 #[test]
@@ -416,16 +413,14 @@ fn safepoint_map_accessors_report_entries_and_liveness() {
 }
 
 #[test]
-fn frame_chain_forwards_function_and_live_slots() {
+fn frame_chain_forwards_function_and_live_slots() -> Result<(), SafepointMapError> {
     let mut bytes = vec![0; 16];
     bytes[0..4].copy_from_slice(&0u32.to_le_bytes());
     bytes[4..6].copy_from_slice(&5u16.to_le_bytes());
     bytes[6..8].copy_from_slice(&5u16.to_le_bytes());
     bytes[8..10].copy_from_slice(&5u16.to_le_bytes());
     bytes.push(0b0001_0100);
-    let Ok(map) = SafepointMap::decode(&bytes, 1) else {
-        return;
-    };
+    let map = SafepointMap::decode(&bytes, 1)?;
     let mut frames = [
         Word::pointer(8, LowTag::OtherPointer),
         Word::from_bits(100),
@@ -449,19 +444,18 @@ fn frame_chain_forwards_function_and_live_slots() {
     );
     assert_eq!(frames[2].as_fixnum(), Some(2));
     assert_eq!(frames[10].as_fixnum(), Some(3));
+    Ok(())
 }
 
 #[test]
-fn frame_chain_keeps_return_pc_low_bits_for_safepoint_lookup() {
+fn frame_chain_keeps_return_pc_low_bits_for_safepoint_lookup() -> Result<(), SafepointMapError> {
     let mut bytes = vec![0; 16];
     bytes[0..4].copy_from_slice(&4u32.to_le_bytes());
     bytes[4..6].copy_from_slice(&4u16.to_le_bytes());
     bytes[6..8].copy_from_slice(&3u16.to_le_bytes());
     bytes[8..10].copy_from_slice(&3u16.to_le_bytes());
     bytes.push(0b0000_0100);
-    let Ok(map) = SafepointMap::decode(&bytes, 1) else {
-        return;
-    };
+    let map = SafepointMap::decode(&bytes, 1)?;
     let mut frame = [
         Word::from_bits(0),
         Word::from_bits(0x1004),
@@ -475,6 +469,7 @@ fn frame_chain_keeps_return_pc_low_bits_for_safepoint_lookup() {
         Some(1)
     );
     assert_eq!(frame[2], Word::fixnum(2));
+    Ok(())
 }
 
 mod cache_synchronization;

@@ -6,6 +6,7 @@ use ncl_object::Word;
 const FASL_FEATURES: u64 = 0;
 const PAYLOAD_MAGIC: &[u8] = b"NCLRTFASL";
 const PAYLOAD_VERSION: u16 = 1;
+pub(crate) const FASL_OVERHEAD: usize = 64 + PAYLOAD_MAGIC.len() + 2 + 8 + 8;
 
 pub fn source(runtime: &mut Evaluation<'_>, source: &str) -> Result<Word, RuntimeError> {
     let result = crate::load::source_forms(runtime, source);

@@ -21,7 +21,7 @@ fn unintern_ignores_a_symbol_that_only_shares_the_name() -> Result<(), ObjectErr
     ctx.register(&runtime)?;
     ncl_lib_packages::register(&runtime, &mut ctx)?;
     let packagep = runtime
-        .function(&ctx, "COMMON-LISP", "PACKAGEP")
+        .function(&mut ctx, "COMMON-LISP", "PACKAGEP")
         .ok_or(ObjectError::UndefinedFunction)?;
     assert_eq!(
         runtime.call_builtin(

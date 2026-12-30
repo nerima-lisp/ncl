@@ -1,0 +1,33 @@
+name: Audit4 reproduction probe
+on: push
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: 1.98.0
+      - run: cargo build --locked --bin ncl
+      - name: Probe reachable Lisp inputs
+        shell: bash
+        run: |
+          set +e
+          ulimit -v 2097152
+          for form in \
+            "(let ((x (list 'condition))) (setf (cdr x) x) (ncl-ext::define-condition-class 'foo x nil nil nil))" \
+            '(let ((x (list "other"))) (setf (cdr x) x) (setq *modules* x) (provide "missing"))' \
+            '(handler-case (digit-char -1) (type-error (c) (list :caught (type-error-datum c))))' \
+            '(handler-case (digit-char 1 1) (type-error (c) (list :caught (type-error-datum c))))'; do
+            printf 'INPUT: %s\n' "$form"
+            timeout 5 target/debug/ncl --eval "$form"
+            printf 'EXIT: %s\n' "$?"
+          done
+      - name: Probe printer mutation
+        shell: bash
+        run: |
+          python3 -c 'from pathlib import Path; p = Path("packages/printer/src/options.rs"); s = p.read_text(); old = "if base >= Self::MIN && base <= Self::MAX {"; assert s.count(old) == 1; p.write_text(s.replace(old, "if base != 16 && base >= Self::MIN && base <= Self::MAX {"))'
+          cargo test --locked -p ncl-printer --test options options_are_read_through_typed_accessors -- --exact

@@ -14,7 +14,6 @@ use crate::parser::ParseErrorKind;
 
 mod argument_depth;
 use argument_depth::ArgumentControlDepth;
-
 /// A FORMAT failure retains its location and typed cause.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FormatError {
@@ -442,6 +441,9 @@ pub fn execute_argument_control(
     output: &mut FormatOutput<'_>,
 ) -> Result<Flow, FormatError> {
     let _depth = ArgumentControlDepth::enter()?;
+    state.ctx.check_control_stack().map_err(|error| {
+        FormatError::new(0, None, FormatErrorKind::Print(PrintError::Object(error)))
+    })?;
     let fill = std::mem::replace(&mut output.fill, false);
     let flow = execute_control(state, control, output);
     output.fill = fill;

@@ -1,6 +1,6 @@
 use super::setters::{
     aref_set_builtin, bit_set_builtin, fill_pointer_set_builtin, row_major_aref_set_builtin,
-    setf_aref_builtin, setf_bit_builtin, setf_sbit_builtin,
+    sbit_set_builtin, setf_aref_builtin, setf_bit_builtin, setf_sbit_builtin,
 };
 use super::vector::{bit_vector_p_builtin, simple_bit_vector_p_builtin, vector_builtin};
 use super::{
@@ -356,6 +356,11 @@ fn register_setters(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Ob
             "BIT-SET",
             LambdaList::with_rest(&[ARRAY], INDEX),
             bit_set_builtin as RustBuiltin,
+        ),
+        (
+            "SBIT-SET",
+            LambdaList::with_rest(&[ARRAY], INDEX),
+            sbit_set_builtin,
         ),
         (
             "FILL-POINTER-SET",

@@ -37,8 +37,10 @@ fn register_with_released_pages(setup: Setup, released_pages: usize) -> Result<(
         .unwrap_or_else(|| panic!("KEYWORD package is not registered"));
     match setup {
         Setup::MissingUpcase => {
-            let name =
-                ncl_object::make_string(&mut ctx, &runtime, &['U', 'P', 'C', 'A', 'S', 'E'])?;
+            let name = ncl_object::Package::from_word(keyword)
+                .find_symbol_by_name(&ctx, "UPCASE")?
+                .ok_or(ObjectError::Layout)?
+                .0;
             assert_eq!(
                 call_package_builtin(&runtime, &mut ctx, "UNINTERN", &[name, keyword])?,
                 Word::TRUE

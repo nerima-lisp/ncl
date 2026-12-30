@@ -63,5 +63,5 @@ pub(super) fn sbit_place(
     runtime: &Runtime,
     args: &[Word],
 ) -> Result<SetfExpansion, ObjectError> {
-    super::setter_place(ctx, runtime, args, "SBIT", "SBIT")
+    super::setter_place(ctx, runtime, args, "SBIT", "NCL-EXT::SBIT-SET")
 }

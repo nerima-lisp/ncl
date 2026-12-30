@@ -9,7 +9,8 @@ use ncl_object::{
 };
 
 use super::helpers::{
-    dimension_values, flatten_initial_contents, keyword_value_positions, list_values,
+    array_argument, dimension_values, flatten_initial_contents, keyword_value_positions,
+    list_values,
 };
 use super::symbol_text;
 
@@ -419,13 +420,16 @@ pub(super) fn make_array_builtin(
             .map(|element| validate_array_element(ctx, element_type, element))
             .transpose()?;
         let default_element = element_type.default_initial_element();
+        let displaced_to = supplied(displaced_to)
+            .map(|value| array_argument(ctx, value))
+            .transpose()?;
         let array_options = ArrayOptions {
             element_type,
             initial_element: initial_element.unwrap_or(default_element),
             adjustable: supplied(adjustable).is_some(),
             fill_pointer: option(fill_pointer)
                 .map_or(Ok(None), |value| fill_pointer_option(value, &dimensions))?,
-            displaced_to: supplied(displaced_to),
+            displaced_to,
             displaced_index_offset: displacement_offset(option(displaced_index_offset))?,
         };
         let contents = option(initial_contents)

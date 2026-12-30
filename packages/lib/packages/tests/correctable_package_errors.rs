@@ -374,7 +374,6 @@ fn operate(
     }
     let designator = match operation {
         "USE-PACKAGE" => Some("CORRECT-HOME"),
-        "UNINTERN" => Some("ZOT"),
         _ => None,
     };
     if let Some(designator) = designator {
@@ -386,6 +385,7 @@ fn operate(
         "EXPORT" => Some(("CORRECT-HOME", "BAR")),
         "EXPORT-USER" => Some(("CORRECT-TARGET", "BAZ")),
         "UNEXPORT" => Some(("CORRECT-TARGET", "QUX")),
+        "UNINTERN" => Some(("CORRECT-TARGET", "ZOT")),
         _ => None,
     };
     let Some((home, symbol)) = symbol else {

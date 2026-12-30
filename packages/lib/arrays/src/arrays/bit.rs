@@ -1,5 +1,4 @@
 use super::helpers::array_argument;
-use super::setters::store_bit;
 use super::vector::is_simple_bit_array;
 use super::{
     ArrayElementType, ArrayOptions, BuiltinArgs, MultipleValues, ObjectError, Runtime,
@@ -160,26 +159,22 @@ pub(super) fn bit_builtin(
     bit_value(ctx, array, index).map(Word::fixnum)
 }
 
-/// `(sbit simple-bit-array subscript...)`, or a store when a bit follows the
-/// subscripts, which is how `(setf sbit)` expands.
+/// `(sbit simple-bit-array subscript...)`.
 pub(super) fn sbit_builtin(
     ctx: &mut ThreadContext,
-    runtime: &Runtime,
+    _: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let array = array_argument(ctx, args.required(0)?)?;
+    let [array, subscripts @ ..] = args.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    let array = array_argument(ctx, *array)?;
     if !is_simple_bit_array(ctx, array)? {
         return Err(ObjectError::TypeError);
     }
-    let shape = array_shape(ctx, array)?;
-    // check-added-lines: allow(index) the subscripts follow the required array.
-    match &args.as_slice()[1..] {
-        [subscripts @ .., value] if subscripts.len() == shape.len() => {
-            store_bit(ctx, runtime, array, subscripts, *value)
-        }
-        subscripts => bit_value(ctx, array, row_major_index(&shape, subscripts)?).map(Word::fixnum),
-    }
+    let index = row_major_index(&array_shape(ctx, array)?, subscripts)?;
+    bit_value(ctx, array, index).map(Word::fixnum)
 }
 
 macro_rules! binary_bit_builtin {

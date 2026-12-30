@@ -1,3 +1,5 @@
+//! Compiled closures retain values across the capture load offset boundary.
+
 use ncl_runtime::Runtime;
 
 #[test]

@@ -61,8 +61,12 @@ fn pairlis(
     list_argument(ctx, data)?;
     list_argument(ctx, alist)?;
     let mut scope = Scope::new(ctx);
+    let key_checkpoint = scope.root::<Word>(Local::from_word(keys));
+    let data_checkpoint = scope.root::<Word>(Local::from_word(data));
     let keys = scope.root::<Word>(Local::from_word(keys));
     let data = scope.root::<Word>(Local::from_word(data));
+    let mut distance = 0_usize;
+    let mut power = 1_usize;
     let mut result = scope.root::<Word>(Local::from_word(alist));
     loop {
         let key_list = scope.get(keys).as_word();
@@ -92,6 +96,20 @@ fn pairlis(
         scope.set(keys, Local::from_word(advanced));
         let advanced = scope.get(next_data).as_word();
         scope.set(data, Local::from_word(advanced));
+        distance += 1;
+        let key_word = scope.get(keys).as_word();
+        let data_word = scope.get(data).as_word();
+        if (key_word.is_cons() && key_word == scope.get(key_checkpoint).as_word())
+            || (data_word.is_cons() && data_word == scope.get(data_checkpoint).as_word())
+        {
+            return Err(ObjectError::TypeError);
+        }
+        if distance == power {
+            scope.set(key_checkpoint, Local::from_word(key_word));
+            scope.set(data_checkpoint, Local::from_word(data_word));
+            distance = 0;
+            power = power.saturating_mul(2);
+        }
     }
 }
 

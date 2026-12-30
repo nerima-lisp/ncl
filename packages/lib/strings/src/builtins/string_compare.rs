@@ -341,12 +341,16 @@ fn char_bag(ctx: &mut ThreadContext, bag: Word) -> Result<Vec<char>, ObjectError
         ncl_object::ObjectRef::Cons(_) => {
             let mut words = Vec::new();
             let mut tail = bag;
+            let mut cycle = ncl_object::cons::CdrCycle::new(tail);
             while matches!(
                 ncl_object::classify_object(ctx, tail),
                 ncl_object::ObjectRef::Cons(_)
             ) {
                 words.push(ncl_object::car(ctx, tail)?);
                 tail = ncl_object::cdr(ctx, tail)?;
+                if cycle.advance(tail) {
+                    return Err(type_error(ctx, bag, ObjectType::Sequence));
+                }
             }
             if tail != Word::NIL {
                 return Err(type_error(ctx, tail, ObjectType::Cons));

@@ -19,12 +19,16 @@ pub fn sequence_values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Wo
                 List::Nil => Word::NIL,
                 List::Cons(value) => value.into(),
             };
+            let mut cycle = ncl_object::cons::CdrCycle::new(cursor);
             while cursor != Word::NIL {
                 if !cursor.is_cons() {
                     return Err(ObjectError::TypeError);
                 }
                 values.push(car(ctx, cursor)?);
                 cursor = cdr(ctx, cursor)?;
+                if cycle.advance(cursor) {
+                    return Err(ObjectError::TypeError);
+                }
             }
         }
         Sequence::Vector(vector) => {

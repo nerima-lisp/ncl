@@ -1,0 +1,84 @@
+{
+  "result": "pass",
+  "commit": "aaf63d2c5e35a5f3824e33bd2b6d7921b9101bf2",
+  "scoreboards": [
+    {
+      "path": "/home/runner/work/_temp/linux/ncl/ncl/conformance/scoreboard/2026-12-31-aaf63d2c5e35a5f3824e33bd2b6d7921b9101bf2.json",
+      "run_id": "52825355733",
+      "artifact_id": "18296089562",
+      "run": {
+        "commit_date": "2026-12-31",
+        "commit_sha": "aaf63d2c5e35a5f3824e33bd2b6d7921b9101bf2",
+        "measured_on": "2026-12-31"
+      }
+    }
+  ],
+  "libraries": {
+    "path": "/home/runner/work/_temp/libraries/results.json",
+    "run_id": "52825449872"
+  },
+  "nightly_runs": [
+    {
+      "conclusion": "success",
+      "databaseId": 52744935638,
+      "event": "schedule",
+      "headSha": "2be91054dfaae6e1c4d25f41c17f2a22eaeb8a28"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 52522773183,
+      "event": "schedule",
+      "headSha": "e6373949682a84dadbb6f163986e057a7575ff35"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 52302890151,
+      "event": "schedule",
+      "headSha": "6dc2038e14936f3baebd5493b9c4bbbf5fccb461"
+    }
+  ],
+  "checks": {
+    "G1-1": {
+      "pass": true,
+      "counts": {
+        "safety-3": {
+          "sbcl_pass_ncl_fail": 0,
+          "harness_error": 0,
+          "excluded": 0
+        },
+        "speed-3-safety-1": {
+          "sbcl_pass_ncl_fail": 0,
+          "harness_error": 0,
+          "excluded": 0
+        }
+      },
+      "errors": []
+    },
+    "G1-3": {
+      "pass": true,
+      "counts": {
+        "Linux x86_64": {
+          "total": 64,
+          "passed": 64
+        }
+      },
+      "errors": []
+    },
+    "G1-4": {
+      "pass": true,
+      "counts": {
+        "total": 14,
+        "passed": 14
+      },
+      "errors": []
+    },
+    "G1-5": {
+      "pass": true,
+      "counts": {
+        "selected": 3,
+        "success": 3
+      },
+      "errors": []
+    }
+  }
+}
